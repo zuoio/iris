@@ -29,14 +29,27 @@ export interface ChatUserMessage {
   createdAt: string;
 }
 
+export interface ChatResultItem {
+  id: string;
+  status: "generating" | "done" | "error";
+  image?: ImageRecord;
+  error?: {
+    message: string;
+    detail?: string;
+  };
+}
+
 export interface ChatAssistantMessage {
   id: string;
   role: "assistant";
   status: "generating" | "done" | "error";
   providerName?: string;
-  /** 1-based position and total when the prompt was submitted as a batch. */
+  /** Grouped results for a single assistant response. Legacy messages use image/status. */
+  items?: ChatResultItem[];
+  /** Legacy per-image assistant messages created before grouped batch results. */
   batchIndex?: number;
   batchSize?: number;
+  /** Legacy single result; new generations store results in items. */
   image?: ImageRecord;
   error?: {
     message: string;

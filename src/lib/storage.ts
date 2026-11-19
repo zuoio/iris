@@ -3,8 +3,15 @@ import {
   DEFAULT_RATIO,
   DEFAULT_RESOLUTION,
 } from "../../shared/constants";
-import type { ChatAssistantMessage, ChatMessage, ChatSession, GenerationSettings } from "../types";
+import type {
+  ChatAssistantMessage,
+  ChatMessage,
+  ChatResultItem,
+  ChatSession,
+  GenerationSettings,
+} from "../types";
 import { normalizeBatchSize } from "./batch";
+import { aggregateResultStatus } from "./chat";
 
 const SESSIONS_KEY = "iris.sessions.v1";
 const SETTINGS_KEY = "iris.settings.v1";
@@ -40,7 +47,22 @@ export function titleFromPrompt(prompt: string): string {
 
 function normalizeGeneratingMessages(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((message): ChatMessage => {
-    if (message.role !== "assistant" || message.status !== "generating") return message;
+    if (message.role !== "assistant") return message;
+
+    if (message.items && message.items.length > 0) {
+      const items = message.items.map((item): ChatResultItem =>
+        item.status === "generating"
+          ? {
+              ...item,
+              status: "error",
+              error: { message: "上次生成被中断，请重新尝试。" },
+            }
+          : item,
+      );
+      return { ...message, items, status: aggregateResultStatus(items) };
+    }
+
+    if (message.status !== "generating") return message;
     const interrupted: ChatAssistantMessage = {
       ...message,
       status: "error",
@@ -48,6 +70,75 @@ function normalizeGeneratingMessages(messages: ChatMessage[]): ChatMessage[] {
     };
     return interrupted;
   });
+}
+
+function isLegacyBatchStart(
+  message: ChatMessage,
+): message is ChatAssistantMessage & { batchIndex: 1; batchSize: number } {
+  return (
+    message.role === "assistant" &&
+    !message.items &&
+    typeof message.batchSize === "number" &&
+    message.batchSize > 1 &&
+    message.batchIndex === 1
+  );
+}
+
+/** Merge batches stored as adjacent legacy assistant messages into one grouped message. */
+function mergeLegacyBatchMessages(messages: ChatMessage[]): ChatMessage[] {
+  const merged: ChatMessage[] = [];
+  let index = 0;
+
+  while (index < messages.length) {
+    const message = messages[index];
+    if (!isLegacyBatchStart(message)) {
+      merged.push(message);
+      index += 1;
+      continue;
+    }
+
+    const batch: ChatAssistantMessage[] = [message];
+    let cursor = index + 1;
+    while (batch.length < message.batchSize && cursor < messages.length) {
+      const candidate = messages[cursor];
+      if (candidate.role !== "assistant" || candidate.items) break;
+      if (
+        candidate.batchIndex !== batch.length + 1 ||
+        candidate.batchSize !== message.batchSize ||
+        candidate.createdAt !== message.createdAt ||
+        candidate.request.prompt !== message.request.prompt
+      ) {
+        break;
+      }
+      batch.push(candidate);
+      cursor += 1;
+    }
+
+    if (batch.length !== message.batchSize) {
+      merged.push(message);
+      index += 1;
+      continue;
+    }
+
+    const items: ChatResultItem[] = batch.map((entry) => ({
+      id: entry.id,
+      status: entry.status,
+      ...(entry.image ? { image: entry.image } : {}),
+      ...(entry.error ? { error: entry.error } : {}),
+    }));
+    merged.push({
+      ...message,
+      items,
+      status: aggregateResultStatus(items),
+      image: undefined,
+      error: undefined,
+      batchIndex: undefined,
+      batchSize: undefined,
+    });
+    index = cursor;
+  }
+
+  return merged;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -73,6 +164,28 @@ function isMessage(value: unknown): value is ChatMessage {
   return value.role === "assistant" && typeof value.id === "string" && isRecord(value.request);
 }
 
+function normalizeResultItems(value: unknown): ChatResultItem[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items: ChatResultItem[] = [];
+  for (const candidate of value) {
+    if (!isRecord(candidate) || typeof candidate.id !== "string") continue;
+    if (
+      candidate.status !== "generating" &&
+      candidate.status !== "done" &&
+      candidate.status !== "error"
+    ) {
+      continue;
+    }
+    items.push(candidate as unknown as ChatResultItem);
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+function withNormalizedItems(message: ChatMessage): ChatMessage {
+  if (message.role !== "assistant") return message;
+  return { ...message, items: normalizeResultItems(message.items) };
+}
+
 export function loadSessions(): ChatSession[] {
   try {
     const raw = localStorage.getItem(SESSIONS_KEY);
@@ -83,7 +196,11 @@ export function loadSessions(): ChatSession[] {
       .filter(isSession)
       .map((session) => ({
         ...session,
-        messages: normalizeGeneratingMessages(session.messages.filter(isMessage)),
+        messages: mergeLegacyBatchMessages(
+          normalizeGeneratingMessages(
+            session.messages.filter(isMessage).map(withNormalizedItems),
+          ),
+        ),
       }))
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     const withMessages = sessions.filter((session) => session.messages.length > 0);

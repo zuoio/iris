@@ -23,6 +23,7 @@ import { Sidebar } from "./components/Sidebar";
 import { ToastViewport } from "./components/ToastViewport";
 import { Topbar } from "./components/Topbar";
 import { normalizeBatchSize } from "./lib/batch";
+import { aggregateResultStatus } from "./lib/chat";
 import { errorMessage } from "./lib/format";
 import {
   createLocalId,
@@ -35,6 +36,7 @@ import {
 } from "./lib/storage";
 import type {
   ChatAssistantMessage,
+  ChatResultItem,
   ChatSession,
   ChatUserMessage,
   GenerationSettings,
@@ -217,6 +219,41 @@ export default function App() {
     [],
   );
 
+  const updateAssistantItem = useCallback(
+    (
+      sessionId: string,
+      messageId: string,
+      itemId: string,
+      updater: (item: ChatResultItem) => ChatResultItem,
+    ) => {
+      const now = new Date().toISOString();
+      setSessions((current) =>
+        current.map((session) => {
+          if (session.id !== sessionId) return session;
+          const index = session.messages.findIndex(
+            (message) => message.role === "assistant" && message.id === messageId,
+          );
+          if (index < 0) return session;
+          const message = session.messages[index];
+          if (message.role !== "assistant" || !message.items) return session;
+          if (!message.items.some((item) => item.id === itemId)) return session;
+
+          const items = message.items.map((item) =>
+            item.id === itemId ? updater(item) : item,
+          );
+          const messages = [...session.messages];
+          messages[index] = {
+            ...message,
+            items,
+            status: aggregateResultStatus(items),
+          };
+          return { ...session, messages, updatedAt: now };
+        }),
+      );
+    },
+    [],
+  );
+
   const performGeneration = useCallback(
     async (sessionId: string, assistantId: string, request: GenerateRequest) => {
       try {
@@ -243,6 +280,39 @@ export default function App() {
       }
     },
     [notify, refreshImageCount, updateAssistantMessage],
+  );
+
+  const performItemGeneration = useCallback(
+    async (
+      sessionId: string,
+      messageId: string,
+      itemId: string,
+      request: GenerateRequest,
+    ) => {
+      try {
+        const { image } = await generateImage(request);
+        updateAssistantItem(sessionId, messageId, itemId, (item) => ({
+          ...item,
+          status: "done",
+          image,
+          error: undefined,
+        }));
+        setLibraryVersion((current) => current + 1);
+        void refreshImageCount();
+      } catch (error) {
+        const message =
+          error instanceof ClientApiError ? error.message : errorMessage(error);
+        const detail = error instanceof ClientApiError ? error.detail : undefined;
+        updateAssistantItem(sessionId, messageId, itemId, (item) => ({
+          ...item,
+          status: "error",
+          image: undefined,
+          error: { message, detail },
+        }));
+        notify(message, "error");
+      }
+    },
+    [notify, refreshImageCount, updateAssistantItem],
   );
 
   const handleGenerate = (
@@ -282,18 +352,19 @@ export default function App() {
       references,
       createdAt: now,
     };
-    const assistantMessages: ChatAssistantMessage[] = Array.from(
+    const items: ChatResultItem[] = Array.from(
       { length: batchSize },
-      (_, index): ChatAssistantMessage => ({
-        id: createLocalId(),
-        role: "assistant",
-        status: "generating",
-        providerName,
-        ...(batchSize > 1 ? { batchIndex: index + 1, batchSize } : {}),
-        request,
-        createdAt: now,
-      }),
+      (): ChatResultItem => ({ id: createLocalId(), status: "generating" }),
     );
+    const assistantMessage: ChatAssistantMessage = {
+      id: createLocalId(),
+      role: "assistant",
+      status: "generating",
+      providerName,
+      items,
+      request,
+      createdAt: now,
+    };
 
     // Claim the session before setState so a rapid double submit cannot start twice.
     inFlightSessionsRef.current.add(sessionId);
@@ -306,22 +377,41 @@ export default function App() {
       const updated: ChatSession = {
         ...target,
         title: nextTitle,
-        messages: [...target.messages, userMessage, ...assistantMessages],
+        messages: [...target.messages, userMessage, assistantMessage],
         updatedAt: now,
       };
       return [updated, ...current.filter((session) => session.id !== sessionId)];
     });
 
     void Promise.allSettled(
-      assistantMessages.map((message) =>
-        performGeneration(sessionId, message.id, request),
+      items.map((item) =>
+        performItemGeneration(sessionId, assistantMessage.id, item.id, request),
       ),
     ).finally(() => {
       inFlightSessionsRef.current.delete(sessionId);
     });
   };
 
-  const handleRetry = (sessionId: string, assistantId: string) => {
+  const resolveRetryRequest = useCallback(
+    (base: GenerateRequest): GenerateRequest | null => {
+      if (base.providerId) return base;
+      const fallback =
+        config?.models.find((model) => model.id === base.model) ??
+        config?.models.find(
+          (model) =>
+            model.providerId === settings.providerId && model.id === settings.model,
+        ) ??
+        config?.models[0];
+      if (!fallback) {
+        notify("当前没有可用的模型供应商，请先完成供应商配置。", "error");
+        return null;
+      }
+      return { ...base, providerId: fallback.providerId, model: fallback.id };
+    },
+    [config, notify, settings.model, settings.providerId],
+  );
+
+  const handleRetry = (sessionId: string, assistantId: string, itemId?: string) => {
     if (inFlightSessionsRef.current.has(sessionId)) return;
     const session = sessions.find((item) => item.id === sessionId);
     const message = session?.messages.find(
@@ -330,21 +420,36 @@ export default function App() {
     );
     if (!message) return;
 
-    let request = message.request;
-    if (!request.providerId) {
-      const fallback =
-        config?.models.find((model) => model.id === request.model) ??
-        config?.models.find(
-          (model) =>
-            model.providerId === settings.providerId && model.id === settings.model,
-        ) ??
-        config?.models[0];
-      if (!fallback) {
-        notify("当前没有可用的模型供应商，请先完成供应商配置。", "error");
-        return;
-      }
-      request = { ...request, providerId: fallback.providerId, model: fallback.id };
+    if (message.items) {
+      // Grouped messages retry one result at a time; a group-level retry would
+      // also regenerate results that already succeeded.
+      if (!itemId) return;
+      const item = message.items.find((entry) => entry.id === itemId);
+      if (!item || item.status === "generating") return;
+
+      const request = resolveRetryRequest(message.request);
+      if (!request) return;
+
+      // A retry shares the session's single in-flight slot, claimed before setState.
+      inFlightSessionsRef.current.add(sessionId);
+
+      updateAssistantItem(sessionId, assistantId, itemId, (current) => ({
+        ...current,
+        status: "generating",
+        image: undefined,
+        error: undefined,
+      }));
+      void performItemGeneration(sessionId, assistantId, itemId, request).finally(() => {
+        inFlightSessionsRef.current.delete(sessionId);
+      });
+      return;
     }
+
+    // Legacy single-image messages do not carry item ids.
+    if (itemId) return;
+
+    const request = resolveRetryRequest(message.request);
+    if (!request) return;
 
     // A retry shares the session's single in-flight slot, claimed before setState.
     inFlightSessionsRef.current.add(sessionId);
@@ -424,10 +529,21 @@ export default function App() {
         current.map((session) => ({
           ...session,
           messages: session.messages.map((message) => {
-            if (
-              message.role === "assistant" &&
-              message.image?.id === image.id
-            ) {
+            if (message.role !== "assistant") return message;
+            if (message.items) {
+              if (!message.items.some((item) => item.image?.id === image.id)) {
+                return message;
+              }
+              return {
+                ...message,
+                items: message.items.map((item) =>
+                  item.image && item.image.id === image.id
+                    ? { ...item, image: { ...item.image, favorite } }
+                    : item,
+                ),
+              };
+            }
+            if (message.image && message.image.id === image.id) {
               return { ...message, image: { ...message.image, favorite } };
             }
             return message;
@@ -445,11 +561,25 @@ export default function App() {
         current.map((session) => ({
           ...session,
           messages: session.messages.map((message) => {
-            if (
-              message.role === "assistant" &&
-              message.image &&
-              removed.has(message.image.id)
-            ) {
+            if (message.role !== "assistant") return message;
+            if (message.items) {
+              if (
+                !message.items.some((item) => item.image && removed.has(item.image.id))
+              ) {
+                return message;
+              }
+              const items: ChatResultItem[] = message.items.map((item) => {
+                if (!item.image || !removed.has(item.image.id)) return item;
+                return {
+                  ...item,
+                  status: "error",
+                  image: undefined,
+                  error: { message: "这张作品已从作品库删除。" },
+                };
+              });
+              return { ...message, items, status: aggregateResultStatus(items) };
+            }
+            if (message.image && removed.has(message.image.id)) {
               return {
                 ...message,
                 status: "error" as const,
