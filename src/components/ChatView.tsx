@@ -647,7 +647,7 @@ export function ChatView({
             <h1>
               描述你脑海里的
               <br />
-              <span className="display-italic">画面。</span>
+              <span className="display-serif">画面。</span>
             </h1>
             <p className="empty-intro">
               把场景、光线和质感讲给我听。也可以添加参考图，让结果更接近想象。

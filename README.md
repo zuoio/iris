@@ -22,7 +22,7 @@
 
 | 层 | 技术 |
 | --- | --- |
-| 前端 | React 19、TypeScript、Vite、原生 CSS、Lucide 图标、自托管 Manrope / Instrument Serif 字体 |
+| 前端 | React 19、TypeScript、Vite、原生 CSS、Lucide 图标、自托管 Manrope / Noto Sans SC / Noto Serif SC 字体 |
 | 后端 | Node.js、Express、Multer、Sharp |
 | 存储 | 本地文件 + JSON 元数据（无数据库依赖） |
 | 图像处理 | Sharp 生成 WebP 缩略图，原图保持原始格式 |
