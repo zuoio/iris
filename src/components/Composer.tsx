@@ -14,6 +14,7 @@ import {
   ChevronDown,
   Frame,
   ImagePlus,
+  Layers,
   Loader2,
   Settings2,
   Sparkles,
@@ -27,7 +28,8 @@ import {
   type QualityId,
 } from "../../shared/constants";
 import type { AppConfig, ModelInfo } from "../../shared/types";
-import type { DraftAttachment, GenerationSettings } from "../types";
+import { BATCH_SIZE_OPTIONS } from "../lib/batch";
+import type { BatchSize, DraftAttachment, GenerationSettings } from "../types";
 
 interface ComposerProps {
   config: AppConfig;
@@ -44,7 +46,14 @@ interface ComposerProps {
   onOpenProviders: () => void;
 }
 
-type MenuId = "model" | "canvas" | null;
+type MenuId = "model" | "canvas" | "batch" | null;
+
+const BATCH_OPTION_COPY: Record<BatchSize, { label: string; hint: string }> = {
+  1: { label: "单张生成", hint: "每次生成 1 张" },
+  2: { label: "2 张", hint: "一次生成 2 张，适合挑选" },
+  3: { label: "3 张", hint: "一次生成 3 张，更多选择" },
+  4: { label: "4 张", hint: "一次生成 4 张，适合对比" },
+};
 
 export function Composer({
   config,
@@ -144,6 +153,11 @@ export function Composer({
 
   const selectQuality = (quality: QualityId) => {
     onSettingsChange({ ...settings, quality });
+  };
+
+  const selectBatchSize = (batchSize: BatchSize) => {
+    onSettingsChange({ ...settings, batchSize });
+    setOpenMenu(null);
   };
 
   const handleDragEnter = (event: DragEvent<HTMLFormElement>) => {
@@ -273,6 +287,71 @@ export function Composer({
             >
               <ImagePlus size={17} strokeWidth={1.8} />
             </button>
+
+            <div className="tool-menu-wrap">
+              <button
+                type="button"
+                className={`tool-button ${openMenu === "batch" ? "is-open" : ""}`}
+                onClick={() => setOpenMenu(openMenu === "batch" ? null : "batch")}
+                aria-haspopup="menu"
+                aria-expanded={openMenu === "batch"}
+                aria-label={`批量生成：${settings.batchSize} 张`}
+                title="批量生成"
+              >
+                <Layers size={14} strokeWidth={1.8} />
+                <span className="tool-label">
+                  {settings.batchSize > 1 ? `批量 ${settings.batchSize} 张` : "1 张"}
+                </span>
+                <ChevronDown size={13} className="tool-chevron" />
+              </button>
+
+              {openMenu === "batch" && (
+                <div className="popover batch-popover" role="menu" aria-label="批量生成">
+                  <div className="popover-head">
+                    <div>
+                      <span className="popover-eyebrow">BATCH</span>
+                      <strong>批量生成</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="popover-close"
+                      onClick={() => setOpenMenu(null)}
+                      aria-label="关闭批量生成"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+
+                  <div className="batch-options">
+                    {BATCH_SIZE_OPTIONS.map((size) => {
+                      const selected = settings.batchSize === size;
+                      const copy = BATCH_OPTION_COPY[size];
+                      return (
+                        <button
+                          key={size}
+                          type="button"
+                          className={`batch-option ${selected ? "is-selected" : ""}`}
+                          onClick={() => selectBatchSize(size)}
+                          role="menuitemradio"
+                          aria-checked={selected}
+                        >
+                          <span className="batch-option-count" aria-hidden="true">{size}</span>
+                          <span className="batch-option-copy">
+                            <span className="batch-option-title">{copy.label}</span>
+                            <span className="batch-option-hint">{copy.hint}</span>
+                          </span>
+                          {selected && <Check size={16} className="batch-check" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="popover-footnote">
+                    一次发送会生成多张画面，结果都会进入作品库。
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className="tool-menu-wrap">
               <button
@@ -528,7 +607,9 @@ export function Composer({
                       ? "请移除上传失败的参考图"
                       : isGenerating
                         ? "正在生成画面…"
-                        : "Enter 发送 · Shift + Enter 换行"}
+                        : settings.batchSize > 1
+                          ? `将同时生成 ${settings.batchSize} 张 · Enter 发送`
+                          : "Enter 发送 · Shift + Enter 换行"}
             </span>
             <button
               type="submit"

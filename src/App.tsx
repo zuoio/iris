@@ -22,6 +22,7 @@ import { LibraryView } from "./components/LibraryView";
 import { Sidebar } from "./components/Sidebar";
 import { ToastViewport } from "./components/ToastViewport";
 import { Topbar } from "./components/Topbar";
+import { normalizeBatchSize } from "./lib/batch";
 import { errorMessage } from "./lib/format";
 import {
   createLocalId,
@@ -44,7 +45,8 @@ import type {
 
 function ensureSessions(): ChatSession[] {
   const loaded = loadSessions();
-  return loaded.length > 0 ? loaded : [createSession()];
+  // Every page entry starts in a fresh draft; stored drafts without messages are stale.
+  return [createSession(), ...loaded.filter((session) => session.messages.length > 0)];
 }
 
 function normalizeSettings(settings: GenerationSettings, config: AppConfig): GenerationSettings {
@@ -77,6 +79,7 @@ function normalizeSettings(settings: GenerationSettings, config: AppConfig): Gen
     ratio,
     resolution,
     quality,
+    batchSize: normalizeBatchSize(settings.batchSize),
   };
 }
 
@@ -92,20 +95,23 @@ export default function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [imageCount, setImageCount] = useState(0);
   const [libraryVersion, setLibraryVersion] = useState(0);
-  const [generationRunning, setGenerationRunning] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [sessionToDelete, setSessionToDelete] = useState<ChatSession | null>(null);
-  const generationInFlight = useRef(false);
+  const inFlightSessionsRef = useRef<Set<string>>(new Set());
 
   const activeSession = useMemo(
     () => sessions.find((session) => session.id === activeSessionId) ?? sessions[0],
     [sessions, activeSessionId],
   );
-  const isGenerating =
-    generationRunning ||
-    sessions.some((session) =>
-      session.messages.some((message) => message.role === "assistant" && message.status === "generating"),
-    );
+  const isGenerating = sessions.some((session) =>
+    session.messages.some(
+      (message) => message.role === "assistant" && message.status === "generating",
+    ),
+  );
+  const activeSessionGenerating =
+    activeSession?.messages.some(
+      (message) => message.role === "assistant" && message.status === "generating",
+    ) ?? false;
 
   const notify = useCallback((message: string, tone: ToastTone = "success") => {
     const id = createLocalId();
@@ -213,8 +219,6 @@ export default function App() {
 
   const performGeneration = useCallback(
     async (sessionId: string, assistantId: string, request: GenerateRequest) => {
-      generationInFlight.current = true;
-      setGenerationRunning(true);
       try {
         const { image } = await generateImage(request);
         updateAssistantMessage(sessionId, assistantId, (message) => ({
@@ -236,9 +240,6 @@ export default function App() {
           error: { message, detail },
         }));
         notify(message, "error");
-      } finally {
-        generationInFlight.current = false;
-        setGenerationRunning(false);
       }
     },
     [notify, refreshImageCount, updateAssistantMessage],
@@ -249,15 +250,18 @@ export default function App() {
     references: ImageReference[],
     currentSettings: GenerationSettings,
   ) => {
-    if (generationInFlight.current || !config) return;
+    if (!config) return;
     const sessionId = activeSessionId;
     if (!sessionId) return;
+    if (inFlightSessionsRef.current.has(sessionId)) return;
+    if (!sessions.some((session) => session.id === sessionId)) return;
 
     if (!currentSettings.providerId || !currentSettings.model) {
       notify("请先配置模型供应商与模型。", "error");
       return;
     }
 
+    const batchSize = normalizeBatchSize(currentSettings.batchSize);
     const now = new Date().toISOString();
     const request: GenerateRequest = {
       prompt,
@@ -268,6 +272,9 @@ export default function App() {
       quality: currentSettings.quality,
       referenceIds: references.map((reference) => reference.id),
     };
+    const providerName = config.models.find(
+      (model) => model.providerId === currentSettings.providerId,
+    )?.providerName;
     const userMessage: ChatUserMessage = {
       id: createLocalId(),
       role: "user",
@@ -275,16 +282,21 @@ export default function App() {
       references,
       createdAt: now,
     };
-    const assistantMessage: ChatAssistantMessage = {
-      id: createLocalId(),
-      role: "assistant",
-      status: "generating",
-      providerName: config?.models.find(
-        (model) => model.providerId === currentSettings.providerId,
-      )?.providerName,
-      request,
-      createdAt: now,
-    };
+    const assistantMessages: ChatAssistantMessage[] = Array.from(
+      { length: batchSize },
+      (_, index): ChatAssistantMessage => ({
+        id: createLocalId(),
+        role: "assistant",
+        status: "generating",
+        providerName,
+        ...(batchSize > 1 ? { batchIndex: index + 1, batchSize } : {}),
+        request,
+        createdAt: now,
+      }),
+    );
+
+    // Claim the session before setState so a rapid double submit cannot start twice.
+    inFlightSessionsRef.current.add(sessionId);
 
     setSessions((current) => {
       const target = current.find((session) => session.id === sessionId);
@@ -294,17 +306,23 @@ export default function App() {
       const updated: ChatSession = {
         ...target,
         title: nextTitle,
-        messages: [...target.messages, userMessage, assistantMessage],
+        messages: [...target.messages, userMessage, ...assistantMessages],
         updatedAt: now,
       };
       return [updated, ...current.filter((session) => session.id !== sessionId)];
     });
 
-    void performGeneration(sessionId, assistantMessage.id, request);
+    void Promise.allSettled(
+      assistantMessages.map((message) =>
+        performGeneration(sessionId, message.id, request),
+      ),
+    ).finally(() => {
+      inFlightSessionsRef.current.delete(sessionId);
+    });
   };
 
   const handleRetry = (sessionId: string, assistantId: string) => {
-    if (generationInFlight.current) return;
+    if (inFlightSessionsRef.current.has(sessionId)) return;
     const session = sessions.find((item) => item.id === sessionId);
     const message = session?.messages.find(
       (item): item is ChatAssistantMessage =>
@@ -328,6 +346,9 @@ export default function App() {
       request = { ...request, providerId: fallback.providerId, model: fallback.id };
     }
 
+    // A retry shares the session's single in-flight slot, claimed before setState.
+    inFlightSessionsRef.current.add(sessionId);
+
     updateAssistantMessage(sessionId, assistantId, (current) => ({
       ...current,
       status: "generating",
@@ -339,7 +360,11 @@ export default function App() {
       request,
       createdAt: new Date().toISOString(),
     }));
-    void performGeneration(sessionId, assistantId, request);
+    void Promise.allSettled([performGeneration(sessionId, assistantId, request)]).finally(
+      () => {
+        inFlightSessionsRef.current.delete(sessionId);
+      },
+    );
   };
 
   const handleNewSession = useCallback(() => {
@@ -348,6 +373,19 @@ export default function App() {
     setActiveSessionId(fresh.id);
     setView("create");
     setMobileSidebarOpen(false);
+  }, []);
+
+  const handleRenameSession = useCallback((id: string, title: string) => {
+    // Renaming must not bump updatedAt, or history ordering and timestamps would change.
+    const nextTitle = Array.from(title.trim()).slice(0, 60).join("");
+    if (!nextTitle) return;
+    setSessions((current) =>
+      current.map((session) =>
+        session.id === id && session.title !== nextTitle
+          ? { ...session, title: nextTitle }
+          : session,
+      ),
+    );
   }, []);
 
   useEffect(() => {
@@ -477,6 +515,7 @@ export default function App() {
         onCloseMobile={() => setMobileSidebarOpen(false)}
         onNewSession={handleNewSession}
         onSelectSession={handleSelectSession}
+        onRenameSession={handleRenameSession}
         onDeleteSession={(id) => {
           const session = sessions.find((item) => item.id === id);
           if (session) setSessionToDelete(session);
@@ -504,7 +543,7 @@ export default function App() {
               session={activeSession}
               config={config}
               settings={settings}
-              isGenerating={isGenerating}
+              isGenerating={activeSessionGenerating}
               onSettingsChange={setSettings}
               onGenerate={handleGenerate}
               onRetry={handleRetry}

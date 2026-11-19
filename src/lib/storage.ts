@@ -4,6 +4,7 @@ import {
   DEFAULT_RESOLUTION,
 } from "../../shared/constants";
 import type { ChatAssistantMessage, ChatMessage, ChatSession, GenerationSettings } from "../types";
+import { normalizeBatchSize } from "./batch";
 
 const SESSIONS_KEY = "iris.sessions.v1";
 const SETTINGS_KEY = "iris.settings.v1";
@@ -110,6 +111,7 @@ export function loadSettings(): GenerationSettings {
         ratio: DEFAULT_RATIO,
         resolution: DEFAULT_RESOLUTION,
         quality: DEFAULT_QUALITY,
+        batchSize: 1,
       };
     }
     const parsed: unknown = JSON.parse(raw);
@@ -120,6 +122,7 @@ export function loadSettings(): GenerationSettings {
       ratio: (parsed.ratio as GenerationSettings["ratio"]) ?? DEFAULT_RATIO,
       resolution: (parsed.resolution as GenerationSettings["resolution"]) ?? DEFAULT_RESOLUTION,
       quality: (parsed.quality as GenerationSettings["quality"]) ?? DEFAULT_QUALITY,
+      batchSize: normalizeBatchSize(parsed.batchSize),
     };
   } catch {
     return {
@@ -128,6 +131,7 @@ export function loadSettings(): GenerationSettings {
       ratio: DEFAULT_RATIO,
       resolution: DEFAULT_RESOLUTION,
       quality: DEFAULT_QUALITY,
+      batchSize: 1,
     };
   }
 }

@@ -1,4 +1,5 @@
-import { LayoutGrid, PenLine, Plus, Settings2, Trash2, X } from "lucide-react";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { LayoutGrid, Pencil, PenLine, Plus, Settings2, Trash2, X } from "lucide-react";
 import type { ChatSession } from "../types";
 import type { View } from "../types";
 import { formatRelativeTime } from "../lib/format";
@@ -14,6 +15,7 @@ interface SidebarProps {
   onCloseMobile: () => void;
   onNewSession: () => void;
   onSelectSession: (id: string) => void;
+  onRenameSession: (id: string, title: string) => void;
   onDeleteSession: (id: string) => void;
   onNavigate: (view: View) => void;
   onOpenProviders: () => void;
@@ -29,11 +31,56 @@ export function Sidebar({
   onCloseMobile,
   onNewSession,
   onSelectSession,
+  onRenameSession,
   onDeleteSession,
   onNavigate,
   onOpenProviders,
 }: SidebarProps) {
   const visibleSessions = sessions.filter((session) => session.messages.length > 0);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
+  // Guards the blur that may follow Enter/Escape before the input unmounts.
+  const editClosedRef = useRef(false);
+
+  const beginEditing = (session: ChatSession) => {
+    editClosedRef.current = false;
+    setDraftTitle(session.title);
+    setEditingId(session.id);
+  };
+
+  const closeEditing = () => {
+    editClosedRef.current = true;
+    setEditingId(null);
+  };
+
+  const commitEditing = (session: ChatSession) => {
+    const title = draftTitle.trim();
+    closeEditing();
+    if (title && title !== session.title) onRenameSession(session.id, title);
+  };
+
+  const handleEditBlur = (session: ChatSession) => {
+    if (editClosedRef.current) {
+      editClosedRef.current = false;
+      return;
+    }
+    commitEditing(session);
+  };
+
+  const handleEditKeyDown = (
+    event: KeyboardEvent<HTMLInputElement>,
+    session: ChatSession,
+  ) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      commitEditing(session);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeEditing();
+    }
+  };
 
   return (
     <>
@@ -121,37 +168,74 @@ export function Sidebar({
             {visibleSessions.length === 0 ? (
               <p className="session-empty">你的创作会出现在这里。</p>
             ) : (
-              visibleSessions.map((session) => (
-                <div
-                  key={session.id}
-                  className={`session-row ${session.id === activeSessionId && view === "create" ? "is-active" : ""}`}
-                >
-                  <button
-                    type="button"
-                    className="session-button"
-                    onClick={() => {
-                      onSelectSession(session.id);
-                      onCloseMobile();
-                    }}
-                    title={session.title}
+              visibleSessions.map((session) => {
+                const isEditing = editingId === session.id;
+                return (
+                  <div
+                    key={session.id}
+                    className={`session-row ${session.id === activeSessionId && view === "create" ? "is-active" : ""} ${isEditing ? "is-editing" : ""}`}
                   >
-                    <span className="session-dot" />
-                    <span className="session-copy">
-                      <span className="session-title">{session.title}</span>
-                      <span className="session-time">{formatRelativeTime(session.updatedAt)}</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="session-delete"
-                    onClick={() => onDeleteSession(session.id)}
-                    aria-label={`删除对话：${session.title}`}
-                    title="删除对话"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))
+                    {isEditing ? (
+                      <div className="session-edit">
+                        <span className="session-dot" aria-hidden="true" />
+                        <span className="session-copy">
+                          <input
+                            type="text"
+                            className="session-edit-input"
+                            value={draftTitle}
+                            maxLength={60}
+                            autoFocus
+                            aria-label="创作标题"
+                            onChange={(event) => setDraftTitle(event.target.value)}
+                            onFocus={(event) => event.currentTarget.select()}
+                            onBlur={() => handleEditBlur(session)}
+                            onKeyDown={(event) => handleEditKeyDown(event, session)}
+                          />
+                          <span className="session-time">{formatRelativeTime(session.updatedAt)}</span>
+                        </span>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="session-button"
+                          onClick={() => {
+                            onSelectSession(session.id);
+                            onCloseMobile();
+                          }}
+                          title={session.title}
+                        >
+                          <span className="session-dot" />
+                          <span className="session-copy">
+                            <span className="session-title">{session.title}</span>
+                            <span className="session-time">{formatRelativeTime(session.updatedAt)}</span>
+                          </span>
+                        </button>
+                        <div className="session-actions">
+                          <button
+                            type="button"
+                            className="session-rename"
+                            onClick={() => beginEditing(session)}
+                            aria-label={`重命名创作：${session.title}`}
+                            title="重命名"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="session-delete"
+                            onClick={() => onDeleteSession(session.id)}
+                            aria-label={`删除对话：${session.title}`}
+                            title="删除对话"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

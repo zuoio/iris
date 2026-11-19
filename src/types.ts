@@ -4,12 +4,15 @@ import type { GenerateRequest, ImageRecord, ImageReference } from "../shared/typ
 export type View = "create" | "library";
 export type ToastTone = "success" | "error" | "info";
 
+export type BatchSize = 1 | 2 | 3 | 4;
+
 export interface GenerationSettings {
   providerId: string;
   model: string;
   ratio: RatioId;
   resolution: ResolutionId;
   quality: QualityId;
+  batchSize: BatchSize;
 }
 
 export interface ToastMessage {
@@ -31,6 +34,9 @@ export interface ChatAssistantMessage {
   role: "assistant";
   status: "generating" | "done" | "error";
   providerName?: string;
+  /** 1-based position and total when the prompt was submitted as a batch. */
+  batchIndex?: number;
+  batchSize?: number;
   image?: ImageRecord;
   error?: {
     message: string;

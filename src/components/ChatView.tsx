@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -117,6 +118,11 @@ function useElapsedSeconds(iso: string): number {
   return elapsed;
 }
 
+function getBatchPositionLabel(message: ChatAssistantMessage): string | null {
+  if (!message.batchSize || message.batchSize <= 1) return null;
+  return `第 ${message.batchIndex ?? 1}/${message.batchSize} 张`;
+}
+
 function buildAssistantModelLabel(
   config: AppConfig,
   message: ChatAssistantMessage,
@@ -135,6 +141,26 @@ function buildAssistantModelLabel(
 }
 
 function UserMessage({ message }: { message: ChatUserMessage }) {
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+
+  // Measure while collapsed: only then does the clamped height expose extra content.
+  useLayoutEffect(() => {
+    const bubble = bubbleRef.current;
+    if (!bubble || expanded) return;
+
+    const measure = () => {
+      setOverflowing(bubble.scrollHeight > bubble.clientHeight + 1);
+    };
+    measure();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bubble);
+    return () => observer.disconnect();
+  }, [message.text, expanded]);
+
   return (
     <div className="message message-user">
       {message.references.length > 0 && (
@@ -153,10 +179,25 @@ function UserMessage({ message }: { message: ChatUserMessage }) {
           ))}
         </div>
       )}
-      <div className="user-bubble">{message.text}</div>
+      <div
+        ref={bubbleRef}
+        className={`user-bubble ${expanded ? "is-expanded" : "is-collapsed"}`}
+      >
+        {message.text}
+      </div>
       <div className="user-meta">
         {message.references.length > 0 && <span>{message.references.length} 张参考图</span>}
         <span>{formatRelativeTime(message.createdAt)}</span>
+        {overflowing && (
+          <button
+            type="button"
+            className="user-expand"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((current) => !current)}
+          >
+            {expanded ? "收起" : "显示更多"}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -294,6 +335,7 @@ function GeneratingMessage({
 }) {
   const { width, height } = computeSize(message.request.ratio, message.request.resolution);
   const seconds = useElapsedSeconds(message.createdAt);
+  const batchLabel = getBatchPositionLabel(message);
   const aspect = width / height;
   const maxWidth = displayWidthForAspect(aspect, 580);
 
@@ -320,6 +362,9 @@ function GeneratingMessage({
         <span className="generation-caption" aria-hidden="true">
           {message.request.ratio} · {width} × {height}
         </span>
+        {batchLabel && (
+          <span className="assistant-batch-pill generation-batch-pill">{batchLabel}</span>
+        )}
       </div>
     </div>
   );
@@ -346,6 +391,7 @@ function AssistantMessage({
 }) {
   const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [referenceBusy, setReferenceBusy] = useState(false);
+  const batchLabel = getBatchPositionLabel(message);
 
   if (message.status === "generating") {
     return <GeneratingMessage message={message} modelLabel={modelLabel} />;
@@ -392,6 +438,7 @@ function AssistantMessage({
         <BrandMark size={23} />
         <span className="assistant-name">Iris</span>
         <span className="assistant-model-pill" title={modelLabel}>{modelLabel}</span>
+        {batchLabel && <span className="assistant-batch-pill">{batchLabel}</span>}
         <span className="assistant-time">{formatRelativeTime(message.createdAt)}</span>
       </div>
 
