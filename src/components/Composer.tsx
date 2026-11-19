@@ -1,0 +1,554 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type RefObject,
+} from "react";
+import {
+  AlertCircle,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Frame,
+  ImagePlus,
+  Loader2,
+  Settings2,
+  Sparkles,
+  X,
+} from "lucide-react";
+import {
+  QUALITY_OPTIONS,
+  RATIO_OPTIONS,
+  RESOLUTION_OPTIONS,
+  computeSize,
+  type QualityId,
+} from "../../shared/constants";
+import type { AppConfig, ModelInfo } from "../../shared/types";
+import type { DraftAttachment, GenerationSettings } from "../types";
+
+interface ComposerProps {
+  config: AppConfig;
+  settings: GenerationSettings;
+  value: string;
+  attachments: DraftAttachment[];
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  isGenerating: boolean;
+  onValueChange: (value: string) => void;
+  onSettingsChange: (settings: GenerationSettings) => void;
+  onAddFiles: (files: File[]) => void;
+  onRemoveAttachment: (localId: string) => void;
+  onSubmit: () => void;
+  onOpenProviders: () => void;
+}
+
+type MenuId = "model" | "canvas" | null;
+
+export function Composer({
+  config,
+  settings,
+  value,
+  attachments,
+  inputRef,
+  isGenerating,
+  onValueChange,
+  onSettingsChange,
+  onAddFiles,
+  onRemoveAttachment,
+  onSubmit,
+  onOpenProviders,
+}: ComposerProps) {
+  const [openMenu, setOpenMenu] = useState<MenuId>(null);
+  const [dragging, setDragging] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  const activeModel = config.models.find(
+    (model) => model.id === settings.model && model.providerId === settings.providerId,
+  );
+  const modelGroups = useMemo(() => {
+    const groups = new Map<string, { providerId: string; providerName: string; models: ModelInfo[] }>();
+    for (const model of config.models) {
+      const group = groups.get(model.providerId) ?? {
+        providerId: model.providerId,
+        providerName: model.providerName,
+        models: [],
+      };
+      group.models.push(model);
+      groups.set(model.providerId, group);
+    }
+    return [...groups.values()];
+  }, [config.models]);
+  const availableQualities = QUALITY_OPTIONS.filter((quality) =>
+    activeModel?.qualities.includes(quality.id),
+  );
+  const dimensions = computeSize(settings.ratio, settings.resolution);
+  const uploading = attachments.some((attachment) => attachment.status === "uploading");
+  const failedAttachment = attachments.some((attachment) => attachment.status === "error");
+  const canSubmit =
+    value.trim().length > 0 &&
+    !isGenerating &&
+    !uploading &&
+    !failedAttachment &&
+    Boolean(config.configured) &&
+    Boolean(activeModel);
+
+  useEffect(() => {
+    const textarea = inputRef.current;
+    if (!textarea) return;
+    textarea.style.height = "0px";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 192)}px`;
+  }, [value, inputRef]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpenMenu(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenu(null);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenu]);
+
+  const handleFileInput = (files: FileList | null) => {
+    if (!files?.length) return;
+    onAddFiles(Array.from(files));
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleSubmit = (event?: FormEvent) => {
+    event?.preventDefault();
+    if (!canSubmit) return;
+    onSubmit();
+  };
+
+  const selectModel = (nextModel: ModelInfo) => {
+    const nextQuality = nextModel.qualities.includes(settings.quality) ? settings.quality : "auto";
+    onSettingsChange({
+      ...settings,
+      providerId: nextModel.providerId,
+      model: nextModel.id,
+      quality: nextQuality,
+    });
+    setOpenMenu(null);
+  };
+
+  const selectQuality = (quality: QualityId) => {
+    onSettingsChange({ ...settings, quality });
+  };
+
+  const handleDragEnter = (event: DragEvent<HTMLFormElement>) => {
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    setDragging(true);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLFormElement>) => {
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLFormElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDragging(false);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setDragging(false);
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length) onAddFiles(files);
+  };
+
+  return (
+    <div className="composer-wrap" ref={rootRef}>
+      <form
+        className={`composer ${dragging ? "is-dragging" : ""}`}
+        onSubmit={handleSubmit}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {dragging && (
+          <div className="drop-layer">
+            <ImagePlus size={23} strokeWidth={1.6} />
+            <span>松开以添加参考图</span>
+          </div>
+        )}
+
+        {attachments.length > 0 && (
+          <div className="attachment-strip" aria-label="参考图">
+            {attachments.map((attachment) => (
+              <div
+                key={attachment.localId}
+                className={`attachment ${attachment.status === "error" ? "has-error" : ""}`}
+                title={attachment.status === "error" ? attachment.error : attachment.name}
+              >
+                <img src={attachment.previewUrl} alt={attachment.name} />
+                {attachment.status === "uploading" && (
+                  <span className="attachment-overlay">
+                    <Loader2 size={15} className="spin" />
+                  </span>
+                )}
+                {attachment.status === "error" && (
+                  <span className="attachment-overlay is-error">
+                    <AlertCircle size={15} />
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="attachment-remove"
+                  aria-label={`移除参考图 ${attachment.name}`}
+                  onClick={() => onRemoveAttachment(attachment.localId)}
+                >
+                  <X size={12} strokeWidth={2.4} />
+                </button>
+              </div>
+            ))}
+            <span className="attachment-count">
+              {attachments.length}/{config.maxReferences}
+            </span>
+          </div>
+        )}
+
+        <textarea
+          ref={inputRef}
+          className="prompt-input"
+          value={value}
+          rows={1}
+          maxLength={config.maxPromptChars}
+          placeholder="描述画面、光线、构图与质感…"
+          aria-label="图像提示词"
+          onChange={(event) => onValueChange(event.target.value)}
+          onFocus={() => setOpenMenu(null)}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          onPaste={(event) => {
+            const files = Array.from(event.clipboardData.files);
+            if (files.length) {
+              event.preventDefault();
+              onAddFiles(files);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !composing && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              handleSubmit();
+            }
+          }}
+        />
+
+        <div className="composer-toolbar">
+          <div className="composer-tools">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              hidden
+              tabIndex={-1}
+              onChange={(event) => handleFileInput(event.target.files)}
+            />
+            <button
+              type="button"
+              className="tool-button tool-button-icon"
+              onClick={() => {
+                setOpenMenu(null);
+                fileInputRef.current?.click();
+              }}
+              aria-label="添加参考图"
+              title="添加参考图"
+              disabled={attachments.length >= config.maxReferences}
+            >
+              <ImagePlus size={17} strokeWidth={1.8} />
+            </button>
+
+            <div className="tool-menu-wrap">
+              <button
+                type="button"
+                className={`tool-button ${openMenu === "model" ? "is-open" : ""}`}
+                onClick={() => setOpenMenu(openMenu === "model" ? null : "model")}
+                aria-haspopup="menu"
+                aria-expanded={openMenu === "model"}
+                title={activeModel ? `${activeModel.providerName} · ${activeModel.label}` : "选择模型"}
+              >
+                <Sparkles size={14} strokeWidth={1.8} />
+                <span className="tool-label">{activeModel?.label ?? "选择模型"}</span>
+                <ChevronDown size={13} className="tool-chevron" />
+              </button>
+
+              {openMenu === "model" && (
+                <div className="popover model-popover" role="menu" aria-label="选择模型">
+                  <div className="popover-head">
+                    <div>
+                      <span className="popover-eyebrow">MODEL</span>
+                      <strong>选择模型</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="popover-close"
+                      onClick={() => setOpenMenu(null)}
+                      aria-label="关闭模型选择"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+
+                  {modelGroups.length === 0 ? (
+                    <div className="model-menu-empty">
+                      <span className="model-menu-empty-icon">
+                        <Sparkles size={18} />
+                      </span>
+                      <strong>还没有可用模型</strong>
+                      <p>先在模型供应商中添加图像服务和模型，才能开始生成。</p>
+                      <button
+                        type="button"
+                        className="button button-primary"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onOpenProviders();
+                        }}
+                      >
+                        <Settings2 size={14} />
+                        配置模型供应商
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="model-groups">
+                        {modelGroups.map((group) => (
+                          <div className="model-group" key={group.providerId}>
+                            <div className="model-group-head">
+                              <span className="model-provider-mark">
+                                {Array.from(group.providerName)[0]?.toUpperCase() ?? "M"}
+                              </span>
+                              <span>{group.providerName}</span>
+                              <span className="model-group-count">{group.models.length}</span>
+                            </div>
+                            <div className="model-options">
+                              {group.models.map((model) => {
+                                const selected =
+                                  model.id === settings.model &&
+                                  model.providerId === settings.providerId;
+                                return (
+                                  <button
+                                    key={`${model.providerId}:${model.id}`}
+                                    type="button"
+                                    className={`model-option ${selected ? "is-selected" : ""}`}
+                                    onClick={() => selectModel(model)}
+                                    role="menuitemradio"
+                                    aria-checked={selected}
+                                  >
+                                    <span className="model-option-mark" />
+                                    <span className="model-option-copy">
+                                      <span className="model-option-title">{model.label}</span>
+                                      <span className="model-option-id">{model.id}</span>
+                                    </span>
+                                    {selected && <Check size={16} className="model-check" />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="popover-manage">
+                        <span>模型由本地配置的供应商提供</span>
+                        <button
+                          type="button"
+                          className="popover-manage-button"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            onOpenProviders();
+                          }}
+                        >
+                          <Settings2 size={13} />
+                          管理供应商
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="tool-menu-wrap">
+              <button
+                type="button"
+                className={`tool-button ${openMenu === "canvas" ? "is-open" : ""}`}
+                onClick={() => setOpenMenu(openMenu === "canvas" ? null : "canvas")}
+                aria-haspopup="dialog"
+                aria-expanded={openMenu === "canvas"}
+                title="画布设置"
+              >
+                <Frame size={14} strokeWidth={1.8} />
+                <span className="tool-label">
+                  {settings.ratio}
+                  <span className="tool-label-dim"> · {settings.resolution.toUpperCase()}</span>
+                </span>
+                <ChevronDown size={13} className="tool-chevron" />
+              </button>
+
+              {openMenu === "canvas" && (
+                <div className="popover canvas-popover" role="dialog" aria-label="画布设置">
+                  <div className="popover-head">
+                    <div>
+                      <span className="popover-eyebrow">CANVAS</span>
+                      <strong>画布设置</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="popover-close"
+                      onClick={() => setOpenMenu(null)}
+                      aria-label="关闭画布设置"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+
+                  <div className="canvas-section">
+                    <div className="canvas-section-head">
+                      <span>比例</span>
+                      <span className="canvas-readout">{settings.ratio}</span>
+                    </div>
+                    <div className="ratio-grid">
+                      {RATIO_OPTIONS.map((ratio) => {
+                        const scale = Math.min(30 / ratio.width, 20 / ratio.height);
+                        const glyphWidth = Math.max(10, Math.round(ratio.width * scale));
+                        const glyphHeight = Math.max(10, Math.round(ratio.height * scale));
+                        return (
+                          <button
+                            key={ratio.id}
+                            type="button"
+                            className={`ratio-option ${settings.ratio === ratio.id ? "is-selected" : ""}`}
+                            onClick={() => onSettingsChange({ ...settings, ratio: ratio.id })}
+                            aria-pressed={settings.ratio === ratio.id}
+                            aria-label={`比例 ${ratio.label}，${ratio.hint}`}
+                            title={`${ratio.label} · ${ratio.hint}`}
+                          >
+                            <span className="ratio-glyph-wrap">
+                              <span
+                                className="ratio-glyph"
+                                style={{ width: `${glyphWidth}px`, height: `${glyphHeight}px` }}
+                              />
+                            </span>
+                            <span>{ratio.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="canvas-section">
+                    <div className="canvas-section-head">
+                      <span>分辨率</span>
+                      <span className="canvas-readout">{dimensions.width} × {dimensions.height} px</span>
+                    </div>
+                    <div className="resolution-list">
+                      {RESOLUTION_OPTIONS.map((resolution) => {
+                        const size = computeSize(settings.ratio, resolution.id);
+                        return (
+                          <button
+                            key={resolution.id}
+                            type="button"
+                            className={`resolution-option ${settings.resolution === resolution.id ? "is-selected" : ""}`}
+                            onClick={() =>
+                              onSettingsChange({ ...settings, resolution: resolution.id })
+                            }
+                            aria-pressed={settings.resolution === resolution.id}
+                          >
+                            <span className="resolution-copy">
+                              <strong>{resolution.label}</strong>
+                              <small>{resolution.hint}</small>
+                            </span>
+                            <span className="resolution-size">
+                              {size.width} × {size.height}
+                            </span>
+                            {settings.resolution === resolution.id && (
+                              <Check size={14} className="resolution-check" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {availableQualities.length > 1 && (
+                    <div className="canvas-section">
+                      <div className="canvas-section-head">
+                        <span>质量</span>
+                        <span className="canvas-readout">按需选择</span>
+                      </div>
+                      <div className="quality-pills">
+                        {availableQualities.map((quality) => (
+                          <button
+                            key={quality.id}
+                            type="button"
+                            className={`quality-pill ${settings.quality === quality.id ? "is-selected" : ""}`}
+                            onClick={() => selectQuality(quality.id)}
+                            aria-pressed={settings.quality === quality.id}
+                            title={quality.hint}
+                          >
+                            {quality.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="canvas-summary">
+                    <span>预计输出</span>
+                    <strong>{dimensions.width} × {dimensions.height} px</strong>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="composer-submit">
+            <span className="submit-hint">
+              {!config.configured
+                ? "请先配置模型供应商"
+                : !activeModel
+                  ? "请选择可用模型"
+                  : uploading
+                    ? "参考图上传中…"
+                    : failedAttachment
+                      ? "请移除上传失败的参考图"
+                      : isGenerating
+                        ? "正在生成画面…"
+                        : "Enter 发送 · Shift + Enter 换行"}
+            </span>
+            <button
+              type="submit"
+              className={`send-button ${isGenerating ? "is-loading" : ""}`}
+              disabled={!canSubmit}
+              aria-label={isGenerating ? "正在生成" : "开始生成"}
+              title={isGenerating ? "正在生成" : "开始生成"}
+            >
+              {isGenerating ? (
+                <Loader2 size={18} className="spin" />
+              ) : (
+                <ArrowUp size={19} strokeWidth={2.2} />
+              )}
+            </button>
+          </div>
+        </div>
+      </form>
+      <p className="composer-disclaimer">
+        生成内容由 AI 提供，请自行判断使用。图片默认保存在本机。
+      </p>
+    </div>
+  );
+}

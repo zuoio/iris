@@ -1,0 +1,442 @@
+import fs from "node:fs";
+import path from "node:path";
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express";
+import multer from "multer";
+import {
+  QUALITY_OPTIONS,
+  RATIO_OPTIONS,
+  RESOLUTION_OPTIONS,
+  computeSize,
+  type QualityId,
+  type RatioId,
+  type ResolutionId,
+} from "../shared/constants";
+import type { AppConfig, GenerateRequest, ProviderInput } from "../shared/types";
+import { serverConfig } from "./config";
+import { AppError, isAppError } from "./errors";
+import { ProviderStore } from "./providerStore";
+import { LibraryStore } from "./store";
+import { requestImage } from "./upstream";
+
+const app = express();
+const store = new LibraryStore(serverConfig.dataDir);
+const providerStore = new ProviderStore(serverConfig.dataDir);
+
+function buildPublicConfig(): AppConfig {
+  const models = providerStore.listAvailableModels();
+  const selection = providerStore.getDefaultSelection(serverConfig.seed.defaultModel);
+  return {
+    configured: models.length > 0,
+    providerCount: providerStore.enabledProviderCount(),
+    models,
+    defaults: {
+      providerId: selection.providerId,
+      model: selection.model,
+      ratio: serverConfig.defaults.ratio,
+      resolution: serverConfig.defaults.resolution,
+      quality: serverConfig.defaults.quality,
+    },
+    maxReferences: serverConfig.maxReferences,
+    maxUploadMb: serverConfig.maxUploadMb,
+    maxPromptChars: serverConfig.maxPromptChars,
+  };
+}
+
+const allowedMimeTypes = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+]);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: serverConfig.maxUploadMb * 1024 * 1024,
+    files: serverConfig.maxReferences,
+  },
+  fileFilter: (_req, file, callback) => {
+    if (!allowedMimeTypes.has(file.mimetype.toLowerCase())) {
+      callback(new AppError(400, "UNSUPPORTED_IMAGE", "参考图仅支持 PNG、JPG、WebP 或 GIF。"));
+      return;
+    }
+    callback(null, true);
+  },
+});
+
+function asyncRoute(
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<unknown>,
+): RequestHandler {
+  return (req, res, next) => {
+    void Promise.resolve(handler(req, res, next)).catch(next);
+  };
+}
+
+app.disable("x-powered-by");
+app.use(express.json({ limit: "1mb" }));
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "same-origin");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  );
+  next();
+});
+
+app.get("/api/health", (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get(
+  "/api/config",
+  asyncRoute(async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(buildPublicConfig());
+  }),
+);
+
+app.get(
+  "/api/providers",
+  asyncRoute(async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ providers: providerStore.listPublic() });
+  }),
+);
+
+app.post(
+  "/api/providers",
+  asyncRoute(async (req, res) => {
+    const provider = await providerStore.create(req.body as ProviderInput);
+    res.status(201).json({ provider });
+  }),
+);
+
+app.patch(
+  "/api/providers/:id",
+  asyncRoute(async (req, res) => {
+    const provider = await providerStore.update(req.params.id, req.body as ProviderInput);
+    res.json({ provider });
+  }),
+);
+
+app.delete(
+  "/api/providers/:id",
+  asyncRoute(async (req, res) => {
+    await providerStore.delete(req.params.id);
+    res.json({ deletedId: req.params.id });
+  }),
+);
+
+app.post("/api/references", (req, res, next) => {
+  upload.array("files", serverConfig.maxReferences)(req, res, (error) => {
+    if (error) {
+      next(error);
+      return;
+    }
+    void (async () => {
+      const files = ((req.files as Express.Multer.File[] | undefined) ?? []).map((file) => ({
+        buffer: file.buffer,
+        originalName: file.originalname,
+      }));
+      if (files.length === 0) {
+        throw new AppError(400, "NO_FILES", "请选择至少一张参考图。");
+      }
+      const references = await store.addReferences(files);
+      res.status(201).json({ references });
+    })().catch(next);
+  });
+});
+
+function parseGenerationRequest(body: unknown): GenerateRequest {
+  if (!body || typeof body !== "object") {
+    throw new AppError(400, "INVALID_REQUEST", "请求格式不正确。");
+  }
+
+  const source = body as Record<string, unknown>;
+  const prompt = typeof source.prompt === "string" ? source.prompt.trim() : "";
+  if (!prompt) throw new AppError(400, "PROMPT_REQUIRED", "请先写下想生成的画面。");
+  if (prompt.length > serverConfig.maxPromptChars) {
+    throw new AppError(400, "PROMPT_TOO_LONG", `提示词不能超过 ${serverConfig.maxPromptChars} 个字符。`);
+  }
+
+  const providerId = typeof source.providerId === "string" ? source.providerId.trim() : "";
+  if (!providerId) {
+    throw new AppError(400, "PROVIDER_REQUIRED", "请选择模型供应商。");
+  }
+  const model = typeof source.model === "string" ? source.model.trim() : "";
+  if (!model) throw new AppError(400, "MODEL_NOT_FOUND", "所选模型不可用，请重新选择。");
+
+  const ratio = source.ratio as RatioId;
+  if (!RATIO_OPTIONS.some((option) => option.id === ratio)) {
+    throw new AppError(400, "INVALID_RATIO", "图片比例不合法。");
+  }
+
+  const resolution = source.resolution as ResolutionId;
+  if (!RESOLUTION_OPTIONS.some((option) => option.id === resolution)) {
+    throw new AppError(400, "INVALID_RESOLUTION", "图片分辨率不合法。");
+  }
+
+  const quality = (typeof source.quality === "string" ? source.quality : "auto") as QualityId;
+  if (!QUALITY_OPTIONS.some((option) => option.id === quality)) {
+    throw new AppError(400, "INVALID_QUALITY", "图片质量参数不合法。");
+  }
+
+  const rawReferenceIds = source.referenceIds;
+  if (rawReferenceIds !== undefined && !Array.isArray(rawReferenceIds)) {
+    throw new AppError(400, "INVALID_REFERENCES", "参考图参数不合法。");
+  }
+  if (Array.isArray(rawReferenceIds) && rawReferenceIds.some((id) => typeof id !== "string")) {
+    throw new AppError(400, "INVALID_REFERENCES", "参考图参数不合法。");
+  }
+  const referenceIds = [...new Set((rawReferenceIds as string[] | undefined) ?? [])].slice(
+    0,
+    serverConfig.maxReferences,
+  );
+
+  return {
+    prompt,
+    providerId,
+    model,
+    ratio,
+    resolution,
+    quality,
+    referenceIds,
+  };
+}
+
+app.post(
+  "/api/generate",
+  asyncRoute(async (req, res) => {
+    const input = parseGenerationRequest(req.body);
+    const provider = providerStore.findForGeneration(input.providerId, input.model);
+    const { size } = computeSize(input.ratio, input.resolution);
+    const references = await store.getReferencesForGeneration(input.referenceIds);
+    const startedAt = Date.now();
+
+    console.info(
+      `[generate] start provider="${provider.provider.name}" model=${input.model} size=${size} refs=${references.length} quality=${input.quality}`,
+    );
+
+    const result = await requestImage(
+      {
+        prompt: input.prompt,
+        model: input.model,
+        size,
+        quality: input.quality,
+        references,
+      },
+      provider,
+    );
+
+    const image = await store.saveGeneratedImage({
+      prompt: input.prompt,
+      providerId: provider.provider.id,
+      providerName: provider.provider.name,
+      model: input.model,
+      ratio: input.ratio,
+      resolution: input.resolution,
+      quality: input.quality,
+      buffer: result.buffer,
+      references: references.map((reference) => reference.publicReference),
+      revisedPrompt: result.revisedPrompt,
+    });
+
+    console.info(
+      `[generate] done id=${image.id} ${image.width}x${image.height} ${Date.now() - startedAt}ms`,
+    );
+
+    res.status(201).json({ image });
+  }),
+);
+
+app.get(
+  "/api/images",
+  asyncRoute(async (req, res) => {
+    const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0);
+    const rawLimit = Number.parseInt(String(req.query.limit ?? "30"), 10) || 30;
+    const limit = Math.min(100, Math.max(1, rawLimit));
+    const favorite = req.query.favorite === "true" || req.query.favorite === "1";
+    const sort = req.query.sort === "oldest" ? "oldest" : "newest";
+    const query = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
+
+    const { items, total } = await store.listImages({
+      favorite,
+      query,
+      sort,
+      offset,
+      limit,
+    });
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      items,
+      total,
+      offset,
+      limit,
+      hasMore: offset + items.length < total,
+    });
+  }),
+);
+
+app.patch(
+  "/api/images/:id",
+  asyncRoute(async (req, res) => {
+    const { favorite } = req.body as { favorite?: unknown };
+    if (typeof favorite !== "boolean") {
+      throw new AppError(400, "INVALID_FAVORITE", "收藏状态不合法。");
+    }
+    const image = await store.setFavorite(req.params.id, favorite);
+    res.json({ image });
+  }),
+);
+
+app.post(
+  "/api/images/bulk-delete",
+  asyncRoute(async (req, res) => {
+    const { ids } = req.body as { ids?: unknown };
+    if (!Array.isArray(ids) || ids.length === 0 || ids.some((id) => typeof id !== "string")) {
+      throw new AppError(400, "INVALID_IDS", "请选择要删除的作品。");
+    }
+    if (ids.length > 100) {
+      throw new AppError(400, "TOO_MANY_IDS", "一次最多删除 100 张作品。");
+    }
+    const deletedIds = await store.deleteImages(ids as string[]);
+    res.json({ deletedIds });
+  }),
+);
+
+app.delete(
+  "/api/images/:id",
+  asyncRoute(async (req, res) => {
+    const deletedIds = await store.deleteImages([req.params.id]);
+    res.json({ deletedIds });
+  }),
+);
+
+app.use("/files/images", express.static(store.imagesDir, {
+  fallthrough: true,
+  dotfiles: "deny",
+  index: false,
+  immutable: true,
+  maxAge: "1y",
+}));
+app.use("/files/references", express.static(store.referencesDir, {
+  fallthrough: true,
+  dotfiles: "deny",
+  index: false,
+  immutable: true,
+  maxAge: "1y",
+}));
+app.use("/files/thumbnails", express.static(store.thumbnailsDir, {
+  fallthrough: true,
+  dotfiles: "deny",
+  index: false,
+  immutable: true,
+  maxAge: "1y",
+}));
+app.use("/files", (_req, res) => {
+  res.status(404).json({ error: { code: "FILE_NOT_FOUND", message: "文件不存在。" } });
+});
+
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: { code: "NOT_FOUND", message: "接口不存在。" } });
+});
+
+const distDir = path.resolve(process.cwd(), "dist");
+if (fs.existsSync(path.join(distDir, "index.html"))) {
+  app.use(express.static(distDir, { fallthrough: true, index: false }));
+  app.get("*", (_req, res) => {
+    res.sendFile(path.join(distDir, "index.html"));
+  });
+}
+
+app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+
+  if (error instanceof multer.MulterError) {
+    if (error.code === "LIMIT_FILE_SIZE") {
+      res.status(413).json({
+        error: {
+          code: "FILE_TOO_LARGE",
+          message: `单张参考图不能超过 ${serverConfig.maxUploadMb}MB。`,
+        },
+      });
+      return;
+    }
+    if (error.code === "LIMIT_FILE_COUNT" || error.code === "LIMIT_UNEXPECTED_FILE") {
+      res.status(400).json({
+        error: {
+          code: "TOO_MANY_FILES",
+          message: `最多上传 ${serverConfig.maxReferences} 张参考图。`,
+        },
+      });
+      return;
+    }
+    res.status(400).json({
+      error: { code: "UPLOAD_ERROR", message: "参考图上传失败，请重试。" },
+    });
+    return;
+  }
+
+  if (isAppError(error)) {
+    if (error.status >= 500) {
+      console.error(`[error] ${error.code}: ${error.message}`, error.detail ?? error);
+    }
+    res.status(error.status).json({
+      error: {
+        code: error.code,
+        message: error.message,
+        ...(error.detail ? { detail: error.detail } : {}),
+      },
+    });
+    return;
+  }
+
+  if (error instanceof SyntaxError && "status" in error && (error as { status?: number }).status === 400) {
+    res.status(400).json({
+      error: { code: "INVALID_JSON", message: "请求内容不是有效的 JSON。" },
+    });
+    return;
+  }
+
+  console.error("[error] unhandled:", error);
+  res.status(500).json({
+    error: { code: "INTERNAL_ERROR", message: "服务器出现异常，请查看终端日志。" },
+  });
+});
+
+async function main(): Promise<void> {
+  await Promise.all([store.init(), providerStore.init()]);
+  const server = app.listen(serverConfig.port, serverConfig.host, () => {
+    const hostForUrl = serverConfig.host === "0.0.0.0" ? "127.0.0.1" : serverConfig.host;
+    console.log("");
+    console.log("  Iris · 图像工作室");
+    console.log(`  Server   http://${hostForUrl}:${serverConfig.port}`);
+    console.log(`  Data     ${serverConfig.dataDir}`);
+    console.log(
+      `  Providers ${providerStore.listPublic().length} configured (front-end managed)`,
+    );
+    console.log("");
+  });
+
+  server.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "EADDRINUSE") {
+      console.error(`\n  Port ${serverConfig.port} is already in use.`);
+      console.error("  Change PORT in .env, or stop the process using that port.\n");
+    } else {
+      console.error("\n  Server failed to start:", error.message, "\n");
+    }
+    process.exitCode = 1;
+  });
+}
+
+main().catch((error) => {
+  console.error("Failed to start Iris:", error);
+  process.exitCode = 1;
+});
