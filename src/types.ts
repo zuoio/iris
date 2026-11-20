@@ -32,6 +32,8 @@ export interface ChatUserMessage {
 export interface ChatResultItem {
   id: string;
   status: "generating" | "done" | "error";
+  /** Set for new generations/retries so the elapsed timer survives remounts. */
+  startedAt?: string;
   image?: ImageRecord;
   error?: {
     message: string;

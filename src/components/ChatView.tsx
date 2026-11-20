@@ -128,18 +128,6 @@ function useElapsedSeconds(iso: string): number {
   return elapsed;
 }
 
-function useElapsedSinceMount(): number {
-  const [startedAt] = useState(() => Date.now());
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setElapsed(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [startedAt]);
-  return elapsed;
-}
-
 function getBatchPositionLabel(message: ChatAssistantMessage): string | null {
   if (!message.batchSize || message.batchSize <= 1) return null;
   return `第 ${message.batchIndex ?? 1}/${message.batchSize} 张`;
@@ -203,7 +191,7 @@ function UserMessage({ message }: { message: ChatUserMessage }) {
       )}
       <div
         ref={bubbleRef}
-        className={`user-bubble ${expanded ? "is-expanded" : "is-collapsed"}`}
+        className={`user-bubble ${expanded ? "is-expanded" : "is-collapsed"}${overflowing ? " has-overflow" : ""}`}
       >
         {message.text}
       </div>
@@ -301,23 +289,30 @@ function ImageActions({
 function ResultImage({
   image,
   onMediaLoad,
-  fill = false,
+  fixedHeight = false,
   maxWidth = SINGLE_RESULT_MAX_WIDTH,
 }: {
   image: ImageRecord;
   onMediaLoad: () => void;
-  /** Fill the parent cell instead of applying the single-image width cap. */
-  fill?: boolean;
+  /** Batch cells keep a shared height while the width follows the real aspect ratio. */
+  fixedHeight?: boolean;
   maxWidth?: number;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const aspect = image.width / image.height;
-  const style = {
-    width: "100%",
-    maxWidth: fill ? "100%" : `${displayWidthForAspect(aspect, maxWidth)}px`,
-    aspectRatio: `${image.width} / ${image.height}`,
-  } as CSSProperties;
+  const style = (fixedHeight
+    ? {
+        width: `calc(var(--batch-media-height) * ${aspect})`,
+        height: "var(--batch-media-height)",
+        maxWidth: "100%",
+        aspectRatio: `${image.width} / ${image.height}`,
+      }
+    : {
+        width: "100%",
+        maxWidth: `${displayWidthForAspect(aspect, maxWidth)}px`,
+        aspectRatio: `${image.width} / ${image.height}`,
+      }) as CSSProperties;
 
   if (failed) {
     return (
@@ -403,20 +398,30 @@ function GeneratingMessage({
 
 function BatchGeneratingCell({
   message,
+  item,
   single,
 }: {
   message: ChatAssistantMessage;
+  item: ChatResultItem;
   single: boolean;
 }) {
   const { width, height } = computeSize(message.request.ratio, message.request.resolution);
-  // Grouped retries reset only the item, so message.createdAt is not a reliable
-  // start time here; each tile times itself from the moment it starts rendering.
-  const seconds = useElapsedSinceMount();
+  // Item timestamps survive session switches and remounts; old records fall back
+  // to the assistant message time.
+  const seconds = useElapsedSeconds(item.startedAt ?? message.createdAt);
   const aspect = width / height;
-  const style: CSSProperties = { aspectRatio: `${width} / ${height}` };
-  if (single) {
-    style.maxWidth = `${displayWidthForAspect(aspect, GENERATING_MAX_WIDTH)}px`;
-  }
+  const style: CSSProperties = single
+    ? {
+        width: "100%",
+        maxWidth: `${displayWidthForAspect(aspect, GENERATING_MAX_WIDTH)}px`,
+        aspectRatio: `${width} / ${height}`,
+      }
+    : {
+        width: `calc(var(--batch-media-height) * ${aspect})`,
+        height: "var(--batch-media-height)",
+        maxWidth: "100%",
+        aspectRatio: `${width} / ${height}`,
+      };
 
   return (
     <div className="batch-result-cell">
@@ -439,15 +444,13 @@ function BatchGeneratingCell({
 
 function BatchErrorCell({
   error,
-  isGenerating,
   onRetry,
 }: {
   error?: { message: string; detail?: string };
-  isGenerating: boolean;
   onRetry: () => void;
 }) {
   return (
-    <div className="batch-result-cell">
+    <div className="batch-result-cell batch-result-cell-error">
       <div className="result-error batch-result-error">
         <span className="result-error-icon">
           <AlertCircle size={18} strokeWidth={1.8} />
@@ -466,7 +469,6 @@ function BatchErrorCell({
           type="button"
           className="button button-secondary retry-button"
           onClick={onRetry}
-          disabled={isGenerating}
         >
           <RefreshCw size={14} />
           重新生成
@@ -536,7 +538,7 @@ function BatchDoneCell({
       <ResultImage
         image={image}
         onMediaLoad={onMediaLoad}
-        fill={!single}
+        fixedHeight={!single}
         maxWidth={SINGLE_RESULT_MAX_WIDTH}
       />
       <div className="result-content">
@@ -557,7 +559,6 @@ function GroupedAssistantMessage({
   message,
   items,
   modelLabel,
-  isGenerating,
   onRetry,
   onToggleFavorite,
   onUseAsReference,
@@ -567,7 +568,6 @@ function GroupedAssistantMessage({
   message: ChatAssistantMessage;
   items: ChatResultItem[];
   modelLabel: string;
-  isGenerating: boolean;
   onRetry: (itemId: string) => void;
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onUseAsReference: (image: ImageRecord) => Promise<void>;
@@ -593,7 +593,14 @@ function GroupedAssistantMessage({
       <div className={`batch-result-grid ${single ? "is-single" : ""}`}>
         {items.map((item) => {
           if (item.status === "generating") {
-            return <BatchGeneratingCell key={item.id} message={message} single={single} />;
+            return (
+              <BatchGeneratingCell
+                key={item.id}
+                message={message}
+                item={item}
+                single={single}
+              />
+            );
           }
           if (item.status === "done" && item.image) {
             return (
@@ -613,7 +620,6 @@ function GroupedAssistantMessage({
             <BatchErrorCell
               key={item.id}
               error={item.error}
-              isGenerating={isGenerating}
               onRetry={() => onRetry(item.id)}
             />
           );
@@ -625,7 +631,6 @@ function GroupedAssistantMessage({
 
 function AssistantMessage({
   message,
-  isGenerating,
   modelLabel,
   onRetry,
   onToggleFavorite,
@@ -634,7 +639,6 @@ function AssistantMessage({
   onMediaLoad,
 }: {
   message: ChatAssistantMessage;
-  isGenerating: boolean;
   modelLabel: string;
   onRetry: (itemId?: string) => void;
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
@@ -652,7 +656,6 @@ function AssistantMessage({
         message={message}
         items={message.items}
         modelLabel={modelLabel}
-        isGenerating={isGenerating}
         onRetry={onRetry}
         onToggleFavorite={onToggleFavorite}
         onUseAsReference={onUseAsReference}
@@ -730,7 +733,6 @@ function AssistantMessage({
             type="button"
             className="button button-secondary retry-button"
             onClick={() => onRetry()}
-            disabled={isGenerating}
           >
             <RefreshCw size={14} />
             重新生成
@@ -1017,7 +1019,6 @@ export function ChatView({
                 <AssistantMessage
                   key={message.id}
                   message={message}
-                  isGenerating={isGenerating}
                   modelLabel={buildAssistantModelLabel(config, message)}
                   onRetry={(itemId) => onRetry(session.id, message.id, itemId)}
                   onToggleFavorite={onToggleFavorite}

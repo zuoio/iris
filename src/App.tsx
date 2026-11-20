@@ -99,7 +99,8 @@ export default function App() {
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [sessionToDelete, setSessionToDelete] = useState<ChatSession | null>(null);
-  const inFlightSessionsRef = useRef<Set<string>>(new Set());
+  const activeSessionTasksRef = useRef<Map<string, number>>(new Map());
+  const inFlightItemIdsRef = useRef<Set<string>>(new Set());
 
   const activeSession = useMemo(
     () => sessions.find((session) => session.id === activeSessionId) ?? sessions[0],
@@ -315,6 +316,23 @@ export default function App() {
     [notify, refreshImageCount, updateAssistantItem],
   );
 
+  // Track any in-flight work per session so new submissions stay blocked while
+  // individual result retries are allowed to run concurrently.
+  const beginSessionTask = (sessionId: string) => {
+    const tasks = activeSessionTasksRef.current;
+    tasks.set(sessionId, (tasks.get(sessionId) ?? 0) + 1);
+  };
+
+  const endSessionTask = (sessionId: string) => {
+    const tasks = activeSessionTasksRef.current;
+    const next = (tasks.get(sessionId) ?? 1) - 1;
+    if (next <= 0) tasks.delete(sessionId);
+    else tasks.set(sessionId, next);
+  };
+
+  const isSessionBusy = (sessionId: string) =>
+    (activeSessionTasksRef.current.get(sessionId) ?? 0) > 0;
+
   const handleGenerate = (
     prompt: string,
     references: ImageReference[],
@@ -323,7 +341,7 @@ export default function App() {
     if (!config) return;
     const sessionId = activeSessionId;
     if (!sessionId) return;
-    if (inFlightSessionsRef.current.has(sessionId)) return;
+    if (isSessionBusy(sessionId)) return;
     if (!sessions.some((session) => session.id === sessionId)) return;
 
     if (!currentSettings.providerId || !currentSettings.model) {
@@ -354,7 +372,7 @@ export default function App() {
     };
     const items: ChatResultItem[] = Array.from(
       { length: batchSize },
-      (): ChatResultItem => ({ id: createLocalId(), status: "generating" }),
+      (): ChatResultItem => ({ id: createLocalId(), status: "generating", startedAt: now }),
     );
     const assistantMessage: ChatAssistantMessage = {
       id: createLocalId(),
@@ -367,7 +385,7 @@ export default function App() {
     };
 
     // Claim the session before setState so a rapid double submit cannot start twice.
-    inFlightSessionsRef.current.add(sessionId);
+    beginSessionTask(sessionId);
 
     setSessions((current) => {
       const target = current.find((session) => session.id === sessionId);
@@ -388,7 +406,7 @@ export default function App() {
         performItemGeneration(sessionId, assistantMessage.id, item.id, request),
       ),
     ).finally(() => {
-      inFlightSessionsRef.current.delete(sessionId);
+      endSessionTask(sessionId);
     });
   };
 
@@ -412,7 +430,6 @@ export default function App() {
   );
 
   const handleRetry = (sessionId: string, assistantId: string, itemId?: string) => {
-    if (inFlightSessionsRef.current.has(sessionId)) return;
     const session = sessions.find((item) => item.id === sessionId);
     const message = session?.messages.find(
       (item): item is ChatAssistantMessage =>
@@ -421,38 +438,43 @@ export default function App() {
     if (!message) return;
 
     if (message.items) {
-      // Grouped messages retry one result at a time; a group-level retry would
-      // also regenerate results that already succeeded.
+      // Grouped messages retry one result at a time; retries do not block other
+      // failed items, but they keep the composer locked until every retry settles.
       if (!itemId) return;
       const item = message.items.find((entry) => entry.id === itemId);
       if (!item || item.status === "generating") return;
+      if (inFlightItemIdsRef.current.has(itemId)) return;
 
       const request = resolveRetryRequest(message.request);
       if (!request) return;
 
-      // A retry shares the session's single in-flight slot, claimed before setState.
-      inFlightSessionsRef.current.add(sessionId);
+      inFlightItemIdsRef.current.add(itemId);
+      beginSessionTask(sessionId);
+      const startedAt = new Date().toISOString();
 
       updateAssistantItem(sessionId, assistantId, itemId, (current) => ({
         ...current,
         status: "generating",
+        startedAt,
         image: undefined,
         error: undefined,
       }));
       void performItemGeneration(sessionId, assistantId, itemId, request).finally(() => {
-        inFlightSessionsRef.current.delete(sessionId);
+        inFlightItemIdsRef.current.delete(itemId);
+        endSessionTask(sessionId);
       });
       return;
     }
 
     // Legacy single-image messages do not carry item ids.
     if (itemId) return;
+    if (inFlightItemIdsRef.current.has(message.id)) return;
 
     const request = resolveRetryRequest(message.request);
     if (!request) return;
 
-    // A retry shares the session's single in-flight slot, claimed before setState.
-    inFlightSessionsRef.current.add(sessionId);
+    inFlightItemIdsRef.current.add(message.id);
+    beginSessionTask(sessionId);
 
     updateAssistantMessage(sessionId, assistantId, (current) => ({
       ...current,
@@ -467,7 +489,8 @@ export default function App() {
     }));
     void Promise.allSettled([performGeneration(sessionId, assistantId, request)]).finally(
       () => {
-        inFlightSessionsRef.current.delete(sessionId);
+        inFlightItemIdsRef.current.delete(message.id);
+        endSessionTask(sessionId);
       },
     );
   };
