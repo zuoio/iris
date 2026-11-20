@@ -15,6 +15,7 @@ import {
   ImagePlus,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Star,
 } from "lucide-react";
 import { computeSize } from "../../shared/constants";
@@ -150,10 +151,27 @@ function buildAssistantModelLabel(
   return providerName ? `${providerName} · ${modelLabel}` : modelLabel;
 }
 
-function UserMessage({ message }: { message: ChatUserMessage }) {
+function UserMessage({
+  message,
+  notify,
+  onReuse,
+}: {
+  message: ChatUserMessage;
+  notify: (message: string, tone?: ToastTone) => void;
+  onReuse: () => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
+
+  const handleCopy = async () => {
+    try {
+      await copyText(message.text);
+      notify("提示词已复制", "success");
+    } catch {
+      notify("复制失败，请手动选择文本。", "error");
+    }
+  };
 
   // Measure while collapsed: only then does the clamped height expose extra content.
   useLayoutEffect(() => {
@@ -198,6 +216,28 @@ function UserMessage({ message }: { message: ChatUserMessage }) {
       <div className="user-meta">
         {message.references.length > 0 && <span>{message.references.length} 张参考图</span>}
         <span>{formatRelativeTime(message.createdAt)}</span>
+        <div className="user-message-actions">
+          <button
+            type="button"
+            className="user-message-action"
+            onClick={() => void handleCopy()}
+            aria-label="复制提示词"
+            title="复制提示词"
+          >
+            <Copy size={11} aria-hidden="true" />
+            <span>复制</span>
+          </button>
+          <button
+            type="button"
+            className="user-message-action"
+            onClick={onReuse}
+            aria-label="重置为这条消息的提示词和参考图"
+            title="将提示词和参考图填入输入框"
+          >
+            <RotateCcw size={11} aria-hidden="true" />
+            <span>重置</span>
+          </button>
+        </div>
         {overflowing && (
           <button
             type="button"
@@ -908,6 +948,35 @@ export function ChatView({
     setValue("");
   };
 
+  const handleReuseUserMessage = (message: ChatUserMessage) => {
+    // Replace the current draft with the historical prompt and its already
+    // uploaded references, so the composer can resend the exact same request.
+    for (const attachment of attachments) {
+      if (attachment.previewUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(attachment.previewUrl);
+        previewUrlsRef.current.delete(attachment.previewUrl);
+      }
+    }
+    const references = message.references.slice(0, config.maxReferences);
+    const nextAttachments: DraftAttachment[] = references.map((reference) => ({
+      localId: createLocalId(),
+      name: reference.originalName ?? "参考图",
+      size: 0,
+      previewUrl: reference.url,
+      status: "ready",
+      reference,
+    }));
+    setAttachments(nextAttachments);
+    setValue(message.text);
+    notify(
+      references.length > 0
+        ? "已将提示词和参考图填入输入框"
+        : "已将提示词填入输入框",
+      "success",
+    );
+    window.setTimeout(() => inputRef.current?.focus(), 30);
+  };
+
   const handleSubmit = () => {
     if (!value.trim() || uploading || isGenerating || !config.configured) return;
     if (attachments.some((attachment) => attachment.status === "error")) {
@@ -1014,7 +1083,12 @@ export function ChatView({
           <div className="chat-thread">
             {session.messages.map((message) =>
               message.role === "user" ? (
-                <UserMessage key={message.id} message={message} />
+                <UserMessage
+                  key={message.id}
+                  message={message}
+                  notify={notify}
+                  onReuse={() => handleReuseUserMessage(message)}
+                />
               ) : (
                 <AssistantMessage
                   key={message.id}
