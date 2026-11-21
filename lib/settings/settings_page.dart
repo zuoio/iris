@@ -1,0 +1,175 @@
+import 'dart:io';
+
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
+
+import '../core/runtime.dart';
+import '../l10n/strings.dart';
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key, required this.runtime});
+  final IrisRuntime runtime;
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late Future<int> _usage;
+  bool _working = false;
+  Future<int> _storageBytes() async {
+    final media = widget.runtime.media;
+    var bytes = await media.usageBytes();
+    // SQLite journal files can disappear between listing and stat.
+    for (final suffix in ['', '-wal', '-shm', '-journal']) {
+      final stat = await File('${media.root.path}/iris.sqlite$suffix').stat();
+      if (stat.type == FileSystemEntityType.file) bytes += stat.size;
+    }
+    return bytes;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _usage = _storageBytes();
+  }
+
+  Future<void> _perform(
+    Future<void> Function() op, {
+    bool cache = false,
+  }) async {
+    if (_working) return;
+    setState(() => _working = true);
+    try {
+      await op();
+      if (cache && mounted) {
+        setState(() => _usage = _storageBytes());
+        _message(Strings.of(context).cacheDone);
+      }
+    } catch (_) {
+      if (mounted) _message(Strings.of(context).operationFailed);
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  void _message(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  Future<void> _choose<T>(
+    String title,
+    Map<T, String> items,
+    T active,
+    Future<void> Function(T) save,
+  ) async {
+    final value = await showModalBottomSheet<T>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+            child: Text(title, style: Theme.of(ctx).textTheme.titleLarge),
+          ),
+          for (final pair in items.entries)
+            ListTile(
+              title: Text(pair.value),
+              selected: pair.key == active,
+              trailing: pair.key == active ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(ctx, pair.key),
+            ),
+        ],
+      ),
+    );
+    if (value != null && mounted) await _perform(() => save(value));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Strings.of(context), prefs = widget.runtime.preferences;
+    final themes = {
+      ThemeMode.system: t.system,
+      ThemeMode.light: t.light,
+      ThemeMode.dark: t.dark,
+    };
+    final languages = {'system': t.system, 'zh': '简体中文', 'en': 'English'};
+    return Scaffold(
+      appBar: AppBar(title: Text(t.settings)),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          children: [
+            ListTile(
+              leading: const Icon(Icons.hub_outlined),
+              title: Text(t.providers),
+              subtitle: Text(t.providersHint),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/providers'),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.brightness_6_outlined),
+              title: Text(t.appearance),
+              subtitle: Text(themes[prefs.mode]!),
+              onTap: _working
+                  ? null
+                  : () => _choose(
+                      t.appearance,
+                      themes,
+                      prefs.mode,
+                      prefs.setAppearance,
+                    ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.translate),
+              title: Text(t.language),
+              subtitle: Text(languages[prefs.language]!),
+              onTap: _working
+                  ? null
+                  : () => _choose(
+                      t.language,
+                      languages,
+                      prefs.language,
+                      prefs.setLanguage,
+                    ),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.storage_outlined),
+              title: Text(t.storage),
+              subtitle: FutureBuilder<int>(
+                future: _usage,
+                builder: (ctx, s) {
+                  if (s.hasError) return Text(t.operationFailed);
+                  if (!s.hasData) return const Text('…');
+                  final n = NumberFormat.decimalPatternDigits(
+                    locale: t.localeName,
+                    decimalDigits: 1,
+                  );
+                  return Text('${n.format(s.data! / (1024 * 1024))} MiB');
+                },
+              ),
+              onTap: () => setState(() => _usage = _storageBytes()),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cleaning_services_outlined),
+              title: Text(t.clearCache),
+              subtitle: Text(t.cacheHint),
+              enabled: !_working,
+              onTap: () =>
+                  _perform(widget.runtime.media.clearCache, cache: true),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.lock_outline),
+              title: Text(t.privacy),
+              subtitle: Text(t.privacyText),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
