@@ -1,10 +1,29 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Keep local signing material out of the repository. The existing local debug
+// identity remains the fallback for personal sideloads on this machine.
+val keyFile = rootProject.file("key.properties")
+val personalKey = Properties().apply {
+    if (keyFile.isFile) keyFile.inputStream().use { load(it) }
+}
 android {
+    signingConfigs {
+        if (keyFile.isFile) create("personal") {
+            fun field(name: String) = requireNotNull(personalKey.getProperty(name)?.takeIf { it.isNotBlank() }) {
+                "Missing signing property: $name"
+            }
+            storeFile = rootProject.file(field("storeFile"))
+            storePassword = field("storePassword")
+            keyAlias = field("keyAlias")
+            keyPassword = field("keyPassword")
+        }
+    }
     namespace = "com.example.iris_mobile"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -15,7 +34,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Preserve the app identity so personal APK updates keep on-device data.
         applicationId = "com.example.iris_mobile"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -31,9 +50,7 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("personal") ?: signingConfigs.getByName("debug")
         }
     }
 }

@@ -1,0 +1,199 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/library/library.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'generated_image.dart';
+
+// Exercise Flutter interactions without making the fake widget clock wait on
+// engine decodes, SQLite or directory enumeration. Real I/O is tested separately.
+class _Store extends ChangeNotifier implements IrisStore {
+  final rows = <String, MediaRecord>{};
+  @override
+  List<MediaRecord> all(String bucket) =>
+      bucket == 'images' ? rows.values.toList() : [];
+  @override
+  MediaRecord? get(String bucket, String id) =>
+      bucket == 'images' ? rows[id] : null;
+  @override
+  Future<void> batch(List<StoreChange> changes) async {
+    for (final change in changes) {
+      if (change.value == null) {
+        rows.remove(change.id);
+      } else {
+        rows[change.id] = change.value!;
+      }
+    }
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Library extends MediaLibrary {
+  _Library(super.store, super.root);
+  @override
+  Future<File> thumbnail(String path) => SynchronousFuture(resolve(path));
+  @override
+  Future<MediaRecord> artworkReference(String id) => SynchronousFuture({
+    'path': 'images/$id.png',
+    'mime': 'image/png',
+    'width': 12,
+    'height': 6,
+  });
+  @override
+  Future<void> deleteArtworks(Iterable<String> ids) =>
+      store.batch([for (final id in ids) StoreChange.remove('images', id)]);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late IrisStore store;
+  late Directory dir;
+  late MediaLibrary media;
+  MediaRecord? used;
+  setUp(() async {
+    dir = await Directory.systemTemp.createTemp('iris-gallery-');
+    final data = _Store();
+    store = data;
+    media = _Library(store, dir);
+    used = null;
+    for (final (id, model, provider, ratio, time) in [
+      ('a', 'ink', 'North Press', '2:1', 5),
+      ('b', 'chalk', 'South Press', '1:1', 9),
+    ]) {
+      final path = 'images/$id.png', h = id == 'a' ? 6 : 12;
+      final f = media.resolve(path);
+      await f.parent.create(recursive: true);
+      await f.writeAsBytes(png(width: 12, height: h));
+      data.rows[id] = {
+        'id': id,
+        'path': path,
+        'providerName': provider,
+        'model': model,
+        'ratio': ratio,
+        'createdAt': time,
+        'width': 12,
+        'height': h,
+        'prompt': 'Study $id',
+        'favorite': id == 'a',
+        'references': [],
+      };
+    }
+  });
+  tearDown(() async {
+    store.dispose();
+    await dir.delete(recursive: true);
+  });
+  Future<void> mount(
+    WidgetTester t, {
+    double width = 390,
+    bool dark = false,
+  }) async {
+    await t.binding.setSurfaceSize(Size(width, 770));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        theme: dark ? ThemeData.dark() : ThemeData.light(),
+        home: Scaffold(
+          body: LibraryPage(
+            library: media,
+            onUseReference: (r) async {
+              used = r;
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Finder tile(String id) => find.byKey(ValueKey(id));
+  testWidgets('390px: combine search/favorites/sort, clear empty search', (
+    t,
+  ) async {
+    await mount(t, dark: true);
+    expect(t.getCenter(tile('b')).dx, lessThan(t.getCenter(tile('a')).dx));
+    await t.tap(find.text('Newest first'));
+    await t.pump();
+    expect(t.getCenter(tile('a')).dx, lessThan(t.getCenter(tile('b')).dx));
+    for (final term in ['north', 'INK', '2:1', 'study a']) {
+      await t.enterText(find.byType(TextField), term);
+      await t.pump();
+      expect(tile('a'), findsOneWidget);
+      expect(tile('b'), findsNothing);
+    }
+    await t.tap(find.text('Favorites only'));
+    await t.pump();
+    await t.enterText(find.byType(TextField), 'south');
+    await t.pump();
+    expect(find.text('No matching artworks'), findsOneWidget);
+    await t.tap(find.text('Clear filters'));
+    await t.pump();
+    expect(tile('a'), findsOneWidget);
+    expect(tile('b'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+  testWidgets('desktop: preview source order, details, and reference handoff', (
+    t,
+  ) async {
+    await mount(t, width: 1024);
+    await t.tap(tile('b'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('1 / 2'), findsOneWidget);
+    await t.tap(find.byTooltip('Next artwork'));
+    await t.pump();
+    expect(find.text('2 / 2'), findsOneWidget);
+    await t.tap(find.text('Artwork details'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('North Press'), findsOneWidget);
+    expect(find.text('12 × 6'), findsOneWidget);
+    await t.tap(find.byType(CloseButton).last);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.byTooltip('Artwork actions'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Use as reference'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump();
+    expect(used?['path'], 'images/a.png');
+    expect(used?.containsKey('prompt'), false);
+    expect(t.takeException(), isNull);
+  });
+  testWidgets(
+    'deleting requires explicit confirmation and only removes selected rows',
+    (t) async {
+      await mount(t);
+      await t.tap(find.byTooltip('Select artworks'));
+      await t.pump();
+      await t.tap(tile('a'));
+      await t.pump();
+      expect(find.text('1 selected'), findsOneWidget);
+      await t.tap(find.text('Delete selected'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('Cancel'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(store.all('images'), hasLength(2));
+      await t.tap(find.text('Delete selected'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('Delete'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump();
+      expect(store.get('images', 'a'), isNull);
+      expect(store.get('images', 'b'), isNotNull);
+      expect(t.takeException(), isNull);
+    },
+  );
+}
