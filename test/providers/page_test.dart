@@ -1,0 +1,95 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/providers/providers.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'configuration_test.dart' show MemoryVault;
+
+void main() {
+  late IrisStore store;
+  late ProviderService providers;
+  late MemoryVault vault;
+  setUp(() async {
+    store = await IrisStore.memory();
+    vault = MemoryVault();
+    providers = ProviderService(store, vault: vault);
+  });
+  tearDown(() => store.close());
+  testWidgets(
+    'small-screen form preserves invalid edits and confirms Escape/back',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(home: ProvidersPage(providers: providers)),
+      );
+      await tester.tap(find.text('Add provider'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Unfinished');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Save'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Enter an HTTPS URL'), findsOneWidget);
+      expect(providers.entries, isEmpty);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Model providers'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'editor never reveals stored credentials and delete requires confirmation',
+    (tester) async {
+      await tester.runAsync(
+        () => providers.save(
+          name: 'Local mock',
+          baseUrl: 'https://mock.invalid',
+          models: ['raw'],
+          apiKey: 'mock-only-private',
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: ProvidersPage(providers: providers)),
+      );
+      await tester.tap(find.text('Local mock'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widgetList<TextField>(find.byType(TextField))
+            .where((f) => f.obscureText)
+            .single
+            .controller!
+            .text,
+        '',
+      );
+      final listPosition = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(ListView).last,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      listPosition.jumpTo(listPosition.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Delete provider'));
+      await tester.tap(find.text('Delete provider'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete provider?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(providers.entries, hasLength(1));
+    },
+  );
+}

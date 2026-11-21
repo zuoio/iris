@@ -1,0 +1,383 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/providers/providers.dart';
+
+import 'configuration_test.dart' show MemoryVault, failure;
+
+void main() {
+  late HttpServer server;
+  late String base;
+  late IrisStore store;
+  late ProviderService service;
+  late ProviderConfig p;
+  late Directory tmp;
+  late File dest;
+  late List<int> png;
+  late Future<void> Function(HttpRequest r) handle;
+  late List<String> hits;
+  Future<void> reply(HttpRequest r, Object json) async {
+    r.response.headers.contentType = ContentType.json;
+    r.response.write(jsonEncode(json));
+    await r.response.close();
+  }
+
+  setUp(() async {
+    store = await IrisStore.memory();
+    service = ProviderService(
+      store,
+      vault: MemoryVault(),
+      allowLoopbackHttp: true,
+    );
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    base = 'http://127.0.0.1:${server.port}';
+    hits = [];
+    server.listen((r) async {
+      hits.add('${r.method} ${r.uri.path}');
+      await handle(r);
+    });
+    p = await service.save(
+      name: 'Mock',
+      baseUrl: '$base/prefix/v1/images/edits',
+      models: ['raw-a'],
+      labels: {'raw-a': 'Pretty'},
+      apiKey: 'bearer mock-only',
+    );
+    tmp = await Directory.systemTemp.createTemp('iris-provider-test-');
+    dest = File('${tmp.path}/item.staging');
+    png = await File('test/providers/fixtures/tile.png').readAsBytes();
+  });
+  tearDown(() async {
+    await server.close(force: true);
+    await store.close();
+    await tmp.delete(recursive: true);
+  });
+  Future<File> generate({
+    List<File> refs = const [],
+    String quality = 'auto',
+    String? field,
+  }) => service.generate(
+    providerId: p.id,
+    expectedBaseUrl: p.baseUrl,
+    model: 'raw-a',
+    prompt: 'a mock tile',
+    size: '1024x1024',
+    quality: quality,
+    references: refs,
+    editField: field,
+    destination: dest,
+  );
+  test('text JSON uses raw ID and exactly one bearer; base64 and data URL preserve original', () async {
+    final bodies = <Object?>[], auth = <String?>[];
+    var prefix = '';
+    handle = (r) async {
+      auth.add(r.headers.value('authorization'));
+      bodies.add(jsonDecode(await utf8.decoder.bind(r).join()));
+      await reply(r, {
+        'data': [
+          {'b64_json': '$prefix${base64Encode(png)}'},
+        ],
+      });
+    };
+    expect(p.labelFor('raw-a'), 'Pretty');
+    expect(await (await generate()).readAsBytes(), png);
+    prefix = 'data:image/png;base64,';
+    expect(await (await generate(quality: 'high')).readAsBytes(), png);
+    expect(hits, [
+      'POST /prefix/v1/images/generations',
+      'POST /prefix/v1/images/generations',
+    ]);
+    final body = {
+      'model': 'raw-a',
+      'prompt': 'a mock tile',
+      'size': '1024x1024',
+    };
+    expect(bodies, [
+      body,
+      {...body, 'quality': 'high'},
+    ]);
+    expect(auth, ['bearer mock-only', 'bearer mock-only']);
+  });
+  test('multipart streams refs, uses default and historical field, omits quality=auto and n', () async {
+    final bodies = <String>[];
+    handle = (r) async {
+      bodies.add(await latin1.decoder.bind(r).join());
+      r.response.headers.contentType = ContentType('image', 'png');
+      r.response.add(png);
+      await r.response.close();
+    };
+    final ref = File('${tmp.path}/private-user-filename');
+    await ref.writeAsBytes(png);
+    await generate(refs: [ref, ref]);
+    await generate(refs: [ref], field: 'reference', quality: 'low');
+    expect(hits, everyElement('POST /prefix/v1/images/edits'));
+    expect(RegExp('name="image\\[\\]"').allMatches(bodies[0]).length, 2);
+    expect(bodies[0], contains(latin1.decode(png)));
+    expect(bodies[0], isNot(contains('private-user-filename')));
+    expect(bodies[0], isNot(contains('name="quality"')));
+    expect(bodies[0], isNot(contains('name="n"')));
+    expect(bodies[1], contains('name="reference"'));
+    expect(bodies[1], contains('name="quality"\r\n\r\nlow'));
+    await expectLater(
+      generate(refs: List.filled(5, ref)),
+      failure('reference'),
+    );
+    expect(hits.length, 2);
+  });
+  test(
+    'result GETs and redirect hops have no credentials; retry is GET only',
+    () async {
+      bool failed = false;
+      final headers = <List<String?>>[];
+      final cdn = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => cdn.close(force: true));
+      cdn.listen((r) async {
+        headers.add([
+          r.headers.value('authorization'),
+          r.headers.value('cookie'),
+          r.headers.value('referer'),
+        ]);
+        if (!failed) {
+          r.response.statusCode = 503;
+          failed = true;
+        } else {
+          r.response.add(png);
+        }
+        await r.response.close();
+      });
+      handle = (r) async {
+        if (r.method == 'POST') {
+          await r.drain<void>();
+          r.response.cookies.add(Cookie('mock', 'only'));
+          await reply(r, {
+            'data': [
+              {'url': '$base/result?signature=mock-only'},
+            ],
+          });
+        } else {
+          headers.add([
+            r.headers.value('authorization'),
+            r.headers.value('cookie'),
+            r.headers.value('referer'),
+          ]);
+          r.response.statusCode = 302;
+          r.response.headers.set(
+            'location',
+            'http://127.0.0.1:${cdn.port}/image',
+          );
+          await r.response.close();
+        }
+      };
+      DownloadRetry? token;
+      try {
+        await generate();
+        fail('expected failure');
+      } on GenerationFailure catch (e) {
+        expect(e.code, 'downloadFailed');
+        expect(e.toString(), isNot(contains('signature')));
+        token = e.download;
+      }
+      expect(token, isNotNull);
+      expect(service.canRetryDownload(dest), true);
+      expect(await dest.exists(), false);
+      expect(
+        await (await service.retryDownload(
+          token!,
+          destination: dest,
+        )).readAsBytes(),
+        png,
+      );
+      expect(service.canRetryDownload(dest), false);
+      expect(hits, [
+        'POST /prefix/v1/images/generations',
+        'GET /result',
+        'GET /result',
+      ]);
+      expect(headers.length, 4);
+      expect(headers, everyElement([null, null, null]));
+    },
+  );
+  test(
+    'expired link cannot be retried; POST redirects never followed',
+    () async {
+      handle = (r) async {
+        await r.drain<void>();
+        if (r.method == 'POST') {
+          await reply(r, {
+            'data': [
+              {'url': '$base/gone'},
+            ],
+          });
+        } else {
+          r.response.statusCode = 410;
+          await r.response.close();
+        }
+      };
+      await expectLater(generate(), failure('downloadExpired'));
+      expect(service.canRetryDownload(dest), false);
+      handle = (r) async {
+        await r.drain<void>();
+        r.response.statusCode = 307;
+        r.response.headers.set('location', '$base/leak');
+        await r.response.close();
+      };
+      await expectLater(generate(), failure('upstreamEndpoint'));
+      expect(hits, isNot(contains('POST /leak')));
+    },
+  );
+  for (final ext in ['png', 'jpg', 'webp', 'gif', 'avif']) {
+    test('original bytes preserved: $ext', () async {
+      final data = await File('test/providers/fixtures/tile.$ext')
+          .readAsBytes();
+      handle = (r) async {
+        await r.drain<void>();
+        r.response.headers.contentType = ContentType('image', 'unknown');
+        r.response.add(data);
+        await r.response.close();
+      };
+      // Some host engines lack AVIF. On those builds report unsupported data,
+      // not a false success; platform decoder coverage belongs to device tests.
+      if (ext == 'avif') {
+        bool readable = true;
+        try {
+          final c = await ui.instantiateImageCodec(data);
+          final frame = await c.getNextFrame();
+          frame.image.dispose();
+          c.dispose();
+        } catch (_) {
+          readable = false;
+        }
+        if (!readable) {
+          await expectLater(generate(), failure('invalidImage'));
+          markTestSkipped('Host cannot decode AVIF; safe rejection verified.');
+          return;
+        }
+      }
+      expect(await (await generate()).readAsBytes(), data);
+    });
+  }
+  test('bounded corrupt/error responses preserve previous staging and do not leak input', () async {
+    await dest.writeAsBytes(png);
+    for (final (status, code, uncertain) in [
+      (400, 'upstreamRejected', false),
+      (401, 'upstreamAuth', false),
+      (404, 'upstreamEndpoint', false),
+      (429, 'upstreamRateLimit', false),
+      (503, 'upstreamError', true),
+      (504, 'upstreamTimeout', true),
+    ]) {
+      handle = (r) async {
+        await r.drain<void>();
+        r.response.statusCode = status;
+        await reply(r, {'error': 'mock credential and prompt must not escape'});
+      };
+      await expectLater(generate(), failure(code, uncertain: uncertain));
+    }
+    for (final (body, code) in [
+      ({'data': []}, 'noImage'),
+      (
+        {
+          'data': [
+            {'b64_json': '!!!'},
+          ],
+        },
+        'invalidImage',
+      ),
+      (
+        {
+          'data': [
+            {'url': 'file:///result'},
+          ],
+        },
+        'downloadUrl',
+      ),
+    ]) {
+      handle = (r) async {
+        await r.drain<void>();
+        await reply(r, body);
+      };
+      await expectLater(generate(), failure(code));
+    }
+    handle = (r) async {
+      await r.drain<void>();
+      r.response.headers.contentType = ContentType('image', 'png');
+      r.response.add(png.sublist(0, 12));
+      await r.response.close();
+    };
+    await expectLater(generate(), failure('invalidImage'));
+    handle = (r) async {
+      await r.drain<void>();
+      r.response.headers.contentType = ContentType('image', 'png');
+      r.response.contentLength = 34 * 1024 * 1024;
+      final s = await r.response.detachSocket();
+      s.destroy();
+    };
+    await expectLater(generate(), failure('responseLimit'));
+    expect(await dest.readAsBytes(), png);
+    expect(await tmp.list().length, 1);
+  });
+  test('deadline covers a trickle body and never replays POST', () async {
+    await service.save(
+      id: p.id,
+      name: p.name,
+      models: p.models,
+      baseUrl: p.baseUrl,
+      timeoutSeconds: 1,
+    );
+    final finished = Completer<void>();
+    handle = (r) async {
+      await r.drain<void>();
+      try {
+        r.response.headers.contentType = ContentType.json;
+        for (var i = 0; i < 15; i++) {
+          r.response.write(' ');
+          await r.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+        }
+        await r.response.close();
+      } catch (_) {
+        /* client deadline */
+      } finally {
+        finished.complete();
+      }
+    };
+    await expectLater(generate(), failure('resultInterrupted'));
+    expect(hits.length, 1);
+    expect(await dest.exists(), false);
+    await finished.future;
+  });
+  test('manual probe sends only /models and never forwards a saved key to a new origin', () async {
+    final auth = <String?>[];
+    handle = (r) async {
+      auth.add(r.headers.value('authorization'));
+      await reply(r, {
+        'data': [
+          {'id': 'raw-a'},
+        ],
+      });
+    };
+    final probe = await service.probe(id: p.id, baseUrl: p.baseUrl);
+    expect(probe.code, 'probeListed');
+    expect(probe.listedModels, ['raw-a']);
+    final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => other.close(force: true));
+    other.listen((r) async {
+      auth.add(r.headers.value('authorization'));
+      r.response.statusCode = 404;
+      await r.response.close();
+    });
+    expect(
+      (await service.probe(
+        id: p.id,
+        baseUrl: 'http://127.0.0.1:${other.port}',
+      )).code,
+      'probeInconclusive',
+    );
+    expect(hits, ['GET /prefix/v1/models']);
+    expect(auth, ['bearer mock-only', null]);
+  });
+}

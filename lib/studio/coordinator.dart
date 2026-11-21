@@ -1,0 +1,452 @@
+part of 'controller.dart';
+
+extension StudioGeneration on StudioController {
+  ProviderConfig _providerFor(StudioRow snapshot) {
+    final provider = providers.entries
+        .where((p) => p.id == snapshot['providerId'])
+        .firstOrNull;
+    if (provider == null ||
+        !provider.enabled ||
+        !provider.models.contains(snapshot['model'])) {
+      throw const StudioError('provider');
+    }
+    if (snapshot.containsKey('expectedBaseUrl') &&
+        provider.baseUrl != snapshot['expectedBaseUrl']) {
+      throw const StudioError('endpoint');
+    }
+    return provider;
+  }
+
+  Future<void> submit() {
+    final target = activeId;
+    return _atomic(() async {
+      _editable(target);
+      final text = prompt;
+      if (text.trim().isEmpty || text.length > 32000) {
+        throw const StudioError('prompt');
+      }
+      final options = settings, refs = references;
+      if (refs.length > 4) throw const StudioError('refLimit');
+      for (final ref in refs) {
+        await _validateRef(ref);
+      }
+      final provider = _providerFor(options), batchId = newId(), now = _now();
+      final count = options['count'] as int;
+      if (count < 1 || count > 4) throw const StudioError('settings');
+      final session = store.get('sessions', target), slot = _slot(target);
+      final sequence = (session?['sequence'] as int? ?? 0) + 1;
+      final batch = {
+        'id': batchId,
+        'sessionId': target,
+        'sequence': sequence,
+        'createdAt': now,
+        'prompt': text,
+        'references': refs,
+        ...options,
+        'providerName': provider.name,
+        'expectedBaseUrl': provider.baseUrl,
+        'editField': provider.editField,
+        'size': studioSize(options['ratio'], options['resolution']),
+      };
+      final ids = List.generate(count, (_) => newId());
+      await store.batch([
+        StoreChange.put('sessions', target, {
+          'id': target,
+          'title':
+              session?['title'] ?? text.trim().characters.take(60).toString(),
+          'createdAt': session?['createdAt'] ?? now,
+          'updatedAt': now,
+          'sequence': sequence,
+        }),
+        StoreChange.put('batches', batchId, batch),
+        for (var i = 0; i < count; i++)
+          StoreChange.put('items', ids[i], {
+            'id': ids[i],
+            'sessionId': target,
+            'batchId': batchId,
+            'index': i,
+            'status': 'queued',
+          }),
+        StoreChange.remove('drafts', slot),
+        StoreChange.put('studio', 'settings', options),
+      ]);
+      editorVersion++;
+      _queue.addAll(ids);
+      _changed();
+      _pump();
+    });
+  }
+
+  Future<void> retry(String id, {bool confirmBilling = false}) => _atomic(
+    () async {
+      final row = store.get('items', id);
+      if (row == null ||
+          _workers.contains(id) ||
+          _localLocks.contains(id) ||
+          _queue.contains(id)) {
+        throw const StudioError('busy');
+      }
+      final state = status(row);
+      if (!{'failed', 'notSent', 'uncertain', 'resultLost'}.contains(state)) {
+        throw const StudioError('busy');
+      }
+      if ((state == 'uncertain' || state == 'resultLost') && !confirmBilling) {
+        throw const StudioError('billing');
+      }
+      final batch = store.get('batches', row['batchId']);
+      if (batch == null || store.get('sessions', row['sessionId']) == null) {
+        throw const StudioError('draftChanged');
+      }
+      _providerFor(batch);
+      for (final ref in studioRefs(batch)) {
+        await _validateRef(ref);
+      }
+      await store.put('items', id, {
+        ...row,
+        'status': 'queued',
+        'startedAt': null,
+        'attemptId': null,
+        'error': null,
+        'endedAt': null,
+      });
+      _writeFailures.remove(id);
+      _queue.add(id);
+      _pump();
+      _changed();
+    },
+  );
+
+  // This queue is intentionally process-local: no database scan can authorize a POST.
+  void _pump() {
+    while (_workers.length < 2 && _queue.isNotEmpty && !_disposed) {
+      final id = _queue.removeFirst();
+      _workers.add(id);
+      final permit = _localPermits.remove(id);
+      if (permit != null) {
+        permit.complete();
+        continue;
+      }
+      unawaited(
+        _work(id).whenComplete(() {
+          _workers.remove(id);
+          _changed();
+          _pump();
+        }),
+      );
+    }
+  }
+
+  Future<void> _work(String id) async {
+    var fallback = 'notSent';
+    try {
+      final job = await _atomic(() async {
+        final row = store.get('items', id);
+        if (row == null || row['status'] != 'queued') return null;
+        final batch = store.get('batches', row['batchId'])!;
+        _providerFor(batch);
+        for (final ref in studioRefs(batch)) {
+          await _validateRef(ref);
+        }
+        final file = await library.staging(id);
+        // Do not replace a returned result with another paid request.
+        if (store.get('images', id) != null) {
+          await _setState(id, 'success');
+          return null;
+        }
+        if (store.get('mediaWrites', id) != null || await file.exists()) {
+          await _setState(id, 'saveFailed', 'storage');
+          return null;
+        }
+        await store.put('items', id, {
+          ...row,
+          'status': 'sending',
+          'attemptId': newId(),
+          'startedAt': _now(),
+        });
+        return (batch, file);
+      });
+      if (job == null) return;
+      final (batch, file) = job;
+      fallback = 'uncertain';
+      final staged = await providers.generate(
+        providerId: batch['providerId'],
+        expectedBaseUrl: batch['expectedBaseUrl'],
+        model: batch['model'],
+        editField: batch['editField'],
+        prompt: batch['prompt'],
+        size: batch['size'],
+        quality: batch['quality'],
+        references: [
+          for (final ref in studioRefs(batch)) library.resolve(ref['path']),
+        ],
+        destination: file,
+      );
+      fallback = 'saveFailed';
+      await _saveLocal(id, batch, staged);
+    } on GenerationFailure catch (e) {
+      final state = e.download != null
+          ? 'downloadFailed'
+          : _providerFailureState(e);
+      await _endSafely(id, state, e.code);
+    } on StudioError catch (e) {
+      await _endSafely(id, 'failed', e.code);
+    } catch (_) {
+      await _endSafely(id, fallback, 'storage');
+    }
+  }
+
+  String _providerFailureState(GenerationFailure e) => switch (e.code) {
+    'download' ||
+    'downloadFailed' ||
+    'downloadExpired' ||
+    'downloadUrl' ||
+    'responseLimit' ||
+    'invalidImage' ||
+    'imageDimensions' ||
+    'invalidResponse' ||
+    'saveFailed' ||
+    'resultInterrupted' => 'resultLost',
+    'badImage' || 'noImage' || 'bad_image' || 'no_image' => 'resultLost',
+    _ => e.uncertain ? 'uncertain' : 'failed',
+  };
+  Future<void> _setState(String id, String next, [String? error]) async {
+    final row = store.get('items', id);
+    if (row == null) return;
+    final orphan = store.get('sessions', row['sessionId']) == null;
+    if (orphan &&
+        !{
+          'saving',
+          'downloading',
+          'saveFailed',
+          'downloadFailed',
+        }.contains(next)) {
+      await store.batch([
+        StoreChange.remove('items', id),
+        if (items(row['batchId']).length == 1)
+          StoreChange.remove('batches', row['batchId']),
+      ]);
+      await _collectReleased();
+    } else {
+      await store.put('items', id, {
+        ...row,
+        'status': next,
+        'error': error,
+        if (!_busyStates.contains(next)) 'endedAt': _now(),
+      });
+    }
+    _writeFailures.remove(id);
+  }
+
+  Future<void> _endSafely(String id, String next, [String? error]) async {
+    try {
+      await _atomic(() => _setState(id, next, error));
+    } catch (_) {
+      _writeFailures[id] = next;
+      notice = 'storage';
+      _changed();
+    }
+  }
+
+  Future<void> _saveLocal(String id, StudioRow batch, File file) async {
+    if (store.get('images', id) == null) {
+      await _atomic(() => _setState(id, 'saving'));
+      try {
+        await library.saveResult(id, file, {
+          for (final key in [
+            'prompt',
+            'providerId',
+            'providerName',
+            'model',
+            'size',
+            'ratio',
+            'resolution',
+            'quality',
+            'references',
+          ])
+            key: batch[key],
+          'createdAt': _now(),
+        });
+      } on MediaValidationException {
+        if (await file.exists()) await file.delete();
+        await _endSafely(id, 'resultLost', 'badImage');
+        return;
+      }
+    }
+    await _endSafely(id, 'success');
+  }
+
+  // Saving/decoding and download-only retries consume the same bounded budget
+  // as generation, but are never routed through generate().
+  Future<void> _reserveLocal(String id) {
+    if (_disposed) throw const StudioError('busy');
+    final ticket = Completer<void>();
+    _localPermits[id] = ticket;
+    _queue.add(id);
+    _pump();
+    _changed();
+    return ticket.future;
+  }
+
+  Future<void> retryDownload(String id) async {
+    if (!_localLocks.add(id)) throw const StudioError('busy');
+    _changed();
+    var received = false, reserved = false;
+    try {
+      final row = store.get('items', id);
+      if (row == null ||
+          status(row) != 'downloadFailed' ||
+          _workers.contains(id)) {
+        throw const StudioError('busy');
+      }
+      await _reserveLocal(id);
+      reserved = true;
+      final staged = await library.staging(id);
+      if (!providers.canRetryDownload(staged)) {
+        await _endSafely(id, 'resultLost', 'download');
+        return;
+      }
+      final batch = store.get('batches', row['batchId'])!;
+      await _atomic(() => _setState(id, 'downloading'));
+      final file = await providers.retryStagedDownload(destination: staged);
+      received = true;
+      await _saveLocal(id, batch, file);
+    } on StudioError {
+      rethrow;
+    } on GenerationFailure catch (e) {
+      await _endSafely(
+        id,
+        e.download == null ? 'resultLost' : 'downloadFailed',
+        e.code,
+      );
+    } catch (_) {
+      await _endSafely(
+        id,
+        received ? 'saveFailed' : 'downloadFailed',
+        'storage',
+      );
+    } finally {
+      if (reserved) {
+        _workers.remove(id);
+        _pump();
+      }
+      _localLocks.remove(id);
+      _changed();
+    }
+  }
+
+  Future<void> retrySave(String id) async {
+    if (!_localLocks.add(id)) throw const StudioError('busy');
+    _changed();
+    var reserved = false;
+    try {
+      final row = store.get('items', id);
+      if (row == null || status(row) != 'saveFailed' || _workers.contains(id)) {
+        throw const StudioError('busy');
+      }
+      await _reserveLocal(id);
+      reserved = true;
+      final batch = store.get('batches', row['batchId'])!;
+      final file = await library.staging(id);
+      if (store.get('images', id) == null &&
+          store.get('mediaWrites', id) == null &&
+          !await file.exists()) {
+        await _endSafely(id, 'resultLost', 'missingResult');
+        return;
+      }
+      await _saveLocal(id, batch, file);
+    } on StudioError {
+      rethrow;
+    } catch (_) {
+      await _endSafely(id, 'saveFailed', 'storage');
+      throw const StudioError('storage');
+    } finally {
+      if (reserved) {
+        _workers.remove(id);
+        _pump();
+      }
+      _localLocks.remove(id);
+      _changed();
+    }
+  }
+
+  Future<void> _recover() async {
+    for (final row in store.all('items').toList()) {
+      final state = row['status'], id = row['id'] as String;
+      if (!_busyStates.contains(state) &&
+          state != 'saveFailed' &&
+          state != 'downloadFailed') {
+        continue;
+      }
+      if (store.get('images', id) != null) {
+        await _endSafely(id, 'success');
+        continue;
+      }
+      if (library.deferredWrites.contains(id)) {
+        await _endSafely(id, 'saveFailed', 'storage');
+        continue;
+      }
+      if (state == 'queued') {
+        await _endSafely(id, 'notSent');
+        continue;
+      }
+      final batch = store.get('batches', row['batchId']);
+      try {
+        final file = await library.staging(id);
+        if (await file.exists() && batch != null) {
+          await _saveLocal(id, batch, file);
+        } else if (state == 'saving' || state == 'saveFailed') {
+          await _endSafely(
+            id,
+            store.get('mediaWrites', id) != null ? 'saveFailed' : 'resultLost',
+            'missingResult',
+          );
+        } else if (state == 'downloadFailed' || state == 'downloading') {
+          await _endSafely(id, 'resultLost', 'download');
+        } else {
+          await _endSafely(id, 'uncertain', 'interrupted');
+        }
+      } catch (_) {
+        await _endSafely(id, 'saveFailed', 'storage');
+      }
+    }
+  }
+
+  Future<void> deleteSession(String id) => _atomic(() async {
+    final changes = [
+      StoreChange.remove('sessions', id),
+      StoreChange.remove('drafts', id),
+    ];
+    final cancel = <String>[];
+    for (final batch
+        in store.all('batches').where((b) => b['sessionId'] == id)) {
+      var keep = false;
+      for (final row in items(batch['id'])) {
+        final key = row['id'] as String;
+        if ({
+          'sending',
+          'saving',
+          'downloading',
+          'saveFailed',
+          'downloadFailed',
+        }.contains(status(row))) {
+          keep = true;
+          continue;
+        }
+        cancel.add(key);
+        changes.add(StoreChange.remove('items', key));
+      }
+      if (!keep) changes.add(StoreChange.remove('batches', batch['id']));
+    }
+    await store.batch(changes);
+    await _collectReleased();
+    for (final key in cancel) {
+      _queue.remove(key);
+      _writeFailures.remove(key);
+    }
+    if (activeId == id) {
+      activeId = history.firstOrNull?['id'] ?? newId();
+      editorVersion++;
+    }
+    _changed();
+  });
+}

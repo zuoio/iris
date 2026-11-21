@@ -6,6 +6,20 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+		<string>en</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<false/>
+	</dict>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>仅在你选择保存到相册时，Iris 才会添加这张作品。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Iris 仅访问你在系统文件选择器中选定的文件或保存位置。</string>
 	<key>CFBundleDisplayName</key>
 	<string>Iris Mobile</string>
 	<key>CFBundleExecutable</key>

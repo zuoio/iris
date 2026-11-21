@@ -1,0 +1,2 @@
+"NSPhotoLibraryAddUsageDescription" = "Iris adds the selected artwork to Photos only when you choose Save to Gallery.";
+"NSDocumentsFolderUsageDescription" = "Iris accesses only the files or save location you choose in the system file picker.";

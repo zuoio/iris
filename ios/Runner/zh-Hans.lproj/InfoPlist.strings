@@ -1,0 +1,2 @@
+"NSPhotoLibraryAddUsageDescription" = "仅在你选择保存到相册时，Iris 才会添加这张作品。";
+"NSDocumentsFolderUsageDescription" = "Iris 仅访问你在系统文件选择器中选定的文件或保存位置。";

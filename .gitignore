@@ -29,3 +29,9 @@ key.properties
 
 # Local FVM SDK link and cache
 .fvm/
+
+# Local coding tools
+.agents/
+.zcode/
+skills-lock.json
+android/.kotlin/
