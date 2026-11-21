@@ -1,0 +1,510 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/providers/providers.dart';
+import 'package:iris_mobile/library/library.dart';
+import 'package:iris_mobile/studio/studio.dart';
+
+// Inject a transaction failure at the store boundary, not in the transport.
+class _FaultStore extends ChangeNotifier implements IrisStore {
+  _FaultStore(this.backing) {
+    backing.addListener(notifyListeners);
+  }
+  final IrisStore backing;
+  bool rejectEnqueue = false, rejectClaim = false;
+  @override
+  Iterable<String> get buckets => backing.buckets;
+  @override
+  List<RecordMap> all(String bucket) => backing.all(bucket);
+  @override
+  RecordMap? get(String bucket, String id) => backing.get(bucket, id);
+  @override
+  Future<void> put(String bucket, String id, RecordMap value) =>
+      batch([StoreChange.put(bucket, id, value)]);
+  @override
+  Future<void> remove(String bucket, String id) =>
+      batch([StoreChange.remove(bucket, id)]);
+  @override
+  Future<void> batch(List<StoreChange> changes) {
+    if (changes.any(
+      (c) =>
+          (rejectEnqueue && c.bucket == 'batches') ||
+          (rejectClaim &&
+              c.bucket == 'items' &&
+              c.value?['status'] == 'sending'),
+    )) {
+      return Future.error(
+        const FileSystemException('Injected transaction failure'),
+      );
+    }
+    return backing.batch(changes);
+  }
+
+  @override
+  void dispose() {
+    backing.removeListener(notifyListeners);
+    super.dispose();
+  }
+
+  @override
+  Future<void> close() async {
+    dispose();
+  }
+}
+
+class _Call {
+  _Call(this.metadata, this.file);
+  final StudioRow metadata;
+  final File file;
+  final done = Completer<void>();
+}
+
+class _Provider extends ProviderService {
+  _Provider(super.store);
+  final calls = <_Call>[];
+  int pending = 0, peak = 0, downloads = 0;
+  bool downloadAvailable = true;
+  @override
+  bool canRetryDownload(File destination) => downloadAvailable;
+  @override
+  Future<File> retryStagedDownload({required File destination}) async {
+    downloads++;
+    return destination.writeAsBytes([2], flush: true);
+  }
+
+  @override
+  Future<File> generate({
+    required String providerId,
+    required String expectedBaseUrl,
+    required String model,
+    required String prompt,
+    required String size,
+    required String quality,
+    required List<File> references,
+    required File destination,
+    String? editField,
+  }) async {
+    final call = _Call({
+      'providerId': providerId,
+      'expectedBaseUrl': expectedBaseUrl,
+      'model': model,
+      'prompt': prompt,
+      'size': size,
+      'quality': quality,
+      'references': [for (final f in references) f.path],
+      'editField': editField,
+    }, destination);
+    calls.add(call);
+    pending++;
+    if (pending > peak) peak = pending;
+    try {
+      await call.done.future;
+      return await destination.writeAsBytes([42], flush: true);
+    } finally {
+      pending--;
+    }
+  }
+}
+
+class _Media extends MediaLibrary {
+  _Media(super.store, super.root);
+  bool failSave = false, invalidStage = false;
+  @override
+  Future<StudioRow> saveResult(
+    String itemId,
+    File staged,
+    StudioRow metadata,
+  ) async {
+    if (failSave) throw const FileSystemException();
+    if (invalidStage) {
+      throw const MediaValidationException('图片损坏。', 'Image is corrupt.');
+    }
+    if (!await staged.exists()) throw StateError('Missing stage');
+    final row = {
+      ...metadata,
+      'id': itemId,
+      'width': 1,
+      'height': 1,
+      'mime': 'image/png',
+      'path': 'images/$itemId.png',
+      'favorite': false,
+    };
+    await store.put('images', itemId, row);
+    await staged.delete();
+    return row;
+  }
+}
+
+Future<void> until(bool Function() condition) async {
+  final watch = Stopwatch()..start();
+  while (!condition()) {
+    if (watch.elapsed > const Duration(seconds: 5)) {
+      fail('Timed out waiting for studio state');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
+Matcher code(String value) =>
+    throwsA(isA<StudioError>().having((e) => e.code, 'code', value));
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('all 21 sizes match shared/constants.ts computeSize output', () {
+    final expected = jsonDecode(
+      File('test/studio/web_sizes.json').readAsStringSync(),
+    ) as Map;
+    for (final ratio in studioRatios) {
+      expect(
+        [
+          for (final resolution in studioResolutions)
+            studioSize(ratio, resolution),
+        ],
+        expected[ratio],
+        reason: ratio,
+      );
+    }
+  });
+  late IrisStore db;
+  late _Provider provider;
+  late Directory root;
+  late _Media media;
+  late StudioController c;
+  setUp(() async {
+    db = await IrisStore.memory();
+    root = await Directory.systemTemp.createTemp('iris-studio-');
+    provider = _Provider(db);
+    media = _Media(db, root);
+    c = StudioController(db, provider, media);
+    await db.put('providers', 'a', {
+      'name': 'North',
+      'enabled': true,
+      'baseUrl': 'https://north.invalid/v1',
+      'models': ['same'],
+      'editField': 'input',
+    });
+    await db.put('providers', 'b', {
+      'name': 'South',
+      'enabled': true,
+      'baseUrl': 'https://south.invalid/v2',
+      'models': ['same'],
+    });
+    await c.initialize();
+  });
+  tearDown(() async {
+    c.dispose();
+    await db.close();
+    await root.delete(recursive: true);
+  });
+  Future<void> submit(String prompt, int count) async {
+    await c.setPrompt(prompt);
+    await c.setSettings({'count': count});
+    await c.submit();
+  }
+
+  Future<String> seedItem(
+    String status, {
+    String? session,
+    String batch = 'batch',
+    String? id,
+  }) async {
+    final s = session ?? c.activeId;
+    id ??= newId();
+    await db.batch([
+      StoreChange.put('sessions', s, {
+        'title': 'Session',
+        'sequence': 1,
+        'updatedAt': 1,
+      }),
+      StoreChange.put('batches', batch, {
+        'sessionId': s,
+        'sequence': 1,
+        'createdAt': 1,
+        'prompt': 'old',
+        'references': [],
+        'providerId': 'a',
+        'expectedBaseUrl': 'https://north.invalid/v1',
+        'model': 'same',
+        'providerName': 'North',
+        'quality': 'auto',
+        'size': '1024x1024',
+        'ratio': '1:1',
+        'resolution': '1k',
+      }),
+      StoreChange.put('items', id, {
+        'sessionId': s,
+        'batchId': batch,
+        'status': status,
+        'index': 0,
+        if (status != 'queued') 'startedAt': 100,
+      }),
+    ]);
+    return id;
+  }
+
+  test(
+    'failed enqueue preserves draft; failed durable claim never calls provider',
+    () async {
+      c.dispose();
+      final fault = _FaultStore(db);
+      c = StudioController(fault, provider, media);
+      await c.setPrompt('keep me');
+      fault.rejectEnqueue = true;
+      await expectLater(c.submit(), throwsA(isA<FileSystemException>()));
+      expect(c.prompt, 'keep me');
+      expect(c.history, isEmpty);
+      expect(db.all('items'), isEmpty);
+      expect(provider.calls, isEmpty);
+      fault.rejectEnqueue = false;
+      fault.rejectClaim = true;
+      await c.submit();
+      await until(() => !c.busy(c.activeId));
+      expect(c.prompt, '');
+      expect(db.all('items').single['status'], 'notSent');
+      expect(provider.calls, isEmpty);
+      c.dispose();
+      await fault.close();
+      c = StudioController(db, provider, media);
+    },
+  );
+  test('two sessions share two worker slots; samples stay in their own reply; no duplicate sends', () async {
+    final first = c.activeId;
+    await submit('one', 1);
+    await until(() => provider.calls.length == 1);
+    await expectLater(c.submit(), code('busy'));
+    final start = db.all('items').single['startedAt'];
+    await c.openSession(null);
+    final second = c.activeId;
+    await submit('many', 4);
+    await until(() => provider.calls.length == 2);
+    expect(c.batches.length, 1);
+    final items = c.items(c.batches.single['id']);
+    expect(items.where((r) => r['status'] == 'queued').length, 3);
+    expect(items.last['startedAt'], null);
+    await c.openSession(first);
+    expect(c.items(c.batches.single['id']).single['startedAt'], start);
+    provider.calls[0].done.complete();
+    provider.calls[1].done.completeError(
+      const GenerationFailure('upstreamAuth'),
+    );
+    await until(() => provider.calls.length == 4);
+    provider.calls[2].done.complete();
+    provider.calls[3].done.complete();
+    await until(() => provider.calls.length == 5);
+    provider.calls[4].done.complete();
+    await until(() => !c.busy(second) && !c.busy(first));
+    expect(provider.peak, 2);
+    expect(db.all('images').length, 4);
+    await c.openSession(second);
+    expect(c.items(c.batches.single['id']).map(c.status), [
+      'failed',
+      'success',
+      'success',
+      'success',
+    ]);
+  });
+  test(
+    'delete stops queued items but a late response reaches only the library',
+    () async {
+      final id = c.activeId;
+      await submit('late', 4);
+      await until(() => provider.calls.length == 2);
+      await c.deleteSession(id);
+      expect(c.activeId, isNot(id));
+      expect(c.history, isEmpty);
+      expect(db.all('items').length, 2);
+      for (final call in provider.calls) {
+        call.done.complete();
+      }
+      await until(() => db.all('items').isEmpty);
+      expect(db.all('images').length, 2);
+      expect(db.all('batches'), isEmpty);
+      expect(c.history, isEmpty);
+      expect(provider.calls.length, 2);
+    },
+  );
+  test('cold launch reconciles queued, ambiguous, staged and committed items without network', () async {
+    final queued = await seedItem('queued'),
+        unknown = await seedItem('sending'),
+        staged = await seedItem('sending'),
+        indexed = await seedItem('saving');
+    await (await media.staging(staged)).writeAsBytes([1]);
+    await db.put('images', indexed, {});
+    c.dispose();
+    c = StudioController(db, provider, media);
+    await c.initialize();
+    await c.initialize();
+    expect(db.get('items', queued)!['status'], 'notSent');
+    expect(db.get('items', unknown)!['status'], 'uncertain');
+    expect(db.get('items', staged)!['status'], 'success');
+    expect(db.get('items', indexed)!['status'], 'success');
+    expect(provider.calls, isEmpty);
+    await expectLater(c.retry(unknown), code('billing'));
+  });
+  test('retry pins model/provider/endpoint and references, confirms ambiguous billing and deduplicates', () async {
+    final ref = media.resolve('references/r.png');
+    await ref.parent.create();
+    await ref.writeAsBytes([1]);
+    await c.useReference({
+      'path': 'references/r.png',
+      'width': 1,
+      'height': 1,
+      'mime': 'image/png',
+    });
+    await c.setSettings({
+      'ratio': '3:2',
+      'resolution': '4k',
+      'quality': 'high',
+    });
+    await submit(' raw prompt ', 2);
+    await until(() => provider.calls.length == 2);
+    final snaps = provider.calls.map((e) => e.metadata).toList();
+    for (final call in provider.calls) {
+      call.done.completeError(
+        const GenerationFailure('network', uncertain: true),
+      );
+    }
+    await until(() => !c.busy(c.activeId));
+    final ids = c
+        .items(c.batches.first['id'])
+        .map((r) => r['id'] as String)
+        .toList();
+    final a = db.get('providers', 'a')!;
+    await c.setSettings({'providerId': 'b', 'model': 'same'});
+    await expectLater(c.retry(ids.first), code('billing'));
+    for (final patch in [
+      {'enabled': false},
+      {
+        'models': ['different'],
+      },
+      {'baseUrl': 'https://changed.invalid'},
+    ]) {
+      await db.put('providers', 'a', {...a, ...patch});
+      await expectLater(
+        c.retry(ids.first, confirmBilling: true),
+        code(patch.containsKey('baseUrl') ? 'endpoint' : 'provider'),
+      );
+    }
+    await db.remove('providers', 'a');
+    await expectLater(
+      c.retry(ids.first, confirmBilling: true),
+      code('provider'),
+    );
+    await db.put('providers', 'a', {...a, 'name': 'Renamed'});
+    await Future.wait(ids.map((id) => c.retry(id, confirmBilling: true)));
+    await expectLater(c.retry(ids.first, confirmBilling: true), code('busy'));
+    await expectLater(c.submit(), code('busy'));
+    await until(() => provider.calls.length == 4);
+    expect(provider.calls[2].metadata, snaps[0]);
+    expect(provider.calls[3].metadata, snaps[1]);
+    provider.calls[2].done.complete();
+    provider.calls[3].done.complete();
+    await until(() => !c.busy(c.activeId));
+    expect(db.get('images', ids.last)!['providerName'], 'North');
+  });
+  test('cold draft is protected; no phantom history; restore references/settings; reset does not restore settings', () async {
+    await c.setPrompt('draft');
+    await c.setSettings({'count': 3, 'ratio': '4:3'});
+    await c.openSession(null);
+    expect(c.history, isEmpty);
+    expect(c.prompt, '');
+    expect(c.hasRecovery, isTrue);
+    await expectLater(c.setPrompt('overwrite'), code('protectedDraft'));
+    await c.restoreDraft();
+    expect(c.prompt, 'draft');
+    expect(c.settings['ratio'], '4:3');
+    await submit('original', 1);
+    await until(() => provider.calls.isNotEmpty);
+    provider.calls.single.done.complete();
+    await until(() => !c.busy(c.activeId));
+    final session = c.activeId, batch = c.batches.single;
+    final updated = c.history.single['updatedAt'];
+    await c.rename(session, 'new name');
+    expect(c.history.single['updatedAt'], updated);
+    await c.setSettings({'ratio': '9:16'});
+    await c.resetFrom(batch);
+    expect(c.settings['ratio'], '9:16');
+    await c.openSession(null);
+    expect(c.prompt, '');
+    await c.openSession(session);
+    expect(c.prompt, 'original');
+    await c.discardDraft();
+    expect(c.prompt, '');
+    expect(db.get('drafts', session), null);
+  });
+  test('invalid stage exits save recovery and gates regeneration behind billing confirmation', () async {
+    media.invalidStage = true;
+    await submit('corrupt result', 1);
+    await until(() => provider.calls.isNotEmpty);
+    provider.calls.single.done.complete();
+    await until(() => !c.busy(c.activeId));
+    final item = db.all('items').single, id = item['id'] as String;
+    expect(item['status'], 'resultLost');
+    expect(item['error'], 'badImage');
+    expect(db.get('images', id), isNull);
+    expect(await (await media.staging(id)).exists(), isFalse);
+    await expectLater(c.retrySave(id), code('busy'));
+    c.dispose();
+    c = StudioController(db, provider, media);
+    await c.initialize();
+    await expectLater(c.retry(id), code('billing'));
+    expect(db.get('items', id)!['status'], 'resultLost');
+    expect(provider.calls, hasLength(1));
+  });
+  test(
+    'local save and manual download recovery never issue a second POST',
+    () async {
+      media.failSave = true;
+      await submit('save', 1);
+      await until(() => provider.calls.isNotEmpty);
+      provider.calls.first.done.complete();
+      await until(() => !c.busy(c.activeId));
+      final id = db.all('items').first['id'];
+      expect(db.get('items', id)!['status'], 'saveFailed');
+      expect(db.get('images', id), null);
+      await expectLater(c.retry(id), code('busy'));
+      media.failSave = false;
+      await c.retrySave(id);
+      expect(db.get('items', id)!['status'], 'success');
+      final download = await seedItem('downloadFailed');
+      await c.retryDownload(download);
+      expect(provider.downloads, 1);
+      expect(db.get('images', download), isNotNull);
+      expect(provider.calls.length, 1);
+    },
+  );
+  test('prompt and references validated before enqueue; missing files leave draft intact', () async {
+    await c.setPrompt(' \n ');
+    await expectLater(c.submit(), code('prompt'));
+    await c.setPrompt('😀' * 16001);
+    await expectLater(c.submit(), code('prompt'));
+    await c.setPrompt('ok');
+    final file = media.resolve('references/ref.png');
+    await file.parent.create();
+    await file.writeAsBytes([42]);
+    final ref = {
+      'path': 'references/ref.png',
+      'mime': 'image/png',
+      'width': 1,
+      'height': 1,
+    };
+    await expectLater(
+      c.useReference({...ref, 'mime': 'image/avif'}),
+      code('format'),
+    );
+    for (var i = 0; i < 4; i++) {
+      await c.useReference(ref);
+    }
+    await expectLater(c.useReference(ref), code('refLimit'));
+    await file.delete();
+    await expectLater(c.submit(), code('missingFile'));
+    expect(c.references.length, 4);
+    expect(c.prompt, 'ok');
+    expect(c.history, isEmpty);
+    expect(provider.calls, isEmpty);
+  });
+}
