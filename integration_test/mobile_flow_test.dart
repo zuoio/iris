@@ -124,7 +124,7 @@ void main() {
         await tester.enterText(prompt, 'device mock batch');
         FocusManager.instance.primaryFocus?.unfocus();
         await tester.pumpAndSettle();
-        final send = find.text('Generate 4');
+        final send = find.byTooltip('Generate 4');
         await tester.ensureVisible(send);
         await tester.tap(send);
         Future<void> until(bool Function() done) async {
@@ -179,8 +179,16 @@ void main() {
           events.singleWhere((e) => e['path'] == '/asset.png')['auth'],
           isNull,
         );
-        await tester.tap(find.byKey(const ValueKey('nav-library')));
+        final sessionId = studio.activeId;
+        final sidebar = find.byKey(const ValueKey('sidebar-open'));
+        final navLibrary = find.byKey(const ValueKey('nav-library'));
+        expect(navLibrary, findsNothing);
+        await tester.tap(sidebar);
         await tester.pumpAndSettle();
+        await tester.tap(navLibrary);
+        await tester.pumpAndSettle();
+        expect(find.byType(LibraryPage), findsOneWidget);
+        expect(navLibrary, findsNothing);
         final ref = studioRefs(
           store.all('batches').lastWhere((b) => studioRefs(b).isNotEmpty),
         ).single;
@@ -206,6 +214,28 @@ void main() {
         await studio.initialize();
         expect(studio.history, hasLength(1));
         expect(studio.batches, isEmpty);
+        final offline = IrisRuntime(store, prefs, providers, library, studio);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [runtimeProvider.overrideWith((_) async => offline)],
+            child: const IrisApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(studio.activeId, isNot(sessionId));
+        await tester.tap(sidebar);
+        await tester.pumpAndSettle();
+        final history = find.byKey(ValueKey('history-$sessionId'));
+        await tester.ensureVisible(history);
+        await tester.tap(history);
+        await tester.pumpAndSettle();
+        expect(history, findsNothing);
+        expect(find.byKey(const ValueKey('studio-prompt')), findsOneWidget);
+        expect(studio.activeId, sessionId);
+        expect(studio.batches.map((batch) => batch['prompt']), [
+          'device mock batch',
+          'device mock edit',
+        ]);
         expect(store.all('images'), hasLength(4));
         expect(await library.resolve(other['path']).length(), png.length);
         expect(await library.resolve(ref['path']).exists(), true);

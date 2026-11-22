@@ -117,8 +117,11 @@ void main() {
     t,
   ) async {
     await mount(t, dark: true);
+    // Thumbnails keep their stored aspect ratio instead of occupying square cells.
+    final frame = t.getSize(tile('a'));
+    expect(frame.aspectRatio, closeTo(2, .01));
     expect(t.getCenter(tile('b')).dx, lessThan(t.getCenter(tile('a')).dx));
-    await t.tap(find.text('Newest first'));
+    await t.tap(find.byTooltip('Newest first'));
     await t.pump();
     expect(t.getCenter(tile('a')).dx, lessThan(t.getCenter(tile('b')).dx));
     for (final term in ['north', 'INK', '2:1', 'study a']) {

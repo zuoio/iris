@@ -95,6 +95,30 @@ void main() {
   }
 
   testWidgets(
+    'the composer stays mounted above the keyboard on a short phone',
+    (t) async {
+      await mount(t, width: 320);
+      final field = find.byKey(const ValueKey('studio-prompt'));
+      final send = find.byKey(const ValueKey('studio-send'));
+      final initial = t.getRect(field);
+      await t.drag(find.byType(ListView).first, const Offset(0, -180));
+      await _frames(t);
+      expect(t.getRect(field), initial);
+      final element = t.element(field),
+          focus = t.widget<TextField>(field).focusNode!;
+      await t.showKeyboard(field);
+      await t.enterText(field, 'a warm paper study');
+      t.view.viewInsets = const FakeViewPadding(bottom: 475);
+      await _frames(t);
+      expect(t.element(field), same(element));
+      expect(focus.hasFocus, isTrue);
+      expect(t.widget<TextField>(field).controller!.text, 'a warm paper study');
+      expect(t.getBottomRight(send).dy, lessThanOrEqualTo(844 - 475));
+      expect(send.hitTestable(), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
     '390px dark mode: grouped same-ID models, settings cancellation and explicit send',
     (t) async {
       c.dispose();
@@ -105,19 +129,17 @@ void main() {
       );
       await c.initialize();
       await mount(t, dark: true);
-      final send = find.ancestor(
-        of: find.text('Generate 1'),
-        matching: find.byWidgetPredicate((w) => w is FilledButton),
-      );
-      expect(t.widget<FilledButton>(send).onPressed, isNull);
+      final send = find.byKey(const ValueKey('studio-send'));
+      expect(t.widget<IconButton>(send).onPressed, isNull);
+      expect(find.byTooltip('Generate 1'), findsOneWidget);
       await t.ensureVisible(find.text('Cinematic scene'));
       await t.pumpAndSettle();
       await t.tap(find.text('Cinematic scene'));
       await _frames(t);
       expect(c.prompt, contains('lakeside'));
       expect(c.history, isEmpty);
-      await t.ensureVisible(find.text('Settings'));
-      await t.tap(find.text('Settings'));
+      await t.ensureVisible(find.byKey(const ValueKey('studio-options')));
+      await t.tap(find.byKey(const ValueKey('studio-options')));
       await _frames(t);
       expect(find.text('Provider one'), findsOneWidget);
       expect(find.text('Provider two'), findsOneWidget);

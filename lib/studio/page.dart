@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/lang.dart';
+import '../core/identity.dart';
 import '../library/library.dart';
 import '../providers/providers.dart' show providerMessage;
 import 'controller.dart';
@@ -16,7 +17,8 @@ part 'conversation.dart';
 part 'options.dart';
 
 class StudioPage extends StatefulWidget {
-  const StudioPage({super.key, required this.controller});
+  const StudioPage({super.key, required this.controller, this.menuButton});
+  final Widget? menuButton;
   final StudioController controller;
   @override
   State<StudioPage> createState() => _StudioPageState();
@@ -33,6 +35,7 @@ class _StudioPageState extends State<StudioPage> {
   @override
   void initState() {
     super.initState();
+    _displayedSession = c.activeId;
     c.addListener(_change);
     _sync();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -73,8 +76,15 @@ class _StudioPageState extends State<StudioPage> {
     }
   }
 
+  late String _displayedSession;
+
   void _change() {
-    if (mounted) setState(_sync);
+    if (!mounted) return;
+    if (_displayedSession != c.activeId) {
+      _displayedSession = c.activeId;
+      _toEditor();
+    }
+    setState(_sync);
   }
 
   void _toEditor() {
@@ -244,82 +254,339 @@ class _StudioPageState extends State<StudioPage> {
   Widget build(BuildContext context) {
     final title = c.store.get('sessions', c.activeId)?['title'] as String?;
     final batches = c.batches;
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          title ?? l('创作台', 'Studio'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        toolbarHeight: 58,
+        leadingWidth: 54,
+        leading:
+            widget.menuButton ??
+            const Padding(
+              padding: EdgeInsets.only(left: 18),
+              child: Center(child: IrisMark(size: 34)),
+            ),
+        titleSpacing: 9,
+        title: title == null
+            ? Row(
+                children: [
+                  const Text(
+                    'Iris',
+                    style: TextStyle(
+                      fontFamily: 'Instrument',
+                      fontSize: 32,
+                      height: 1,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      l('图像工作室', 'Image Studio'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             tooltip: l('最近创作', 'Session history'),
             onPressed: () => _history(this),
-            icon: const Icon(Icons.history),
+            icon: const Icon(Icons.history, size: 21),
           ),
           IconButton(
             tooltip: l('新建创作', 'New session'),
             onPressed: () => guard(() => c.openSession(null)),
-            icon: const Icon(Icons.add),
+            icon: const Icon(Icons.add, size: 23),
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: SafeArea(
         top: false,
-        child: ListView.builder(
-          controller: scroll,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          itemCount: batches.length + 2,
-          itemBuilder: (ctx, i) {
-            if (i == 0) {
-              return batches.isEmpty ? _intro() : const SizedBox.shrink();
-            }
-            if (i == batches.length + 1) return _composer();
-            final b = batches[i - 1];
-            return _Batch(key: ValueKey(b['id']), page: this, batch: b);
+        child: LayoutBuilder(
+          builder: (ctx, box) {
+            // Keep the field in one subtree as the IME resizes the window.
+            // On very short screens the dock can scroll without dropping focus.
+            final notices =
+                c.notice != null ||
+                c.hasRecovery ||
+                c.recoveredAttachments.isNotEmpty;
+            final feed = ListView.builder(
+              controller: scroll,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+              itemCount: batches.length + 2,
+              itemBuilder: (ctx, i) {
+                Widget child;
+                if (i == 0) {
+                  child = batches.isEmpty
+                      ? _intro()
+                      : const SizedBox(height: 14);
+                } else if (i <= batches.length) {
+                  final batch = batches[i - 1];
+                  child = _Batch(
+                    key: ValueKey(batch['id']),
+                    page: this,
+                    batch: batch,
+                  );
+                } else {
+                  child = notices ? _notices() : const SizedBox.shrink();
+                }
+                return Align(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: child,
+                  ),
+                );
+              },
+            );
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(.10, -.66),
+                  radius: .92,
+                  colors: [
+                    Color.alphaBlend(
+                      cs.tertiary.withValues(alpha: .048),
+                      cs.surface,
+                    ),
+                    cs.surface,
+                  ],
+                ),
+              ),
+              child: Column(
+                children: [
+                  Expanded(child: feed),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 3, 12, 9),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: 720,
+                        maxHeight: (box.maxHeight - 12).clamp(
+                          0.0,
+                          box.maxHeight < 330 ? 185.0 : box.maxHeight * .65,
+                        ),
+                      ),
+                      child: SingleChildScrollView(child: _composer()),
+                    ),
+                  ),
+                ],
+              ),
+            );
           },
         ),
       ),
     );
   }
 
-  Widget _intro() => Padding(
-    padding: const EdgeInsets.only(top: 12, bottom: 20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          l('从一个想法开始', 'Start with an idea'),
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          l(
-            '描述你想看到的画面，或选择一个灵感。',
-            'Describe the image you have in mind, or try an inspiration.',
-          ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            for (final p in _presets)
-              ActionChip(
-                label: Text(l(p.$1, p.$2)),
-                onPressed: c.hasRecovery ? null : () => preset(l(p.$3, p.$4)),
+  Widget _intro() {
+    final cs = Theme.of(context).colorScheme,
+        zh = Localizations.localeOf(context).languageCode == 'zh';
+    const scenes = [
+      ('雾中的湖畔木屋', 'Cabin in the mist'),
+      ('香水与石材', 'Perfume on stone'),
+      ('未来城市信使', 'A city courier'),
+      ('日式茶室一隅', 'A quiet tea room'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 26, bottom: 16),
+      child: Column(
+        children: [
+          const IrisEyebrow('AI IMAGE STUDIO', pill: true),
+          const SizedBox(height: 16),
+          Semantics(
+            header: true,
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: l('描述你脑海里的\n', 'Describe your\n'),
+                    style: TextStyle(
+                      fontSize: zh ? 37 : 42,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: zh ? -1.8 : -2.4,
+                      height: 1.12,
+                    ),
+                  ),
+                  TextSpan(
+                    text: l('画面。', 'vision.'),
+                    style: TextStyle(
+                      fontFamily: zh ? 'IrisEditorialHan' : 'Instrument',
+                      fontSize: zh ? 46 : 54,
+                      height: 1.06,
+                      fontStyle: zh ? FontStyle.normal : FontStyle.italic,
+                      color: cs.tertiary,
+                    ),
+                  ),
+                ],
               ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          const SizedBox(height: 13),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Text(
+              l(
+                '把场景、光线和质感讲给我听。也可以添加参考图，让结果更接近想象。',
+                'Describe the scene, the light and the texture. Add a reference to bring it closer to what you imagine.',
+              ),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: cs.onSurfaceVariant,
+                fontSize: 13,
+                height: 1.65,
+              ),
+            ),
+          ),
+          if (c.settings['model'] == null) ...[
+            const SizedBox(height: 20),
+            Material(
+              color: cs.tertiaryContainer,
+              shape: RoundedRectangleBorder(
+                side: BorderSide(color: cs.tertiary.withValues(alpha: .22)),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => context.push('/settings/providers'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.tune, size: 19, color: cs.tertiary),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l('配置模型供应商', 'Connect a model provider'),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              l(
+                                '添加图像服务与模型后即可开始生成',
+                                'Add an image endpoint and model to get started',
+                              ),
+                              style: TextStyle(
+                                color: cs.onSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.north_east, size: 16, color: cs.tertiary),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ],
-        ),
-      ],
-    ),
-  );
-  Widget _composer() {
-    final s = c.settings, refs = c.references;
-    final busy = c.busy(c.activeId),
-        editable = !busy && !c.hasRecovery && !submitting;
-    final cs = Theme.of(context).colorScheme;
+          const SizedBox(height: 22),
+          LayoutBuilder(
+            builder: (ctx, box) {
+              final columns =
+                  box.maxWidth < 295 ||
+                      MediaQuery.textScalerOf(ctx).scale(14) > 23
+                  ? 1
+                  : 2;
+              final width = (box.maxWidth - (columns - 1) * 9) / columns;
+              return Wrap(
+                spacing: 9,
+                runSpacing: 9,
+                children: [
+                  for (var i = 0; i < _presets.length; i++)
+                    SizedBox(
+                      width: width,
+                      child: Material(
+                        color: cs.surfaceContainerLow,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                          side: BorderSide(color: cs.outlineVariant),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: c.hasRecovery
+                              ? null
+                              : () => preset(l(_presets[i].$3, _presets[i].$4)),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        l(_presets[i].$1, _presets[i].$2),
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          letterSpacing: .4,
+                                          fontWeight: FontWeight.w700,
+                                          color: cs.tertiary,
+                                        ),
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.north_east,
+                                      size: 14,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 7),
+                                Text(
+                                  l(scenes[i].$1, scenes[i].$2),
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 16),
+          Text(
+            l(
+              '文生图   ·   参考图编辑   ·   最高 4K',
+              'Text to image   ·   Reference edits   ·   Up to 4K',
+            ),
+            style: TextStyle(
+              color: cs.onSurfaceVariant,
+              fontSize: 10,
+              letterSpacing: .45,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _notices() {
+    final refs = c.references;
+    final editable = !c.busy(c.activeId) && !c.hasRecovery && !submitting;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -400,113 +667,182 @@ class _StudioPageState extends State<StudioPage> {
               ),
             ),
           ),
-        if (s['model'] == null)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l('暂无可用模型', 'No models available')),
-            subtitle: Text(
-              l('添加或启用供应商后即可生成。', 'Add or enable a provider to generate.'),
+      ],
+    );
+  }
+
+  Widget _composer() {
+    final s = c.settings,
+        refs = c.references,
+        cs = Theme.of(context).colorScheme;
+    final busy = c.busy(c.activeId),
+        editable = !busy && !c.hasRecovery && !submitting;
+    final sendLabel = busy
+        ? l('本会话正在处理', 'Session in progress')
+        : l('生成 ${s['count']} 张', 'Generate ${s['count']}');
+    final canSend =
+        editable &&
+        !picking &&
+        s['model'] != null &&
+        text.text.trim().isNotEmpty &&
+        text.text.length <= 32000;
+    final model = s['model'] as String?;
+    return PaperPanel(
+      raised: true,
+      padding: const EdgeInsets.fromLTRB(9, 8, 9, 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (refs.isNotEmpty)
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (var i = 0; i < refs.length; i++)
+                  _refChip(
+                    this,
+                    refs[i],
+                    i,
+                    editable ? () => guard(() => c.removeRef(i)) : null,
+                  ),
+              ],
             ),
-            trailing: IconButton(
-              tooltip: l('配置供应商', 'Configure providers'),
-              onPressed: () => context.push('/settings/providers'),
-              icon: const Icon(Icons.settings_outlined),
-            ),
-          ),
-        TextField(
-          controller: text,
-          focusNode: focus,
-          minLines: 3,
-          maxLines: 8,
-          enabled: editable,
-          keyboardType: TextInputType.multiline,
-          textInputAction: TextInputAction.newline,
-          onChanged: (v) => guard(() => c.setPrompt(v)),
-          decoration: InputDecoration(
-            border: const OutlineInputBorder(),
-            alignLabelWithHint: true,
-            labelText: l('提示词', 'Prompt'),
-            hintText: l(
-              '描述主体、光线和构图…',
-              'Describe the subject, light, and composition…',
-            ),
-            errorText: text.text.length > 32000
-                ? l('超过 32,000 个 UTF-16 单元', 'Over 32,000 UTF-16 units')
-                : null,
-          ),
-        ),
-        if (refs.isNotEmpty)
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: [
-              for (var i = 0; i < refs.length; i++)
-                _refChip(
-                  this,
-                  refs[i],
-                  i,
-                  editable ? () => guard(() => c.removeRef(i)) : null,
+          Semantics(
+            label: l('提示词', 'Prompt'),
+            child: TextField(
+              key: const ValueKey('studio-prompt'),
+              controller: text,
+              focusNode: focus,
+              minLines: 2,
+              maxLines: 4,
+              enabled: editable,
+              keyboardType: TextInputType.multiline,
+              textInputAction: TextInputAction.newline,
+              onChanged: (v) => guard(() => c.setPrompt(v)),
+              style: const TextStyle(fontSize: 15, height: 1.45),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.fromLTRB(5, 2, 5, 9),
+                hintText: l(
+                  '描述画面、光线、构图与质感…',
+                  'Describe the scene, light and texture…',
                 ),
+                errorText: text.text.length > 32000
+                    ? l('提示词超过 32,000 字', 'Prompt exceeds 32,000 units')
+                    : null,
+              ),
+            ),
+          ),
+          const Divider(),
+          Row(
+            children: [
+              IconButton(
+                tooltip: l(
+                  '添加参考图（${refs.length}/4）',
+                  'Add references (${refs.length}/4)',
+                ),
+                onPressed: editable && !picking && refs.length < 4
+                    ? pick
+                    : null,
+                icon: const Icon(Icons.add_photo_alternate_outlined, size: 21),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (ctx, box) {
+                    final action = editable ? () => _options(this) : null;
+                    final caption = model ?? l('选择模型', 'Model');
+                    if (box.maxWidth < 82) {
+                      return IconButton(
+                        key: const ValueKey('studio-options'),
+                        tooltip: l('模型与创作参数', 'Model and settings'),
+                        onPressed: action,
+                        icon: const Icon(Icons.tune, size: 18),
+                      );
+                    }
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        key: const ValueKey('studio-options'),
+                        onPressed: action,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          foregroundColor: cs.onSurfaceVariant,
+                          minimumSize: const Size(44, 46),
+                        ),
+                        icon: const Icon(Icons.tune, size: 16),
+                        label: Text(
+                          caption,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Tooltip(
+                message: l('尺寸、质量与张数', 'Size, quality and batch'),
+                child: TextButton(
+                  key: const ValueKey('studio-dimensions'),
+                  onPressed: editable ? () => _options(this) : null,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    minimumSize: const Size(44, 46),
+                  ),
+                  child: Text(
+                    "${s['ratio']} · ${s['resolution'].toString().toUpperCase()}",
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+              if (editable && (text.text.isNotEmpty || refs.isNotEmpty))
+                IconButton(
+                  tooltip: l('丢弃草稿', 'Discard draft'),
+                  onPressed: () => _discard(this),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                ),
+              const SizedBox(width: 3),
+              Tooltip(
+                message: sendLabel,
+                child: IconButton.filled(
+                  key: const ValueKey('studio-send'),
+                  onPressed: canSend ? send : null,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                  icon: Badge(
+                    isLabelVisible: s['count'] != 1,
+                    backgroundColor: cs.tertiary,
+                    textColor: cs.surface,
+                    label: Text("${s['count']}"),
+                    child: Icon(
+                      busy ? Icons.more_horiz : Icons.arrow_upward,
+                      size: 21,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
-        Wrap(
-          spacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            TextButton.icon(
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              onPressed: editable && !picking && refs.length < 4 ? pick : null,
-              label: Text(
-                l('参考图 ${refs.length}/4', 'References ${refs.length}/4'),
-              ),
+          if (model == null && c.batches.isNotEmpty)
+            TextButton(
+              onPressed: () => context.push('/settings/providers'),
+              child: Text(l('配置供应商', 'Configure providers')),
             ),
-            TextButton.icon(
-              onPressed: editable ? () => _options(this) : null,
-              icon: const Icon(Icons.tune),
-              label: Text(l('创作参数', 'Settings')),
-            ),
-            if (editable && (text.text.isNotEmpty || refs.isNotEmpty))
-              IconButton(
-                tooltip: l('丢弃草稿', 'Discard draft'),
-                onPressed: () => _discard(this),
-                icon: const Icon(Icons.delete_outline),
-              ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Text(
-            [
-              if (s['providerId'] != null)
-                c.providers.entries
-                    .firstWhere((p) => p.id == s['providerId'])
-                    .name,
-              if (s['model'] != null) s['model'],
-              s['ratio'],
-              studioSize(s['ratio'], s['resolution']),
-              _quality(context, s['quality']),
-            ].join(' · '),
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: cs.onSurfaceVariant),
-          ),
-        ),
-        FilledButton.icon(
-          onPressed:
-              editable &&
-                  !picking &&
-                  s['model'] != null &&
-                  text.text.trim().isNotEmpty &&
-                  text.text.length <= 32000
-              ? send
-              : null,
-          icon: const Icon(Icons.arrow_upward),
-          label: Text(
-            busy
-                ? l('本会话正在处理', 'Session in progress')
-                : l('生成 ${s['count']} 张', 'Generate ${s['count']}'),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -12,6 +12,27 @@ import 'package:iris_mobile/studio/studio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+Finder _key(String value) => find.byKey(ValueKey(value));
+
+Future<void> _tapKey(WidgetTester tester, String key) async {
+  final target = _key(key);
+  await tester.ensureVisible(target);
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+void _expectSidebarClosed() {
+  expect(_key('sidebar-open').hitTestable(), findsOneWidget);
+  for (final key in [
+    'sidebar-close',
+    'nav-studio',
+    'nav-library',
+    'nav-settings',
+  ]) {
+    expect(_key(key), findsNothing);
+  }
+}
+
 void main() {
   late IrisRuntime runtime;
   late Directory temp;
@@ -44,8 +65,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('nav-settings')));
-      await tester.pumpAndSettle();
+      _expectSidebarClosed();
+      await _tapKey(tester, 'sidebar-open');
+      expect(_key('history-${runtime.studio.activeId}'), findsNothing);
+      expect(
+        find.text('Your sessions appear here after you start creating.'),
+        findsOneWidget,
+      );
+      await _tapKey(tester, 'nav-settings');
+      _expectSidebarClosed();
       expect(find.text('Language'), findsOneWidget);
       await tester.tap(find.text('Language'));
       await tester.pumpAndSettle();
@@ -67,7 +95,85 @@ void main() {
       await tester.tap(find.text('模型供应商'));
       await tester.pumpAndSettle();
       expect(find.text('新增供应商'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('新增供应商'), findsNothing);
+      expect(find.text('本机与隐私'), findsOneWidget);
+      await _tapKey(tester, 'sidebar-open');
+      await _tapKey(tester, 'nav-studio');
+      _expectSidebarClosed();
+      expect(_key('studio-prompt').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'sidebar closes in place and opens the chosen history from Library',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final freshId = runtime.studio.activeId;
+      const target = 'older';
+      await tester.runAsync(
+        () => runtime.store.batch([
+          for (final (id, time) in [(target, 1000), ('newer', 2000)])
+            StoreChange.put('sessions', id, {
+              'title': 'Session $id',
+              'createdAt': time,
+              'updatedAt': time,
+            }),
+          StoreChange.put('drafts', target, {
+            'owner': target,
+            'prompt': 'Resume this sketch',
+          }),
+        ]),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [runtimeProvider.overrideWith((_) async => runtime)],
+          child: const IrisApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      _expectSidebarClosed();
+      await _tapKey(tester, 'sidebar-open');
+      for (final key in ['nav-studio', 'nav-library', 'nav-settings']) {
+        expect(
+          find.descendant(of: find.byType(Drawer), matching: _key(key)),
+          findsOneWidget,
+        );
+      }
+      expect(_key('history-$freshId'), findsNothing);
+      expect(
+        tester.getTopLeft(_key('history-newer')).dy,
+        lessThan(tester.getTopLeft(_key('history-$target')).dy),
+      );
+      await _tapKey(tester, 'nav-library');
+      _expectSidebarClosed();
+      expect(find.byType(LibraryPage), findsOneWidget);
+      await _tapKey(tester, 'sidebar-open');
+      await _tapKey(tester, 'sidebar-close');
+      _expectSidebarClosed();
+      expect(find.byType(LibraryPage), findsOneWidget);
+      expect(runtime.studio.activeId, freshId);
+      await _tapKey(tester, 'sidebar-open');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      _expectSidebarClosed();
+      expect(find.byType(LibraryPage), findsOneWidget);
+      await _tapKey(tester, 'sidebar-open');
+      await _tapKey(tester, 'history-$target');
+      // The runtime was created in setUp, outside the widget test's fake clock.
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      _expectSidebarClosed();
+      expect(runtime.studio.activeId, target);
+      expect(_key('studio-prompt').hitTestable(), findsOneWidget);
+      expect(_key('history-$target'), findsNothing);
+      expect(
+        tester.widget<TextField>(_key('studio-prompt')).controller?.text,
+        'Resume this sketch',
+      );
     },
   );
   testWidgets(
@@ -90,23 +196,40 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('提示词'), findsOneWidget);
       expect(
-        Theme.of(tester.element(find.text('提示词'))).brightness,
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('studio-prompt')))
+            .decoration
+            ?.hintText,
+        '描述画面、光线、构图与质感…',
+      );
+      expect(
+        Theme.of(tester.element(find.byKey(const ValueKey('studio-prompt'))))
+            .brightness,
         Brightness.dark,
       );
       tester.view.viewInsets = const FakeViewPadding(bottom: 310);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('生成 1 张'));
+      await tester.ensureVisible(find.byKey(const ValueKey('studio-send')));
       await tester.pumpAndSettle();
-      expect(find.text('生成 1 张').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('studio-send')).hitTestable(),
+        findsOneWidget,
+      );
       dispatcher.localesTestValue = [const Locale('en')];
       dispatcher.platformBrightnessTestValue = Brightness.light;
       tester.view.resetViewInsets();
       await tester.pumpAndSettle();
-      expect(find.text('Prompt'), findsOneWidget);
       expect(
-        Theme.of(tester.element(find.text('Prompt'))).brightness,
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('studio-prompt')))
+            .decoration
+            ?.hintText,
+        'Describe the scene, light and texture…',
+      );
+      expect(
+        Theme.of(tester.element(find.byKey(const ValueKey('studio-prompt'))))
+            .brightness,
         Brightness.light,
       );
       expect(tester.takeException(), isNull);
@@ -131,6 +254,7 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('nav-studio')), findsOneWidget);
+    expect(_key('studio-prompt'), findsOneWidget);
+    _expectSidebarClosed();
   });
 }

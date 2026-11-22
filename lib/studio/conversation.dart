@@ -27,7 +27,7 @@ class _BatchState extends State<_Batch> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Card(
-            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
@@ -96,9 +96,23 @@ class _BatchState extends State<_Batch> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
-            child: Text(
-              'Iris · ${b['providerName']} / ${b['model']}',
-              style: Theme.of(context).textTheme.titleSmall,
+            child: Row(
+              children: [
+                const IrisMark(size: 24),
+                const SizedBox(width: 8),
+                const Text(
+                  'Iris',
+                  style: TextStyle(fontFamily: 'Instrument', fontSize: 24),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    "${b['providerName']} / ${b['model']}",
+                    style: Theme.of(context).textTheme.bodySmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ),
           Padding(
@@ -383,7 +397,7 @@ class _StudioThumbnailState extends State<_StudioThumbnail> {
 
 Future<void> _history(_StudioPageState p) async {
   p.focus.unfocus();
-  await Navigator.of(p.context).push<void>(
+  await Navigator.of(p.context, rootNavigator: true).push<void>(
     MaterialPageRoute(
       builder: (ctx) => Scaffold(
         appBar: AppBar(title: Text(p.l('最近创作', 'Session history'))),

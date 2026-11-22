@@ -18,6 +18,7 @@ Future<void> _options(_StudioPageState p) async {
   final s = {...original};
   var confirming = false;
   final result = await showModalBottomSheet<StudioRow>(
+    useRootNavigator: true,
     context: p.context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -83,9 +84,9 @@ Future<void> _options(_StudioPageState p) async {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
                 children: [
-                  Text(
-                    p.l('创作参数', 'Generation settings'),
-                    style: Theme.of(ctx).textTheme.headlineSmall,
+                  IrisHeading(
+                    kicker: 'GENERATION SETTINGS',
+                    title: p.l('创作参数', 'Generation settings'),
                   ),
                   const SizedBox(height: 18),
                   for (final provider in c.providers.entries.where(

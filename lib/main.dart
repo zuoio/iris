@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/runtime.dart';
+import 'core/sidebar.dart';
 import 'core/theme.dart';
 import 'l10n/strings.dart';
 import 'library/library.dart';
@@ -12,6 +16,13 @@ import 'studio/studio.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    for (final name in ['instrument-serif', 'manrope', 'noto-serif-sc']) {
+      yield LicenseEntryWithLineBreaks([
+        name,
+      ], await rootBundle.loadString('assets/type/$name-OFL.txt'));
+    }
+  });
   runApp(const ProviderScope(child: IrisApp()));
 }
 
@@ -89,6 +100,14 @@ class _Ready extends StatefulWidget {
 
 class _ReadyState extends State<_Ready> {
   late final GoRouter _router;
+  final _shellKey = GlobalKey<ScaffoldState>();
+
+  Widget get _menuButton => SidebarButton(
+    onPressed: () {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _shellKey.currentState?.openDrawer();
+    },
+  );
   IrisRuntime get r => widget.runtime;
   @override
   void initState() {
@@ -106,40 +125,34 @@ class _ReadyState extends State<_Ready> {
       initialLocation: '/studio',
       routes: [
         StatefulShellRoute.indexedStack(
-          builder: (ctx, state, shell) {
-            final t = Strings.of(ctx);
-            return Scaffold(
-              body: shell,
-              bottomNavigationBar: NavigationBar(
-                selectedIndex: shell.currentIndex,
-                onDestinationSelected: (i) =>
-                    shell.goBranch(i, initialLocation: i == shell.currentIndex),
-                destinations: [
-                  NavigationDestination(
-                    key: const ValueKey('nav-studio'),
-                    icon: const Icon(Icons.edit_outlined),
-                    label: t.studio,
-                  ),
-                  NavigationDestination(
-                    key: const ValueKey('nav-library'),
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: t.library,
-                  ),
-                  NavigationDestination(
-                    key: const ValueKey('nav-settings'),
-                    icon: const Icon(Icons.tune),
-                    label: t.settings,
-                  ),
-                ],
-              ),
-            );
-          },
+          builder: (ctx, state, shell) => Scaffold(
+            key: _shellKey,
+            drawer: IrisSidebar(
+              studio: r.studio,
+              index: shell.currentIndex,
+              onClose: () => _shellKey.currentState?.closeDrawer(),
+              onDestination: (index) {
+                _shellKey.currentState?.closeDrawer();
+                shell.goBranch(
+                  index,
+                  initialLocation: index == shell.currentIndex,
+                );
+              },
+              onHistory: (id) async {
+                _shellKey.currentState?.closeDrawer();
+                await r.studio.openSession(id);
+                if (mounted) _router.go('/studio');
+              },
+            ),
+            body: shell,
+          ),
           branches: [
             StatefulShellBranch(
               routes: [
                 GoRoute(
                   path: '/studio',
-                  builder: (_, _) => StudioPage(controller: r.studio),
+                  builder: (_, _) =>
+                      StudioPage(controller: r.studio, menuButton: _menuButton),
                 ),
               ],
             ),
@@ -147,8 +160,12 @@ class _ReadyState extends State<_Ready> {
               routes: [
                 GoRoute(
                   path: '/library',
-                  builder: (_, _) =>
-                      LibraryPage(library: r.media, onUseReference: reuse),
+                  builder: (_, _) => LibraryPage(
+                    library: r.media,
+                    menuButton: _menuButton,
+                    onUseReference: reuse,
+                    onCreate: () => _router.go('/studio'),
+                  ),
                 ),
               ],
             ),
@@ -156,7 +173,8 @@ class _ReadyState extends State<_Ready> {
               routes: [
                 GoRoute(
                   path: '/settings',
-                  builder: (_, _) => SettingsPage(runtime: r),
+                  builder: (_, _) =>
+                      SettingsPage(runtime: r, menuButton: _menuButton),
                   routes: [
                     GoRoute(
                       path: 'providers',

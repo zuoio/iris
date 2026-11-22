@@ -1,7 +1,7 @@
 name: iris_mobile
 description: "Iris Mobile, a local-first image creation app."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.1.2+3
 
 environment:
   sdk: ^3.14.0
@@ -37,3 +37,19 @@ dev_dependencies:
 flutter:
   generate: true
   uses-material-design: true
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/type/Manrope.ttf
+    - family: Instrument
+      fonts:
+        - asset: assets/type/Instrument.ttf
+        - asset: assets/type/InstrumentItalic.ttf
+          style: italic
+    - family: IrisEditorialHan
+      fonts:
+        - asset: assets/type/IrisEditorialHan.ttf
+  assets:
+    - assets/type/manrope-OFL.txt
+    - assets/type/instrument-serif-OFL.txt
+    - assets/type/noto-serif-sc-OFL.txt

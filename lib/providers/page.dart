@@ -139,17 +139,18 @@ String providerMessage(BuildContext c, String code) {
 class ProvidersPage extends StatelessWidget {
   const ProvidersPage({super.key, required this.providers});
   final ProviderService providers;
-  void _edit(BuildContext c, [ProviderConfig? p]) => Navigator.of(c).push(
-    MaterialPageRoute<void>(
-      builder: (_) => _Editor(service: providers, old: p),
-      fullscreenDialog: true,
-    ),
-  );
+  void _edit(BuildContext c, [ProviderConfig? p]) =>
+      Navigator.of(c, rootNavigator: true).push(
+        MaterialPageRoute<void>(
+          builder: (_) => _Editor(service: providers, old: p),
+          fullscreenDialog: true,
+        ),
+      );
   @override
   Widget build(BuildContext context) {
     String t(String zh, String en) => tr(context, zh, en);
     return Scaffold(
-      appBar: AppBar(title: Text(t('模型供应商', 'Model providers'))),
+      appBar: AppBar(title: Text(t('设置', 'Settings'))),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: providers.store,
@@ -158,24 +159,47 @@ class ProvidersPage extends StatelessWidget {
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
-                Text(
-                  t(
-                    '已在 Iris 网页版配置过？填写同一 HTTPS 地址和模型 ID，并在手机上重新输入 Key。提示词和参考图只随生成请求发送给所选供应商。',
-                    'Already using Iris on the web? Enter the same HTTPS endpoint and model ID, then enter your key on this device. Generation sends prompts and references directly to the selected provider.',
+                IrisHeading(
+                  kicker: 'MODEL PROVIDERS',
+                  title: t('模型供应商', 'Model providers'),
+                  detail: t(
+                    '管理图像服务、密钥与可用模型。',
+                    'Manage your endpoints, credentials and models.',
                   ),
                 ),
-                const SizedBox(height: 16),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: FilledButton.icon(
-                    onPressed: entries.length < 20 ? () => _edit(c) : null,
-                    icon: const Icon(Icons.add),
-                    label: Text(t('新增供应商', 'Add provider')),
+                const SizedBox(height: 18),
+                PaperPanel(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      IrisEyebrow(t('接入服务', 'CONNECTION')),
+                      const SizedBox(height: 7),
+                      Text(
+                        t(
+                          '填写网页版使用的 HTTPS 地址与模型 ID，再在本机输入密钥。',
+                          'Use the HTTPS address and model ID from your web studio, then enter your key on this device.',
+                        ),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          height: 1.55,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: entries.length < 20 ? () => _edit(c) : null,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: Text(t('新增供应商', 'Add provider')),
+                      ),
+                    ],
                   ),
                 ),
+                const SizedBox(height: 22),
+                IrisEyebrow(t('已配置的供应商', 'CONFIGURED PROVIDERS')),
+                const SizedBox(height: 8),
                 if (entries.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
+                  PaperPanel(
+                    padding: const EdgeInsets.all(18),
                     child: Text(
                       t(
                         '尚未配置模型。先添加一家供应商即可开始创作，无需 Iris 账号。',

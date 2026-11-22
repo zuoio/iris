@@ -5,9 +5,13 @@ class LibraryPage extends StatefulWidget {
     super.key,
     required this.library,
     required this.onUseReference,
+    this.onCreate,
+    this.menuButton,
   });
+  final Widget? menuButton;
   final MediaLibrary library;
   final UseReference onUseReference;
+  final VoidCallback? onCreate;
   @override
   State<LibraryPage> createState() => _LibraryPageState();
 }
@@ -83,85 +87,133 @@ class _LibraryPageState extends State<LibraryPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    IrisHeading(
+                      leading: widget.menuButton,
+                      kicker: 'YOUR ARCHIVE',
+                      title: tr(context, '作品库', 'Library'),
+                      detail: tr(
+                        context,
+                        '${all.length} 张作品 · 保存在本机',
+                        '${all.length} artworks · On this device',
+                      ),
+                      action: IconButton.outlined(
+                        tooltip: _selecting
+                            ? tr(context, '退出选择', 'Exit selection')
+                            : tr(context, '选择作品', 'Select artworks'),
+                        icon: Icon(
+                          _selecting ? Icons.close : Icons.checklist,
+                          size: 20,
+                        ),
+                        onPressed: all.isEmpty
+                            ? null
+                            : () => setState(() {
+                                _selecting = !_selecting;
+                                _selected.clear();
+                              }),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    PaperPanel(
+                      padding: const EdgeInsets.all(3),
+                      child: Row(
+                        children: [
+                          for (final mode in [false, true])
+                            Expanded(
+                              child: Material(
+                                color: _favorites == mode
+                                    ? theme.colorScheme.onSurface
+                                    : Colors.transparent,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Semantics(
+                                  selected: _favorites == mode,
+                                  button: true,
+                                  child: InkWell(
+                                    onTap: () =>
+                                        _filter(() => _favorites = mode),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                        horizontal: 4,
+                                      ),
+                                      child: Text(
+                                        mode
+                                            ? tr(
+                                                context,
+                                                '收藏',
+                                                'Favorites only',
+                                              )
+                                            : tr(
+                                                context,
+                                                '全部作品',
+                                                'All artworks',
+                                              ),
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: _favorites == mode
+                                              ? theme.colorScheme.surface
+                                              : theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 9),
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            tr(context, '作品库', 'Library'),
-                            style: theme.textTheme.headlineMedium,
+                          child: TextField(
+                            controller: _search,
+                            onChanged: (_) => _filter(() {}),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 12,
+                              ),
+                              prefixIcon: const Icon(Icons.search, size: 19),
+                              hintText: tr(context, '搜索作品', 'Search artworks'),
+                              suffixIcon: _search.text.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: tr(
+                                        context,
+                                        '清除搜索',
+                                        'Clear search',
+                                      ),
+                                      onPressed: () => _filter(_search.clear),
+                                      icon: const Icon(Icons.close, size: 18),
+                                    ),
+                            ),
                           ),
                         ),
-                        if (all.isNotEmpty)
-                          IconButton(
-                            tooltip: _selecting
-                                ? tr(context, '退出选择', 'Exit selection')
-                                : tr(context, '选择作品', 'Select artworks'),
-                            icon: Icon(
-                              _selecting ? Icons.close : Icons.checklist,
-                            ),
-                            onPressed: () => setState(() {
-                              _selecting = !_selecting;
-                              _selected.clear();
-                            }),
+                        const SizedBox(width: 8),
+                        IconButton.outlined(
+                          tooltip: _oldest
+                              ? tr(context, '最早优先', 'Oldest first')
+                              : tr(context, '最新优先', 'Newest first'),
+                          onPressed: () => _filter(() => _oldest = !_oldest),
+                          icon: Icon(
+                            _oldest ? Icons.arrow_upward : Icons.swap_vert,
+                            size: 20,
                           ),
+                        ),
                       ],
                     ),
-                    Text(
-                      tr(
-                        context,
-                        '共 ${all.length} 张作品',
-                        '${all.length} artworks',
-                      ),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    if (all.isNotEmpty || query.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _search,
-                        onChanged: (_) => _filter(() {}),
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search),
-                          labelText: tr(context, '搜索作品', 'Search artworks'),
-                          border: const OutlineInputBorder(),
-                          suffixIcon: _search.text.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: tr(context, '清除搜索', 'Clear search'),
-                                  onPressed: () => _filter(_search.clear),
-                                  icon: const Icon(Icons.close),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          FilterChip(
-                            selected: _favorites,
-                            label: Text(tr(context, '仅收藏', 'Favorites only')),
-                            onSelected: (v) => _filter(() => _favorites = v),
-                          ),
-                          ActionChip(
-                            avatar: Icon(
-                              _oldest
-                                  ? Icons.arrow_upward
-                                  : Icons.arrow_downward,
-                              size: 16,
-                            ),
-                            label: Text(
-                              _oldest
-                                  ? tr(context, '最早优先', 'Oldest first')
-                                  : tr(context, '最新优先', 'Newest first'),
-                            ),
-                            onPressed: () => _filter(() => _oldest = !_oldest),
-                          ),
-                        ],
-                      ),
-                    ],
+                    const SizedBox(height: 13),
+                    const Divider(),
+                    const SizedBox(height: 10),
                     if (_selecting)
                       Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
@@ -209,19 +261,24 @@ class _LibraryPageState extends State<LibraryPage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          all.isEmpty
-                              ? Icons.photo_library_outlined
-                              : Icons.search_off,
-                          size: 40,
-                          color: theme.colorScheme.onSurfaceVariant,
+                        PaperPanel(
+                          padding: const EdgeInsets.all(17),
+                          child: Icon(
+                            all.isEmpty
+                                ? Icons.photo_library_outlined
+                                : Icons.search_off,
+                            size: 29,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         Text(
                           all.isEmpty
                               ? tr(context, '还没有作品', 'No artworks yet')
                               : tr(context, '未找到匹配的作品', 'No matching artworks'),
-                          style: theme.textTheme.titleMedium,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         if (all.isEmpty)
                           Text(
@@ -231,8 +288,16 @@ class _LibraryPageState extends State<LibraryPage> {
                               'Your generated images will appear here.',
                             ),
                             textAlign: TextAlign.center,
-                          )
-                        else
+                          ),
+                        if (all.isEmpty && widget.onCreate != null) ...[
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: widget.onCreate,
+                            child: Text(
+                              tr(context, '开始第一张创作', 'Create your first image'),
+                            ),
+                          ),
+                        ] else if (all.isNotEmpty)
                           TextButton(
                             onPressed: () => _filter(() {
                               _search.clear();
@@ -249,11 +314,11 @@ class _LibraryPageState extends State<LibraryPage> {
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 sliver: SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 225,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                  ),
+                  gridDelegate: _ArchiveGrid([
+                    for (final row in visible)
+                      ((row['height'] as num?) ?? 1) /
+                          ((row['width'] as num?) ?? 1),
+                  ]),
                   itemCount: visible.length,
                   itemBuilder: (context, i) {
                     final row = visible[i],
@@ -483,4 +548,58 @@ Future<bool> _confirmDelete(
   );
   if (ok != true || !context.mounted) return false;
   return _guard(context, () => library.deleteArtworks(ids));
+}
+
+// Place each image in the shortest column using its stored dimensions. The
+// sliver still builds only visible children; assets are never cropped square.
+class _ArchiveGrid extends SliverGridDelegate {
+  const _ArchiveGrid(this.ratios);
+  final List<double> ratios;
+  @override
+  SliverGridLayout getLayout(SliverConstraints c) {
+    final columns = (c.crossAxisExtent / 180).round().clamp(2, 6);
+    const gap = 9.0;
+    final w = (c.crossAxisExtent - (columns - 1) * gap) / columns;
+    final ends = List<double>.filled(columns, 0);
+    final tiles = <SliverGridGeometry>[];
+    for (final ratio in ratios) {
+      final j = ends.indexOf(ends.reduce(math.min));
+      final h = math.max(50.0, w * ratio.clamp(.1, 8));
+      tiles.add(
+        SliverGridGeometry(
+          scrollOffset: ends[j],
+          crossAxisOffset: j * (w + gap),
+          mainAxisExtent: h,
+          crossAxisExtent: w,
+        ),
+      );
+      ends[j] += h + gap;
+    }
+    return _ArchiveLayout(tiles, math.max(0, ends.reduce(math.max) - gap));
+  }
+
+  @override
+  bool shouldRelayout(_ArchiveGrid old) => true;
+}
+
+class _ArchiveLayout extends SliverGridLayout {
+  const _ArchiveLayout(this.tiles, this.height);
+  final List<SliverGridGeometry> tiles;
+  final double height;
+  @override
+  SliverGridGeometry getGeometryForChildIndex(int index) => tiles[index];
+  @override
+  int getMinChildIndexForScrollOffset(double offset) {
+    final i = tiles.indexWhere((v) => v.trailingScrollOffset >= offset);
+    return i < 0 ? math.max(0, tiles.length - 1) : i;
+  }
+
+  @override
+  int getMaxChildIndexForScrollOffset(double offset) {
+    final i = tiles.lastIndexWhere((v) => v.scrollOffset <= offset);
+    return math.max(0, i);
+  }
+
+  @override
+  double computeMaxScrollOffset(int count) => height;
 }

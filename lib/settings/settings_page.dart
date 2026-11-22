@@ -5,10 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
 import '../core/runtime.dart';
+import '../core/identity.dart';
+import '../core/lang.dart';
 import '../l10n/strings.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.runtime});
+  const SettingsPage({super.key, required this.runtime, this.menuButton});
+  final Widget? menuButton;
   final IrisRuntime runtime;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -62,6 +65,7 @@ class _SettingsPageState extends State<SettingsPage> {
     Future<void> Function(T) save,
   ) async {
     final value = await showModalBottomSheet<T>(
+      useRootNavigator: true,
       context: context,
       showDragHandle: true,
       useSafeArea: true,
@@ -95,79 +99,117 @@ class _SettingsPageState extends State<SettingsPage> {
     };
     final languages = {'system': t.system, 'zh': '简体中文', 'en': 'English'};
     return Scaffold(
-      appBar: AppBar(title: Text(t.settings)),
       body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-          children: [
-            ListTile(
-              leading: const Icon(Icons.hub_outlined),
-              title: Text(t.providers),
-              subtitle: Text(t.providersHint),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/settings/providers'),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 24, 18, 24),
+              children: [
+                IrisHeading(
+                  leading: widget.menuButton,
+                  kicker: 'STUDIO PREFERENCES',
+                  title: t.settings,
+                ),
+                const SizedBox(height: 22),
+                PaperPanel(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.hub_outlined),
+                        title: Text(t.providers),
+                        subtitle: Text(t.providersHint),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.push('/settings/providers'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 23),
+                IrisEyebrow(tr(context, '外观与语言', 'APPEARANCE & LANGUAGE')),
+                const SizedBox(height: 8),
+                PaperPanel(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.brightness_6_outlined),
+                        title: Text(t.appearance),
+                        subtitle: Text(themes[prefs.mode]!),
+                        onTap: _working
+                            ? null
+                            : () => _choose(
+                                t.appearance,
+                                themes,
+                                prefs.mode,
+                                prefs.setAppearance,
+                              ),
+                      ),
+                      const Divider(indent: 52),
+                      ListTile(
+                        leading: const Icon(Icons.translate),
+                        title: Text(t.language),
+                        subtitle: Text(languages[prefs.language]!),
+                        onTap: _working
+                            ? null
+                            : () => _choose(
+                                t.language,
+                                languages,
+                                prefs.language,
+                                prefs.setLanguage,
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 23),
+                IrisEyebrow(tr(context, '本机数据', 'LOCAL DATA')),
+                const SizedBox(height: 8),
+                PaperPanel(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.storage_outlined),
+                        title: Text(t.storage),
+                        subtitle: FutureBuilder<int>(
+                          future: _usage,
+                          builder: (ctx, s) {
+                            if (s.hasError) return Text(t.operationFailed);
+                            if (!s.hasData) return const Text('…');
+                            final n = NumberFormat.decimalPatternDigits(
+                              locale: t.localeName,
+                              decimalDigits: 1,
+                            );
+                            return Text(
+                              '${n.format(s.data! / (1024 * 1024))} MiB',
+                            );
+                          },
+                        ),
+                        onTap: () => setState(() => _usage = _storageBytes()),
+                      ),
+                      const Divider(indent: 52),
+                      ListTile(
+                        leading: const Icon(Icons.cleaning_services_outlined),
+                        title: Text(t.clearCache),
+                        subtitle: Text(t.cacheHint),
+                        enabled: !_working,
+                        onTap: () => _perform(
+                          widget.runtime.media.clearCache,
+                          cache: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 3),
+                  leading: const Icon(Icons.lock_outline),
+                  title: Text(t.privacy),
+                  subtitle: Text(t.privacyText),
+                ),
+              ],
             ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.brightness_6_outlined),
-              title: Text(t.appearance),
-              subtitle: Text(themes[prefs.mode]!),
-              onTap: _working
-                  ? null
-                  : () => _choose(
-                      t.appearance,
-                      themes,
-                      prefs.mode,
-                      prefs.setAppearance,
-                    ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.translate),
-              title: Text(t.language),
-              subtitle: Text(languages[prefs.language]!),
-              onTap: _working
-                  ? null
-                  : () => _choose(
-                      t.language,
-                      languages,
-                      prefs.language,
-                      prefs.setLanguage,
-                    ),
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.storage_outlined),
-              title: Text(t.storage),
-              subtitle: FutureBuilder<int>(
-                future: _usage,
-                builder: (ctx, s) {
-                  if (s.hasError) return Text(t.operationFailed);
-                  if (!s.hasData) return const Text('…');
-                  final n = NumberFormat.decimalPatternDigits(
-                    locale: t.localeName,
-                    decimalDigits: 1,
-                  );
-                  return Text('${n.format(s.data! / (1024 * 1024))} MiB');
-                },
-              ),
-              onTap: () => setState(() => _usage = _storageBytes()),
-            ),
-            ListTile(
-              leading: const Icon(Icons.cleaning_services_outlined),
-              title: Text(t.clearCache),
-              subtitle: Text(t.cacheHint),
-              enabled: !_working,
-              onTap: () =>
-                  _perform(widget.runtime.media.clearCache, cache: true),
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.lock_outline),
-              title: Text(t.privacy),
-              subtitle: Text(t.privacyText),
-            ),
-          ],
+          ),
         ),
       ),
     );

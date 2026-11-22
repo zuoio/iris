@@ -4,6 +4,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart'
+    show SliverConstraints, SliverGridGeometry, SliverGridLayout;
+
+import '../core/identity.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
