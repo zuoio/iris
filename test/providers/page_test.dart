@@ -31,10 +31,24 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('Discard changes?'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Cancel'),
+        ),
+      );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Save'));
-      await tester.tap(find.text('Save'));
+      final save = find.byKey(const ValueKey('provider-save'));
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tester.enterText(
+        find.byKey(const ValueKey('provider-url')),
+        'not-https',
+      );
+      final pending = find.byKey(const ValueKey('provider-model-input'));
+      await tester.ensureVisible(pending);
+      await tester.enterText(pending, 'image-test');
+      await tester.pumpAndSettle();
+      await tester.tap(save);
       await tester.pumpAndSettle();
       expect(find.textContaining('Enter an HTTPS URL'), findsOneWidget);
       expect(providers.entries, isEmpty);
@@ -87,7 +101,12 @@ void main() {
       await tester.tap(find.text('Delete provider'));
       await tester.pumpAndSettle();
       expect(find.text('Delete provider?'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Cancel'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(providers.entries, hasLength(1));
     },

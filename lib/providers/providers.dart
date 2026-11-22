@@ -19,6 +19,8 @@ import '../core/store.dart';
 part 'configuration.dart';
 part 'images.dart';
 part 'page.dart';
+part 'editor.dart';
+part 'model_catalog.dart';
 
 /// Codes are safe for persistence and localization. Never expose upstream text.
 class GenerationFailure implements Exception {
