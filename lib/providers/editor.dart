@@ -358,43 +358,28 @@ class _EditorState extends State<_Editor> {
               ],
             ),
           ),
-        for (final id in _models.keys)
+        for (final entry in _models.entries)
           Padding(
-            key: ValueKey(id),
-            padding: const EdgeInsets.only(bottom: 8),
-            child: PaperPanel(
-              padding: const EdgeInsets.fromLTRB(12, 4, 8, 12),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(id, style: theme.textTheme.titleSmall),
-                      ),
-                      IconButton(
-                        tooltip: t('移除 $id', 'Remove $id'),
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: _busy
-                            ? null
-                            : () => _change(() => _models.remove(id)),
-                      ),
-                    ],
-                  ),
-                  _labeled(
-                    t('显示名称（可选）', 'Display label (optional)'),
-                    Semantics(
-                      label: t('$id 的显示名称', 'Display label for $id'),
-                      child: TextFormField(
-                        initialValue: _models[id],
-                        enabled: !_busy,
-                        decoration: InputDecoration(hintText: id),
-                        onChanged: (value) =>
-                            _change(() => _models[id] = value),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            key: ValueKey('model-row-${entry.key}'),
+            padding: const EdgeInsets.only(bottom: 6),
+            child: _ModelRow(
+              id: entry.key,
+              label: entry.value,
+              edit: _busy
+                  ? null
+                  : () async {
+                      final value = await _editModelLabel(
+                        context,
+                        entry.key,
+                        entry.value,
+                      );
+                      if (mounted && value != null) {
+                        _change(() => _models[entry.key] = value);
+                      }
+                    },
+              remove: _busy
+                  ? null
+                  : () => _change(() => _models.remove(entry.key)),
             ),
           ),
         const SizedBox(height: 12),
@@ -579,14 +564,28 @@ class _EditorState extends State<_Editor> {
                             ],
                           ),
                           if (old != null)
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: TextButton(
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: OutlinedButton.icon(
+                                key: const ValueKey('provider-delete'),
                                 onPressed: _busy ? null : () => _delete(old),
-                                style: TextButton.styleFrom(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(48),
                                   foregroundColor: theme.colorScheme.error,
+                                  side: BorderSide(
+                                    color: theme.colorScheme.error.withValues(
+                                      alpha: .5,
+                                    ),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
-                                child: Text(t('删除供应商', 'Delete provider')),
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 19,
+                                ),
+                                label: Text(t('删除供应商', 'Delete provider')),
                               ),
                             ),
                         ],

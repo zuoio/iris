@@ -34,6 +34,61 @@ Future<void> tap(WidgetTester t, Finder f) async {
 }
 
 void main() {
+  testWidgets(
+    'compact rows edit an alias and remove a model only in the draft',
+    (t) async {
+      t.view.physicalSize = const Size(360, 800);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final store = WidgetStore();
+      addTearDown(store.dispose);
+      final service = _FixtureService(store);
+      await service.save(
+        name: 'Catalog',
+        baseUrl: 'https://demo.invalid/v1',
+        apiKey: 'fixture-key',
+        models: ['paint-a', 'paint-b'],
+        labels: {'paint-a': 'A'},
+      );
+      await t.pumpWidget(MaterialApp(home: ProvidersPage(providers: service)));
+      await tap(t, find.text('Catalog'));
+      expect(find.text('Clear saved key'), findsNothing);
+      final url = key('provider-url');
+      await t.enterText(url, 'https://other.invalid/v1');
+      await t.pumpAndSettle();
+      expect(t.widget<FilledButton>(key('provider-save')).onPressed, isNull);
+      await t.enterText(url, 'https://demo.invalid/v1');
+      await t.pumpAndSettle();
+      expect(t.widget<FilledButton>(key('provider-save')).onPressed, isNotNull);
+      await t.drag(find.byType(ListView).last, const Offset(0, -420));
+      await t.pumpAndSettle();
+      await t.ensureVisible(key('model-row-paint-a'));
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: key('model-row-paint-a'),
+          matching: find.byType(TextField),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: key('model-row-paint-a'),
+          matching: find.text('Image'),
+        ),
+        findsOneWidget,
+      );
+      await tap(t, key('model-edit-paint-a'));
+      await t.enterText(key('model-label-input'), 'New alias');
+      await tap(t, key('model-label-apply'));
+      await tap(t, key('model-remove-paint-b'));
+      expect(key('model-row-paint-b'), findsNothing);
+      expect(service.entries.single.models, hasLength(2));
+      await tap(t, key('provider-save'));
+      expect(service.entries.single.labels['paint-a'], 'New alias');
+      expect(service.entries.single.models, ['paint-a']);
+    },
+  );
   testWidgets('one remaining slot can be reassigned but not overfilled', (
     t,
   ) async {

@@ -105,7 +105,12 @@ void main() {
       listPosition.jumpTo(listPosition.maxScrollExtent);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Delete provider'));
-      await tester.tap(find.text('Delete provider'));
+      final delete = find.byKey(const ValueKey('provider-delete'));
+      final list = find.byType(ListView).last;
+      expect(tester.getSize(delete).width, tester.getSize(list).width - 40);
+      final style = tester.widget<OutlinedButton>(delete).style!;
+      expect(style.shape!.resolve({}), isA<RoundedRectangleBorder>());
+      await tester.tap(delete);
       await tester.pumpAndSettle();
       expect(find.text('Delete provider?'), findsOneWidget);
       await tester.tap(
