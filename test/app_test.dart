@@ -106,7 +106,8 @@ void main() {
         findsOneWidget,
       );
       await _tapKey(tester, 'nav-settings');
-      _expectSidebarClosed();
+      expect(_key('back-to-studio'), findsOneWidget);
+      expect(_key('sidebar-open'), findsNothing);
       expect(find.text('Language'), findsOneWidget);
       await tester.tap(find.text('Language'));
       await tester.pumpAndSettle();
@@ -132,15 +133,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('新增供应商'), findsNothing);
       expect(find.text('本机与隐私'), findsOneWidget);
-      await _tapKey(tester, 'sidebar-open');
-      await _tapKey(tester, 'nav-studio');
+      await _tapKey(tester, 'back-to-studio');
       _expectSidebarClosed();
       expect(_key('studio-prompt').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
   testWidgets(
-    'sidebar closes in place and opens the chosen history from Library',
+    'library pops to the same studio; the drawer can then reopen history',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -182,18 +182,22 @@ void main() {
         lessThan(tester.getTopLeft(_key('history-$target')).dy),
       );
       await _tapKey(tester, 'nav-library');
-      _expectSidebarClosed();
       expect(find.byType(LibraryPage), findsOneWidget);
-      await _tapKey(tester, 'sidebar-open');
-      await _tapKey(tester, 'sidebar-close');
+      expect(_key('back-to-studio'), findsOneWidget);
+      expect(_key('sidebar-open'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       _expectSidebarClosed();
-      expect(find.byType(LibraryPage), findsOneWidget);
       expect(runtime.studio.activeId, freshId);
+      await _tapKey(tester, 'sidebar-open');
+      await _tapKey(tester, 'nav-settings');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      _expectSidebarClosed();
       await _tapKey(tester, 'sidebar-open');
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       _expectSidebarClosed();
-      expect(find.byType(LibraryPage), findsOneWidget);
       await _tapKey(tester, 'sidebar-open');
       await _tapKey(tester, 'history-$target');
       // The runtime was created in setUp, outside the widget test's fake clock.

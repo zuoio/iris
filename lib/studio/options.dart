@@ -59,7 +59,7 @@ Future<void> _selectModel(_StudioPageState p) async {
                   key: const ValueKey('studio-model-configure'),
                   onPressed: () {
                     Navigator.pop(ctx);
-                    p.context.push('/settings/providers');
+                    p.context.goNamed('providers');
                   },
                   child: Text(tr(ctx, '配置供应商', 'Configure providers')),
                 ),

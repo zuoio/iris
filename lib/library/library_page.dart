@@ -6,9 +6,9 @@ class LibraryPage extends StatefulWidget {
     required this.library,
     required this.onUseReference,
     this.onCreate,
-    this.menuButton,
+    this.leading,
   });
-  final Widget? menuButton;
+  final Widget? leading;
   final MediaLibrary library;
   final UseReference onUseReference;
   final VoidCallback? onCreate;
@@ -88,7 +88,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     IrisHeading(
-                      leading: widget.menuButton,
+                      leading: widget.leading,
                       kicker: 'YOUR ARCHIVE',
                       title: tr(context, '作品库', 'Library'),
                       detail: tr(

@@ -460,7 +460,7 @@ class _StudioPageState extends State<StudioPage> {
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: () => context.push('/settings/providers'),
+                onTap: () => context.goNamed('providers'),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 13,

@@ -10,8 +10,8 @@ import '../core/lang.dart';
 import '../l10n/strings.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.runtime, this.menuButton});
-  final Widget? menuButton;
+  const SettingsPage({super.key, required this.runtime, this.leading});
+  final Widget? leading;
   final IrisRuntime runtime;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -107,7 +107,7 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.fromLTRB(18, 24, 18, 24),
               children: [
                 IrisHeading(
-                  leading: widget.menuButton,
+                  leading: widget.leading,
                   kicker: 'STUDIO PREFERENCES',
                   title: t.settings,
                 ),
@@ -120,7 +120,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         title: Text(t.providers),
                         subtitle: Text(t.providersHint),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/settings/providers'),
+                        onTap: () => context.goNamed('providers'),
                       ),
                     ],
                   ),

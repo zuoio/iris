@@ -100,12 +100,12 @@ class _Ready extends StatefulWidget {
 
 class _ReadyState extends State<_Ready> {
   late final GoRouter _router;
-  final _shellKey = GlobalKey<ScaffoldState>();
+  final _studioKey = GlobalKey<ScaffoldState>();
 
   Widget get _menuButton => SidebarButton(
     onPressed: () {
       FocusManager.instance.primaryFocus?.unfocus();
-      _shellKey.currentState?.openDrawer();
+      _studioKey.currentState?.openDrawer();
     },
   );
   IrisRuntime get r => widget.runtime;
@@ -114,7 +114,7 @@ class _ReadyState extends State<_Ready> {
     super.initState();
     Future<void> reuse(Map<String, dynamic> ref) async {
       await r.studio.useReference(ref);
-      // Let the preview close on its own branch before switching tabs.
+      // Allow the full-screen preview to close before returning to the studio.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _router.go('/studio');
       });
@@ -124,68 +124,65 @@ class _ReadyState extends State<_Ready> {
     _router = GoRouter(
       initialLocation: '/studio',
       routes: [
-        StatefulShellRoute.indexedStack(
-          builder: (ctx, state, shell) => Scaffold(
-            key: _shellKey,
+        GoRoute(
+          path: '/studio',
+          builder: (ctx, _) => Scaffold(
+            key: _studioKey,
             drawer: IrisSidebar(
               studio: r.studio,
-              index: shell.currentIndex,
-              onClose: () => _shellKey.currentState?.closeDrawer(),
+              index: 0,
+              onClose: () => _studioKey.currentState?.closeDrawer(),
               onDestination: (index) {
-                _shellKey.currentState?.closeDrawer();
-                shell.goBranch(
-                  index,
-                  initialLocation: index == shell.currentIndex,
-                );
+                _studioKey.currentState?.closeDrawer();
+                if (index == 1) ctx.goNamed('library');
+                if (index == 2) ctx.goNamed('settings');
               },
-              onHistory: (id) async {
-                _shellKey.currentState?.closeDrawer();
-                await r.studio.openSession(id);
-                if (mounted) _router.go('/studio');
+              onHistory: (id) {
+                _studioKey.currentState?.closeDrawer();
+                r.studio.openSession(id);
               },
             ),
-            body: shell,
+            body: StudioPage(controller: r.studio, menuButton: _menuButton),
           ),
-          branches: [
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/studio',
-                  builder: (_, _) =>
-                      StudioPage(controller: r.studio, menuButton: _menuButton),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/library',
-                  builder: (_, _) => LibraryPage(
-                    library: r.media,
-                    menuButton: _menuButton,
-                    onUseReference: reuse,
-                    onCreate: () => _router.go('/studio'),
+          // Real child routes give system gestures and the toolbar the same back stack.
+          routes: [
+            GoRoute(
+              path: 'library',
+              name: 'library',
+              builder: (ctx, _) => Scaffold(
+                body: LibraryPage(
+                  library: r.media,
+                  leading: BackButton(
+                    key: const ValueKey('back-to-studio'),
+                    onPressed: () => ctx.pop(),
                   ),
+                  onUseReference: reuse,
+                  onCreate: () => _router.go('/studio'),
                 ),
-              ],
+              ),
             ),
-            StatefulShellBranch(
+            GoRoute(
+              path: 'settings',
+              name: 'settings',
+              builder: (ctx, _) => SettingsPage(
+                runtime: r,
+                leading: BackButton(
+                  key: const ValueKey('back-to-studio'),
+                  onPressed: () => ctx.pop(),
+                ),
+              ),
               routes: [
                 GoRoute(
-                  path: '/settings',
-                  builder: (_, _) =>
-                      SettingsPage(runtime: r, menuButton: _menuButton),
-                  routes: [
-                    GoRoute(
-                      path: 'providers',
-                      builder: (_, _) => ProvidersPage(providers: r.providers),
-                    ),
-                  ],
+                  path: 'providers',
+                  name: 'providers',
+                  builder: (_, _) => ProvidersPage(providers: r.providers),
                 ),
               ],
             ),
           ],
         ),
+        for (final legacy in ['library', 'settings', 'settings/providers'])
+          GoRoute(path: '/$legacy', redirect: (_, _) => '/studio/$legacy'),
       ],
     );
   }
