@@ -1,204 +1,75 @@
 part of 'page.dart';
 
-class _Batch extends StatefulWidget {
+class _Batch extends StatelessWidget {
   const _Batch({super.key, required this.page, required this.batch});
   final _StudioPageState page;
   final StudioRow batch;
   @override
-  State<_Batch> createState() => _BatchState();
-}
-
-class _BatchState extends State<_Batch> {
-  bool expanded = false;
-  @override
   Widget build(BuildContext context) {
-    final p = widget.page, c = p.c, b = widget.batch;
-    final refs = studioRefs(b), rows = c.items(b['id']);
+    final c = page.c, rows = c.items(batch['id']);
     final ids = [
-      for (final r in rows)
-        if (c.status(r) == 'success' && c.store.get('images', r['id']) != null)
-          r['id'] as String,
+      for (final row in rows)
+        if (c.status(row) == 'success' &&
+            c.store.get('images', row['id']) != null)
+          row['id'] as String,
     ];
-    final prompt = b['prompt'] as String,
-        isLong = prompt.length > 240 || '\n'.allMatches(prompt).length > 5;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(top: 8, bottom: 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Card(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    p.l('你', 'You'),
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    prompt,
-                    maxLines: isLong && !expanded ? 5 : null,
-                    overflow: isLong && !expanded
-                        ? TextOverflow.ellipsis
-                        : null,
-                  ),
-                  if (isLong)
-                    TextButton(
-                      onPressed: () => setState(() => expanded = !expanded),
-                      child: Text(
-                        expanded
-                            ? p.l('收起', 'Collapse')
-                            : p.l('展开全文', 'Read more'),
-                      ),
-                    ),
-                  if (refs.isNotEmpty)
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 4,
-                      children: [
-                        for (var i = 0; i < refs.length; i++)
-                          _historyReference(p, refs[i], i),
-                      ],
-                    ),
-                  Wrap(
-                    children: [
-                      TextButton.icon(
-                        onPressed: () => p.guard(() async {
-                          await Clipboard.setData(ClipboardData(text: prompt));
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  p.l('已复制完整提示词', 'Full prompt copied'),
-                                ),
-                              ),
-                            );
-                          }
-                        }),
-                        icon: const Icon(Icons.copy),
-                        label: Text(p.l('复制', 'Copy')),
-                      ),
-                      TextButton.icon(
-                        onPressed: c.busy(c.activeId) || c.hasRecovery
-                            ? null
-                            : () => p.reset(b),
-                        icon: const Icon(Icons.replay),
-                        label: Text(p.l('重置', 'Reuse prompt')),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
-            child: Row(
-              children: [
-                const IrisMark(size: 24),
-                const SizedBox(width: 8),
-                const Text(
-                  'Iris',
-                  style: TextStyle(fontFamily: 'Instrument', fontSize: 24),
+          _PromptTurn(page: page, batch: batch),
+          const SizedBox(height: 16),
+          _ReplyHeader(page: page, batch: batch),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (ctx, box) {
+              Widget result(StudioRow row) {
+                final state = c.visibleStatus(row), id = row['id'] as String;
+                final image = c.store.get('images', id);
+                if (state == 'success' && image != null) {
+                  return _ResultArtwork(
+                    key: ValueKey('artwork-$id'),
+                    page: page,
+                    batch: batch,
+                    image: image,
+                    ids: ids,
+                    viewportWidth: box.maxWidth,
+                    batchMode: rows.length > 1,
+                  );
+                }
+                return _statusTile(ctx, page, row, state, box.maxWidth);
+              }
+
+              if (rows.length == 1) {
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: result(rows.single),
+                );
+              }
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 10,
+                  children: [for (final row in rows) result(row)],
                 ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    "${b['providerName']} / ${b['model']}",
-                    style: Theme.of(context).textTheme.bodySmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 8),
-            child: Text(
-              '${p.l('请求', 'Requested')} ${b['size']} · ${b['ratio']} · ${(b['resolution'] as String).toUpperCase()} · ${_quality(context, b['quality'])}',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final row in rows)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: _tile(p, row, ids),
-                  ),
-              ],
-            ),
+              );
+            },
           ),
         ],
       ),
     );
   }
 
-  Widget _tile(_StudioPageState p, StudioRow row, List<String> ids) {
-    final c = p.c, id = row['id'] as String, state = c.visibleStatus(row);
-    final image = c.store.get('images', id);
-    if (state == 'success' && image != null) {
-      final width = 164 * (image['width'] as num) / (image['height'] as num);
-      final index = ids.indexOf(id);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: width,
-            height: 164,
-            child: InkWell(
-              onTap: () => showArtwork(context, c.library, ids, index),
-              child: _thumb(
-                p,
-                image,
-                p.l(
-                  '打开第 ${row['index'] + 1} 张原图',
-                  'Open full image ${row['index'] + 1}',
-                ),
-                width: width,
-                height: 164,
-              ),
-            ),
-          ),
-          Text('${image['width']} × ${image['height']}'),
-          Wrap(
-            children: [
-              IconButton(
-                tooltip: image['favorite'] == true
-                    ? p.l('取消收藏', 'Remove favorite')
-                    : p.l('收藏', 'Favorite'),
-                onPressed: () => p.guard(
-                  () => c.library.favorite(id, image['favorite'] != true),
-                ),
-                icon: Icon(
-                  image['favorite'] == true
-                      ? Icons.favorite
-                      : Icons.favorite_border,
-                ),
-              ),
-              IconButton(
-                tooltip: p.l('用作参考图', 'Use as reference'),
-                onPressed: c.busy(c.activeId) || c.hasRecovery
-                    ? null
-                    : () => p.guard(() async {
-                        await c.useReference(
-                          await c.library.artworkReference(id),
-                        );
-                        p._toEditor();
-                      }),
-                icon: const Icon(Icons.add_photo_alternate_outlined),
-              ),
-            ],
-          ),
-        ],
-      );
-    }
+  Widget _statusTile(
+    BuildContext context,
+    _StudioPageState p,
+    StudioRow row,
+    String state,
+    double availableWidth,
+  ) {
+    final c = p.c, id = row['id'] as String;
     final label = switch (state) {
       'queued' => p.l('排队中', 'Queued'),
       'sending' => p.l('生成中', 'Generating'),
@@ -219,11 +90,12 @@ class _BatchState extends State<_Batch> {
       'resultLost',
     }.contains(state);
     return Container(
-      width: 210,
+      width: availableWidth.clamp(0.0, 250.0),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -232,6 +104,11 @@ class _BatchState extends State<_Batch> {
             '#${(row['index'] as int) + 1} · $label',
             style: Theme.of(context).textTheme.titleSmall,
           ),
+          if (batch['size'] is String)
+            Text(
+              '${batch['ratio']} · ${batch['size'].toString().replaceAll('x', ' × ')} px',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           if (state == 'sending' && row['startedAt'] is int)
             _Elapsed(started: row['startedAt']),
           if (row['error'] is String) Text(_error(context, row['error'])),

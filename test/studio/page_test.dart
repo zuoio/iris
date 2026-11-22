@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iris_mobile/core/store.dart';
 import 'package:iris_mobile/core/theme.dart';
@@ -42,6 +43,14 @@ class _WidgetStore extends ChangeNotifier implements IrisStore {
   Future<void> close() async {
     dispose();
   }
+}
+
+// The conversation layout is driven by metadata; disk decoding is tested separately.
+class _LayoutMedia extends MediaLibrary {
+  _LayoutMedia(IrisStore store) : super(store, Directory.systemTemp);
+  @override
+  Future<File> thumbnail(String path) async =>
+      throw const MediaException('无测试缩略图', 'No test thumbnail');
 }
 
 Future<void> _frames(WidgetTester t) async {
@@ -352,6 +361,70 @@ void main() {
     });
   }
   testWidgets(
+    'sent conversation renders portrait results and keeps batch images proportional',
+    (t) async {
+      c.dispose();
+      c = StudioController(store, ProviderService(store), _LayoutMedia(store));
+      await c.initialize();
+      final session = c.activeId;
+      await store.put('sessions', session, {
+        'title': 'Study',
+        'sequence': 1,
+        'updatedAt': 1,
+      });
+      await store.put('batches', 'b', {
+        'sessionId': session,
+        'sequence': 1,
+        'createdAt': 1000,
+        'prompt': 'Short study',
+        'providerName': 'Archive',
+        'model': 'paint',
+        'ratio': '2:3',
+        'quality': 'auto',
+      });
+      Future<void> result(String id, int index, int w, int h) => store.batch([
+        StoreChange.put('items', id, {
+          'sessionId': session,
+          'batchId': 'b',
+          'index': index,
+          'status': 'success',
+        }),
+        StoreChange.put('images', id, {
+          'path': 'images/$id.png',
+          'width': w,
+          'height': h,
+          'favorite': false,
+        }),
+      ]);
+      await result('portrait', 0, 480, 720);
+      await mount(t, width: 320, dark: true);
+      Finder key(String s) => find.byKey(ValueKey(s));
+      final image = key('result-image-portrait');
+      expect(t.getSize(image).aspectRatio, closeTo(2 / 3, .001));
+      expect(
+        t.getSize(key('result-footer-portrait')).width,
+        greaterThan(t.getSize(image).width),
+      );
+      expect(find.text('Archive · paint'), findsOneWidget);
+      expect(find.text('Read more'), findsNothing);
+      expect(find.text('2:3 · 480 × 720 px · Auto'), findsOneWidget);
+      final favorite = key('result-favorite-portrait');
+      await t.ensureVisible(favorite);
+      await t.tap(favorite);
+      await _frames(t);
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await _frames(t);
+      expect(store.get('images', 'portrait')!['favorite'], true);
+      await result('wide', 1, 1600, 900);
+      await _frames(t);
+      final next = key('result-image-wide');
+      expect(t.getSize(image).height, closeTo(t.getSize(next).height, .001));
+      expect(t.getSize(next).aspectRatio, closeTo(16 / 9, .001));
+      expect(t.getTopLeft(next).dx, greaterThan(t.getTopLeft(image).dx));
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'wide layout: uncertain reply asks before retry, cancelling never dispatches',
     (t) async {
       final id = c.activeId;
@@ -392,12 +465,36 @@ void main() {
       await t.tap(find.text('Cancel'));
       await _frames(t);
       expect(store.get('items', 'i')!['status'], 'uncertain');
+      String? copied;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final copy = find.text('Copy');
+      await t.ensureVisible(copy);
+      await t.tap(copy);
+      await _frames(t);
+      expect(copied, prompt);
       final more = find.text('Read more');
       await t.ensureVisible(more);
       await t.tap(more);
       await _frames(t);
       expect(find.text('Collapse'), findsOneWidget);
       expect(c.batches.single['prompt'], prompt);
+      final reuse = find.text('Reuse prompt');
+      await t.ensureVisible(reuse);
+      await t.tap(reuse);
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await _frames(t);
+      expect(c.prompt, prompt);
+      expect(c.items('b'), hasLength(1));
       expect(t.takeException(), isNull);
     },
   );
