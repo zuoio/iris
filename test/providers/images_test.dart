@@ -363,6 +363,7 @@ void main() {
     final probe = await service.probe(id: p.id, baseUrl: p.baseUrl);
     expect(probe.code, 'probeListed');
     expect(probe.listedModels, ['raw-a']);
+    await service.probe(id: p.id, baseUrl: '$base/new/v1/', clearKey: true);
     final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => other.close(force: true));
     other.listen((r) async {
@@ -377,7 +378,118 @@ void main() {
       )).code,
       'probeInconclusive',
     );
+    await service.probe(
+      id: p.id,
+      baseUrl: 'http://127.0.0.1:${other.port}/v1',
+      apiKey: 'replacement',
+    );
+    expect(hits, ['GET /prefix/v1/models', 'GET /new/v1/models']);
+    expect(auth, ['bearer mock-only', null, null, 'Bearer replacement']);
+  });
+  Future<ProbeResult> probe() => service.probe(id: p.id, baseUrl: p.baseUrl);
+
+  test('probe imports only usable IDs in gateway order, not just 30 or image names', () async {
+    final many = List.generate(42, (i) => 'vendor/text-$i');
+    handle = (r) => reply(r, {
+      'object': 'list',
+      'data': [
+        {'id': '  vendor/chat:V2  ', 'other': 'ignored'},
+        null,
+        42,
+        {},
+        {'id': 2},
+        {'id': 'vendor/chat:V2'},
+        {'id': 'vendor/chat:v2'},
+        {'id': 'a b'},
+        {'id': '  '},
+        {'id': 'bad\x00'},
+        {'id': 'bad\u202e'},
+        {'id': 'm' * 121},
+        {'id': 'mock-only'},
+        for (final id in many) {'id': id},
+      ],
+    });
+    final result = await probe();
+    expect(result.code, 'probeListed');
+    expect(result.listedModels, ['vendor/chat:V2', 'vendor/chat:v2', ...many]);
+    expect(service.entries.single.models, ['raw-a']);
+  });
+
+  test('probe distinguishes a valid empty list, auth failures and malformed catalogs', () async {
+    handle = (r) => reply(r, {'data': []});
+    final empty = await probe();
+    expect(empty.code, 'probeListed');
+    expect(empty.listedModels, isEmpty);
+    for (final (status, body, code) in [
+      (401, 'upstream diagnostic: mock-only', 'probeAuth'),
+      (403, '{"data":[{"id":"forbidden"}]}', 'probeAuth'),
+      (500, 'mock-only', 'probeInconclusive'),
+      (200, '{mock-only', 'probeInconclusive'),
+      (200, '{"data":{}}', 'probeInconclusive'),
+      (200, '{"data":[{}, {"id":null}]}', 'probeInconclusive'),
+      (
+        200,
+        '{"error":"mock-only","data":[{"id":"ignored"}]}',
+        'probeInconclusive',
+      ),
+      (200, '{"success":false,"data":[]}', 'probeInconclusive'),
+    ]) {
+      handle = (r) async {
+        r.response.statusCode = status;
+        r.response.write(body);
+        await r.response.close();
+      };
+      final result = await probe();
+      expect(result.code, code);
+      expect(result.listedModels, isEmpty);
+    }
+  });
+
+  test('probe never follows a redirect even on the same origin', () async {
+    handle = (r) async {
+      if (r.uri.path.endsWith('/models')) {
+        await r.response.redirect(Uri.parse('$base/target'));
+      } else {
+        await reply(r, {'data': []});
+      }
+    };
+    expect((await probe()).code, 'probeInconclusive');
     expect(hits, ['GET /prefix/v1/models']);
-    expect(auth, ['bearer mock-only', null]);
+  });
+
+  test('probe caps the decoded bytes including compressed responses', () async {
+    final bytes = utf8.encode(
+      jsonEncode({'data': [], 'padding': 'x' * (512 * 1024)}),
+    );
+    for (final compressed in [false, true]) {
+      handle = (r) async {
+        final payload = compressed ? gzip.encode(bytes) : bytes;
+        if (compressed) r.response.headers.set('content-encoding', 'gzip');
+        r.response.contentLength = payload.length;
+        r.response.add(payload);
+        await r.response.close();
+      };
+      final result = await probe();
+      expect(result.code, 'probeInconclusive');
+      expect(result.listedModels, isEmpty);
+    }
+  });
+
+  test('probe deadline also closes a stalled response body', () async {
+    final release = Completer<void>();
+    handle = (r) async {
+      r.response.write('{');
+      await r.response.flush();
+      await release.future;
+      await r.response.close();
+    };
+    try {
+      final result = await probe().timeout(const Duration(seconds: 18));
+      expect(result.code, 'probeOffline');
+      expect(result.listedModels, isEmpty);
+      expect(hits, ['GET /prefix/v1/models']);
+    } finally {
+      release.complete();
+    }
   });
 }

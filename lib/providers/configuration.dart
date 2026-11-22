@@ -152,17 +152,13 @@ class ProviderService {
     if (old == null && entries.length >= 20) {
       throw const GenerationFailure('providerLimit');
     }
-    final ids = models.map((m) => m.trim()).toList();
-    if (ids.isEmpty ||
-        ids.length > 30 ||
-        ids.toSet().length != ids.length ||
-        ids.any(
-          (m) =>
-              m.isEmpty ||
-              m.length > 120 ||
-              RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(m),
-        )) {
+    if (models.isEmpty || models.length > 30) {
       throw const GenerationFailure('models');
+    }
+    final ids = <String>{};
+    for (final raw in models) {
+      final id = _modelId(raw);
+      if (id == null || !ids.add(id)) throw const GenerationFailure('models');
     }
     final names = {
       for (final m in ids)
@@ -193,7 +189,7 @@ class ProviderService {
         'id': providerId,
         'name': title,
         'baseUrl': normalized,
-        'models': ids,
+        'models': ids.toList(),
         'labels': names,
         'enabled': enabled,
         'editField': field,
@@ -298,6 +294,19 @@ class ProviderService {
     }
     return _Images(this).probe(Uri.parse('$url/models'), key);
   }
+}
+
+// Model IDs are opaque, case-sensitive identifiers, not display names. Exclude
+// whitespace, controls and bidi overrides/isolates from the selectable text.
+final _unsafeModelChars = RegExp(
+  r'[\s\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]',
+);
+String? _modelId(Object? raw) {
+  if (raw is! String) return null;
+  final id = raw.trim();
+  return id.isEmpty || id.length > 120 || _unsafeModelChars.hasMatch(id)
+      ? null
+      : id;
 }
 
 String _checkedField(String field) {

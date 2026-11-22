@@ -345,15 +345,23 @@ class _Images {
         } on FormatException {
           return const ProbeResult('probeInconclusive');
         }
-        if (json is! Map || json['data'] is! List) {
+        if (json is! Map || json['error'] != null || json['success'] == false) {
           return const ProbeResult('probeInconclusive');
         }
-        final ids = <String>[];
-        for (final item in json['data']) {
-          if (item is! Map || item['id'] is! String) {
-            return const ProbeResult('probeInconclusive');
-          }
-          ids.add(item['id'] as String);
+        final rows = json['data'];
+        if (rows is! List) return const ProbeResult('probeInconclusive');
+        // Preserve gateway order and keep usable rows in mixed catalogs. Only
+        // saving a selection has a 30-model cap; names do not prove capability.
+        final ids = <String>{};
+        final token = key.toLowerCase().startsWith('bearer ')
+            ? key.substring(7).trim()
+            : key;
+        for (final item in rows) {
+          final id = item is Map ? _modelId(item['id']) : null;
+          if (id != null && (token.isEmpty || !id.contains(token))) ids.add(id);
+        }
+        if (rows.isNotEmpty && ids.isEmpty) {
+          return const ProbeResult('probeInconclusive');
         }
         return ProbeResult('probeListed', listedModels: List.unmodifiable(ids));
       }, failed: (_) => const GenerationFailure('probeOffline'));

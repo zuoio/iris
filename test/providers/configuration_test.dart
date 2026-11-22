@@ -154,6 +154,43 @@ void main() {
       expect(service.entries.length, 19);
     },
   );
+  test(
+    'saved selections use normalized case-sensitive IDs and keep the 30 limit',
+    () async {
+      final thirty = [
+        '  vendor/chat:V2  ',
+        'vendor/chat:v2',
+        ...List.generate(28, (i) => 'm$i'),
+      ];
+      final p = await save(models: thirty);
+      expect(p.models, thirty.map((id) => id.trim()));
+      for (final bad in [
+        [...thirty, 'overflow'],
+        [' m', 'm '],
+        ['  '],
+        ['two words'],
+        ['a\u0000b'],
+        ['a\u202eb'],
+        ['m' * 121],
+      ]) {
+        await expectLater(save(id: p.id, models: bad), failure('models'));
+        expect(service.entries.single.models, p.models);
+      }
+    },
+  );
+  test(
+    'probe rejects non-HTTPS and unsafe bases before opening transport',
+    () async {
+      for (final url in [
+        'http://127.0.0.1/v1',
+        'https://key@mock.invalid/v1',
+        'https://mock.invalid/v1?key=mock',
+        'https://mock.invalid/v1#key',
+      ]) {
+        await expectLater(service.probe(baseUrl: url), failure('baseUrl'));
+      }
+    },
+  );
   test('stale retry fails before transport', () async {
     final p = await save();
     Future<File> send() => service.generate(
