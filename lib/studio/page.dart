@@ -697,6 +697,10 @@ class _StudioPageState extends State<StudioPage> {
         ? l('选择模型', 'Select model')
         : provider?.labelFor(model) ?? model;
     final addLabel = l('添加参考图（0/4）', 'Add references (0/4)');
+    final actionStyle = IconButton.styleFrom(
+      minimumSize: const Size(52, 44),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
     return PaperPanel(
       raised: true,
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
@@ -780,6 +784,7 @@ class _StudioPageState extends State<StudioPage> {
             children: [
               if (refs.isEmpty)
                 IconButton.outlined(
+                  style: actionStyle,
                   tooltip: addLabel,
                   onPressed: editable && !picking ? pick : null,
                   icon: const Icon(
@@ -789,6 +794,7 @@ class _StudioPageState extends State<StudioPage> {
                 ),
               if (refs.isEmpty) const SizedBox(width: 6),
               IconButton.outlined(
+                style: actionStyle,
                 tooltip: l('重置输入', 'Reset input'),
                 onPressed: editable && (text.text.isNotEmpty || refs.isNotEmpty)
                     ? () => _discard(this)
@@ -801,10 +807,9 @@ class _StudioPageState extends State<StudioPage> {
                 tooltip: sendLabel,
                 onPressed: canSend ? send : null,
                 style: IconButton.styleFrom(
-                  minimumSize: const Size(44, 44),
                   disabledForegroundColor: cs.onSurfaceVariant,
                   disabledBackgroundColor: cs.surfaceContainerHigh,
-                ),
+                ).merge(actionStyle),
                 icon: const Icon(Icons.arrow_upward, size: 21),
               ),
             ],

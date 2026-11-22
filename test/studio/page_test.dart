@@ -95,6 +95,27 @@ void main() {
     await _frames(t);
   }
 
+  testWidgets(
+    'composer actions share a rounded rectangle and keep their touch targets',
+    (t) async {
+      await mount(t, width: 320);
+      for (final name in [
+        'Add references (0/4)',
+        'Reset input',
+        'Generate 1',
+      ]) {
+        final tooltip = find.byTooltip(name);
+        final action = find
+            .ancestor(of: tooltip, matching: find.byType(IconButton))
+            .first;
+        final style = t.widget<IconButton>(action).style!;
+        final shape = style.shape!.resolve({}) as RoundedRectangleBorder;
+        expect(shape.borderRadius, BorderRadius.circular(12));
+        expect(t.getSize(action).width, greaterThan(t.getSize(action).height));
+        expect(t.getSize(action).height, greaterThanOrEqualTo(44));
+      }
+    },
+  );
   testWidgets('prompt grows from four to eight lines and then scrolls', (
     t,
   ) async {
