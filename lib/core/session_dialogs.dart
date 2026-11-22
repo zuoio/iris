@@ -14,21 +14,22 @@ Future<String?> askSessionTitle(BuildContext context, String current) {
 
       return AlertDialog(
         scrollable: true,
-        title: Text(tr(ctx, '重命名会话', 'Rename session')),
+        semanticLabel: tr(ctx, '重命名会话', 'Rename session'),
+        constraints: const BoxConstraints.tightFor(width: 420),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         content: Form(
           key: form,
           child: TextFormField(
             key: const ValueKey('history-rename-input'),
             initialValue: current,
             autofocus: true,
-            maxLength: 60,
             textInputAction: TextInputAction.done,
             onChanged: (v) => name = v,
             onFieldSubmitted: (_) => save(),
             validator: (v) => (v ?? '').trim().isEmpty
-                ? tr(ctx, '标题不能为空。', 'Enter a title.')
+                ? tr(ctx, '名称不能为空。', 'Enter a name.')
                 : null,
-            decoration: InputDecoration(labelText: tr(ctx, '标题', 'Title')),
+            decoration: InputDecoration(labelText: tr(ctx, '新名称', 'New name')),
           ),
         ),
         actions: [

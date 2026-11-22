@@ -27,7 +27,7 @@ part of 'controller.dart';
     '参数无效，请重新选择。',
     'Invalid generation settings. Choose them again.',
   ),
-  'title' => ('标题应为 1–60 个字符。', 'Enter a title of 1–60 characters.'),
+  'title' => ('名称不能为空。', 'Enter a name.'),
   'format' => (
     '仅可使用 PNG、JPEG、WebP、GIF 参考图。',
     'Use a PNG, JPEG, WebP, or GIF reference.',

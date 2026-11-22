@@ -367,7 +367,7 @@ class StudioController extends ChangeNotifier {
   Future<void> rename(String id, String name) => _atomic(() async {
     final row = store.get('sessions', id);
     final title = name.trim();
-    if (title.isEmpty || title.characters.length > 60) {
+    if (title.isEmpty) {
       throw const StudioError('title');
     }
     if (row != null) await store.put('sessions', id, {...row, 'title': title});

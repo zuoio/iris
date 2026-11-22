@@ -113,10 +113,29 @@ void main() {
     await menu();
     expect(studio.activeId, originalId);
     await _tapKey(tester, 'history-action-rename');
-    await tester.enterText(_key('history-rename-input'), 'Renamed');
+    final input = _key('history-rename-input');
+    final width = tester.getSize(input).width;
+    expect(find.text('Rename session'), findsNothing);
+    expect(find.text('New name'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(
+            find.descendant(of: input, matching: find.byType(TextField)),
+          )
+          .maxLength,
+      isNull,
+    );
+    await tester.enterText(input, '   ');
+    await _tapKey(tester, 'history-rename-save');
+    expect(find.text('Enter a name.'), findsOneWidget);
+    expect(tester.getSize(input).width, width);
+    final newName = '山谷日落🌄' * 40;
+    await tester.enterText(input, newName);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(input).width, width);
     await _tapKey(tester, 'history-rename-save');
     await tester.pumpAndSettle();
-    expect(find.text('Renamed'), findsOneWidget);
+    expect(store.get('sessions', 's0')!['title'], newName);
     expect(store.get('sessions', 's0')!['updatedAt'], 200);
     await menu();
     await _tapKey(tester, 'history-action-delete');
