@@ -235,7 +235,7 @@ class _StudioPageState extends State<StudioPage> {
         !await ask(
           l('替换当前草稿？', 'Replace current draft?'),
           l(
-            '仅替换提示词和参考图，不更改创作参数。',
+            '仅替换提示词和参考图，不更改画布设置。',
             'Replace text and references, keeping your settings.',
           ),
           l('替换', 'Replace'),

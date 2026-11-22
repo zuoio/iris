@@ -280,9 +280,22 @@ void main() {
       await t.pumpAndSettle();
       Finder option(String value) =>
           find.byKey(ValueKey('studio-option-ratio-$value'));
+      expect(find.text('Canvas settings'), findsOneWidget);
+      expect(find.text('CANVAS'), findsOneWidget);
+      expect(t.getTopLeft(option('16:9')).dy, t.getTopLeft(option('1:1')).dy);
+      expect(
+        t.getTopLeft(option('9:16')).dy,
+        greaterThan(t.getTopLeft(option('1:1')).dy),
+      );
       for (final value in studioRatios) {
-        final chip = t.widget<ChoiceChip>(option(value));
-        final bg = chip.selected ? chip.selectedColor! : chip.backgroundColor!;
+        final button = t.widget<OutlinedButton>(option(value));
+        final base = Theme.of(t.element(option(value)))
+            .colorScheme
+            .surfaceContainerLowest;
+        final bg = Color.alphaBlend(
+          button.style!.backgroundColor!.resolve({})!,
+          base,
+        );
         final label = find.descendant(
           of: option(value),
           matching: find.text(value),
@@ -293,20 +306,19 @@ void main() {
           ((a > b ? a : b) + 0.05) / ((a > b ? b : a) + 0.05),
           greaterThanOrEqualTo(4.5),
         );
-        final glyph = find.descendant(
-          of: find.descendant(
-            of: option(value),
-            matching: find.byWidget(chip.label),
-          ),
-          matching: find.byType(DecoratedBox),
-        );
+        final glyph = find.byKey(ValueKey('glyph-$value'));
         final size = t.getSize(glyph);
         final sides = value.split(':').map(int.parse).toList();
         expect(size.aspectRatio, closeTo(sides.first / sides.last, .015));
       }
       await t.tap(option('16:9'));
       await t.pumpAndSettle();
-      expect(find.textContaining(studioSize('16:9', '1k')), findsOneWidget);
+      expect(
+        find.textContaining(
+          '${studioSize('16:9', '1k').replaceFirst('x', ' × ')} px ·',
+        ),
+        findsOneWidget,
+      );
       await t.tap(find.byKey(const ValueKey('studio-options-apply')));
       await t.pumpAndSettle();
       await t.runAsync(() => Future<void>.delayed(Duration.zero));
