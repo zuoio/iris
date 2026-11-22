@@ -145,6 +145,65 @@ void main() {
     expect(tile('b'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+  testWidgets('long press and cancel preserve the search, favorites and sort', (
+    t,
+  ) async {
+    await mount(t, dark: true);
+    await t.tap(find.text('Favorites only'));
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('library-sort')));
+    await t.pumpAndSettle();
+    await t.tap(
+      find.widgetWithText(CheckedPopupMenuItem<bool>, 'Oldest first'),
+    );
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'north');
+    await t.pump();
+    await t.longPress(tile('a'));
+    await t.pumpAndSettle();
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await t.tap(find.byTooltip('Exit selection'));
+    await t.pumpAndSettle();
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      'north',
+    );
+    expect(find.text('Oldest first'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '');
+    await t.pump();
+    expect(tile('a'), findsOneWidget);
+    expect(tile('b'), findsNothing);
+  });
+  testWidgets(
+    'selection toolbar stays put and exiting restores the browse position',
+    (t) async {
+      final db = store as _Store, template = db.rows['b']!;
+      for (var i = 0; i < 40; i++) {
+        db.rows['copy$i'] = {...template, 'id': 'copy$i', 'createdAt': 100 + i};
+      }
+      await mount(t);
+      final grid = find.byType(CustomScrollView);
+      await t.drag(grid, const Offset(0, -480));
+      await t.pumpAndSettle();
+      double offset() => t.widget<CustomScrollView>(grid).controller!.offset;
+      final before = offset();
+      expect(before, greaterThan(100));
+      await t.tap(find.byKey(const ValueKey('library-select')));
+      await t.pumpAndSettle();
+      final button = find.widgetWithText(FilledButton, 'Delete selected');
+      expect(t.widget<FilledButton>(button).onPressed, isNull);
+      final bar = t.getRect(button);
+      await t.drag(grid, const Offset(0, -220));
+      await t.pumpAndSettle();
+      expect(t.getRect(button), bar);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(offset(), closeTo(before, 1));
+      expect(find.text('Library'), findsOneWidget);
+      expect(button, findsNothing);
+    },
+  );
   testWidgets('desktop: preview source order, details, and reference handoff', (
     t,
   ) async {

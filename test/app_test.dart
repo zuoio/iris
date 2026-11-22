@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iris_mobile/core/preferences.dart';
@@ -11,6 +12,13 @@ import 'package:iris_mobile/providers/providers.dart';
 import 'package:iris_mobile/studio/studio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+// Navigation tests exercise the route, not the filesystem's thumbnail queue.
+class _NavigationMedia extends MediaLibrary {
+  _NavigationMedia(super.store, super.root);
+  @override
+  Future<File> thumbnail(String path) => SynchronousFuture(resolve(path));
+}
 
 Finder _key(String value) => find.byKey(ValueKey(value));
 
@@ -42,7 +50,7 @@ void main() {
     temp = await Directory.systemTemp.createTemp('iris-ui-');
     final prefs = await AppPreferences.load(),
         providers = ProviderService(store),
-        media = MediaLibrary(store, temp);
+        media = _NavigationMedia(store, temp);
     final studio = StudioController(store, providers, media);
     runtime = IrisRuntime(store, prefs, providers, media, studio);
     await studio.initialize();
@@ -207,6 +215,12 @@ void main() {
               'createdAt': time,
               'updatedAt': time,
             }),
+          StoreChange.put('images', 'artwork', {
+            'path': 'images/artwork.png',
+            'width': 64,
+            'height': 64,
+            'createdAt': 2000,
+          }),
           StoreChange.put('drafts', target, {
             'owner': target,
             'prompt': 'Resume this sketch',
@@ -237,6 +251,15 @@ void main() {
       expect(find.byType(LibraryPage), findsOneWidget);
       expect(_key('back-to-studio'), findsOneWidget);
       expect(_key('sidebar-open'), findsNothing);
+      await _tapKey(tester, 'library-select');
+      await tester.tap(_key('artwork'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_key('library-cancel-selection'), findsNothing);
+      expect(_key('library-select'), findsOneWidget);
+      expect(_key('artwork'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       _expectSidebarClosed();
