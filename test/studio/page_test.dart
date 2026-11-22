@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/core/theme.dart';
 import 'package:iris_mobile/library/library.dart';
 import 'package:iris_mobile/providers/providers.dart';
 import 'package:iris_mobile/studio/studio.dart';
@@ -87,7 +88,7 @@ void main() {
     addTearDown(t.view.reset);
     await t.pumpWidget(
       MaterialApp(
-        theme: dark ? ThemeData.dark() : ThemeData.light(),
+        theme: irisTheme(dark ? Brightness.dark : Brightness.light),
         home: StudioPage(controller: c),
       ),
     );
@@ -130,7 +131,7 @@ void main() {
       await c.initialize();
       await mount(t, dark: true);
       final send = find.byKey(const ValueKey('studio-send'));
-      expect(t.widget<IconButton>(send).onPressed, isNull);
+      expect(t.widget<FilledButton>(send).onPressed, isNull);
       expect(find.byTooltip('Generate 1'), findsOneWidget);
       await t.ensureVisible(find.text('Cinematic scene'));
       await t.pumpAndSettle();
@@ -138,22 +139,152 @@ void main() {
       await _frames(t);
       expect(c.prompt, contains('lakeside'));
       expect(c.history, isEmpty);
-      await t.ensureVisible(find.byKey(const ValueKey('studio-options')));
-      await t.tap(find.byKey(const ValueKey('studio-options')));
-      await _frames(t);
+      Finder key(String id) => find.byKey(ValueKey(id));
+      await t.tap(key('studio-model'));
+      await t.pumpAndSettle();
       expect(find.text('Provider one'), findsOneWidget);
       expect(find.text('Provider two'), findsOneWidget);
-      await t.tap(find.text('Label two · paint'));
+      expect(key('studio-options-apply'), findsNothing);
+      expect(
+        t.widget<ListTile>(key('studio-model-one:paint')).selected,
+        isTrue,
+      );
+      await t.tap(key('studio-model-two:paint'));
+      await t.pumpAndSettle();
+      expect(c.settings['providerId'], 'two');
+      expect(c.settings['model'], 'paint');
+      expect(find.text('Label two'), findsOneWidget);
+      expect(c.history, isEmpty);
+      final strip = find.byKey(const PageStorageKey('studio-parameter-strip'));
+      final start = t.getTopLeft(key('studio-count')).dx;
+      for (
+        var i = 0;
+        i < 5 && key('studio-count').hitTestable().evaluate().isEmpty;
+        i++
+      ) {
+        await t.drag(strip, const Offset(-200, 0));
+        await t.pumpAndSettle();
+      }
+      expect(t.getTopLeft(key('studio-count')).dx, lessThan(start));
+      expect(key('studio-count').hitTestable(), findsOneWidget);
+      await t.tap(key('studio-count'));
+      await t.pumpAndSettle();
+      expect(find.text('Provider one'), findsNothing);
+      await t.tap(key('studio-option-count-3'));
       await t.pump();
       await t.binding.handlePopRoute();
-      await _frames(t);
+      await t.pumpAndSettle();
       expect(find.text('Discard setting changes?'), findsOneWidget);
       await t.tap(find.text('Discard changes'));
-      await _frames(t);
-      expect(c.settings['providerId'], 'one');
+      await t.pumpAndSettle();
+      expect(c.settings['count'], 1);
+      await t.tap(key('studio-count'));
+      await t.pumpAndSettle();
+      await t.tap(key('studio-option-count-4'));
+      await t.pumpAndSettle();
+      await t.tap(key('studio-options-apply'));
+      await t.pumpAndSettle();
+      expect(c.settings['count'], 4);
+      expect(c.settings['providerId'], 'two');
+      expect(find.text('Generate ×4').hitTestable(), findsOneWidget);
+      expect(c.history, isEmpty);
       expect(t.takeException(), isNull);
     },
   );
+  testWidgets(
+    'unconfigured studio can adjust parameters without picking a model',
+    (t) async {
+      await store.remove('providers', 'one');
+      await store.remove('providers', 'two');
+      await mount(t);
+      await t.tap(find.byKey(const ValueKey('studio-model')));
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('studio-model-configure')).hitTestable(),
+        findsOneWidget,
+      );
+      await t.tap(find.byTooltip('Close'));
+      await t.pumpAndSettle();
+      final quality = find.byKey(const ValueKey('studio-quality'));
+      await t.ensureVisible(quality);
+      await t.tap(quality);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('studio-option-quality-high')));
+      await t.pumpAndSettle();
+      final resolution = find.byKey(
+        const ValueKey('studio-option-resolution-2k'),
+      );
+      await t.ensureVisible(resolution);
+      await t.tap(resolution);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('studio-options-apply')));
+      await t.pumpAndSettle();
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(of: quality, matching: find.text('High')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('studio-resolution')),
+          matching: find.text('2K'),
+        ),
+        findsOneWidget,
+      );
+      expect(c.settings['model'], isNull);
+      expect(c.history, isEmpty);
+    },
+  );
+  for (final dark in [false, true]) {
+    testWidgets('ratio choices show geometry and legible colors (dark=$dark)', (
+      t,
+    ) async {
+      await mount(t, dark: dark);
+      final ratio = find.byKey(const ValueKey('studio-ratio'));
+      await t.ensureVisible(ratio);
+      await t.tap(ratio);
+      await t.pumpAndSettle();
+      Finder option(String value) =>
+          find.byKey(ValueKey('studio-option-ratio-$value'));
+      for (final value in studioRatios) {
+        final chip = t.widget<ChoiceChip>(option(value));
+        final bg = chip.selected ? chip.selectedColor! : chip.backgroundColor!;
+        final label = find.descendant(
+          of: option(value),
+          matching: find.text(value),
+        );
+        final fg = DefaultTextStyle.of(t.element(label)).style.color!;
+        final a = bg.computeLuminance(), b = fg.computeLuminance();
+        expect(
+          ((a > b ? a : b) + 0.05) / ((a > b ? b : a) + 0.05),
+          greaterThanOrEqualTo(4.5),
+        );
+        final glyph = find.descendant(
+          of: find.descendant(
+            of: option(value),
+            matching: find.byWidget(chip.label),
+          ),
+          matching: find.byType(DecoratedBox),
+        );
+        final size = t.getSize(glyph);
+        final sides = value.split(':').map(int.parse).toList();
+        expect(size.aspectRatio, closeTo(sides.first / sides.last, .015));
+      }
+      await t.tap(option('16:9'));
+      await t.pumpAndSettle();
+      expect(find.textContaining(studioSize('16:9', '1k')), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('studio-options-apply')));
+      await t.pumpAndSettle();
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pumpAndSettle();
+      expect(c.settings['ratio'], '16:9');
+      expect(
+        find.descendant(of: ratio, matching: find.text('16:9')),
+        findsOneWidget,
+      );
+    });
+  }
   testWidgets(
     'wide layout: uncertain reply asks before retry, cancelling never dispatches',
     (t) async {

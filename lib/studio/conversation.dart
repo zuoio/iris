@@ -60,7 +60,7 @@ class _BatchState extends State<_Batch> {
                       runSpacing: 4,
                       children: [
                         for (var i = 0; i < refs.length; i++)
-                          _refChip(p, refs[i], i, null),
+                          _historyReference(p, refs[i], i),
                       ],
                     ),
                   Wrap(
@@ -307,36 +307,34 @@ class _ElapsedState extends State<_Elapsed> {
   }
 }
 
-Widget _refChip(
-  _StudioPageState p,
-  StudioRow ref,
-  int i,
-  VoidCallback? remove,
-) => Row(
-  mainAxisSize: MainAxisSize.min,
-  children: [
-    _thumb(
-      p,
-      ref,
-      p.l('参考图 ${i + 1}', 'Reference ${i + 1}'),
-      width: 54,
-      height: 54,
-    ),
-    if (remove != null)
-      IconButton(
-        tooltip: p.l('移除参考图 ${i + 1}', 'Remove reference ${i + 1}'),
-        onPressed: remove,
-        icon: const Icon(Icons.close),
+Widget _historyReference(_StudioPageState p, StudioRow ref, int index) =>
+    Tooltip(
+      message: p.l('预览参考图 ${index + 1}', 'Preview reference ${index + 1}'),
+      child: Material(
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _previewReference(p, ref, index),
+          child: _thumb(
+            p,
+            ref,
+            p.l('参考图 ${index + 1}', 'Reference ${index + 1}'),
+            width: 54,
+            height: 54,
+            fit: BoxFit.cover,
+          ),
+        ),
       ),
-  ],
-);
+    );
 Widget _thumb(
   _StudioPageState p,
   StudioRow ref,
   String label, {
   required double width,
   required double height,
+  BoxFit fit = BoxFit.contain,
 }) => _StudioThumbnail(
+  fit: fit,
   key: ValueKey(ref['path']),
   library: p.c.library,
   path: ref['path'],
@@ -348,12 +346,14 @@ Widget _thumb(
 class _StudioThumbnail extends StatefulWidget {
   const _StudioThumbnail({
     super.key,
+    required this.fit,
     required this.library,
     required this.path,
     required this.width,
     required this.height,
     required this.label,
   });
+  final BoxFit fit;
   final MediaLibrary library;
   final String path, label;
   final double width, height;
@@ -386,7 +386,7 @@ class _StudioThumbnailState extends State<_StudioThumbnail> {
         if (!snap.hasData) return const SizedBox.shrink();
         return Image.file(
           snap.data!,
-          fit: BoxFit.contain,
+          fit: widget.fit,
           semanticLabel: widget.label,
           errorBuilder: (_, _, _) => unavailable(),
         );

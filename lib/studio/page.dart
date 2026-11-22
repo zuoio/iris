@@ -15,6 +15,7 @@ import 'dimensions.dart';
 
 part 'conversation.dart';
 part 'options.dart';
+part 'reference_strip.dart';
 
 class StudioPage extends StatefulWidget {
   const StudioPage({super.key, required this.controller, this.menuButton});
@@ -370,7 +371,9 @@ class _StudioPageState extends State<StudioPage> {
                         maxWidth: 720,
                         maxHeight: (box.maxHeight - 12).clamp(
                           0.0,
-                          box.maxHeight < 330 ? 185.0 : box.maxHeight * .65,
+                          box.maxHeight < 330
+                              ? box.maxHeight * .90
+                              : box.maxHeight * .65,
                         ),
                       ),
                       child: SingleChildScrollView(child: _composer()),
@@ -687,26 +690,61 @@ class _StudioPageState extends State<StudioPage> {
         text.text.trim().isNotEmpty &&
         text.text.length <= 32000;
     final model = s['model'] as String?;
+    final provider = c.providers.entries
+        .where((v) => v.id == s['providerId'])
+        .firstOrNull;
+    final modelLabel = model == null
+        ? l('选择模型', 'Select model')
+        : provider?.labelFor(model) ?? model;
+    final addLabel = l('添加参考图（0/4）', 'Add references (0/4)');
     return PaperPanel(
       raised: true,
-      padding: const EdgeInsets.fromLTRB(9, 8, 9, 5),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (refs.isNotEmpty)
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
+            _referenceStrip(this, editable: editable && !picking),
+          SingleChildScrollView(
+            key: const PageStorageKey('studio-parameter-strip'),
+            scrollDirection: Axis.horizontal,
+            child: Row(
               children: [
-                for (var i = 0; i < refs.length; i++)
-                  _refChip(
-                    this,
-                    refs[i],
-                    i,
-                    editable ? () => guard(() => c.removeRef(i)) : null,
+                _ParameterChip(
+                  key: const ValueKey('studio-model'),
+                  label: l('模型', 'Model'),
+                  value: modelLabel,
+                  description: [
+                    l('模型', 'Model'),
+                    ?provider?.name,
+                    modelLabel,
+                  ].join(' · '),
+                  onTap: editable ? () => _selectModel(this) : null,
+                ),
+                for (final (key, label, value) in [
+                  ('ratio', l('比例', 'Ratio'), '${s['ratio']}'),
+                  (
+                    'resolution',
+                    l('分辨率', 'Resolution'),
+                    '${s['resolution']}'.toUpperCase(),
+                  ),
+                  (
+                    'quality',
+                    l('质量', 'Quality'),
+                    _quality(context, s['quality']),
+                  ),
+                  ('count', l('张数', 'Batch'), '${s['count']}'),
+                ])
+                  _ParameterChip(
+                    key: ValueKey('studio-$key'),
+                    label: label,
+                    value: value,
+                    onTap: editable ? () => _options(this, section: key) : null,
                   ),
               ],
             ),
+          ),
+          const Divider(),
           Semantics(
             label: l('提示词', 'Prompt'),
             child: TextField(
@@ -727,7 +765,7 @@ class _StudioPageState extends State<StudioPage> {
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
                 disabledBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.fromLTRB(5, 2, 5, 9),
+                contentPadding: const EdgeInsets.fromLTRB(5, 8, 5, 4),
                 hintText: l(
                   '描述画面、光线、构图与质感…',
                   'Describe the scene, light and texture…',
@@ -738,110 +776,115 @@ class _StudioPageState extends State<StudioPage> {
               ),
             ),
           ),
-          const Divider(),
           Row(
             children: [
-              IconButton(
-                tooltip: l(
-                  '添加参考图（${refs.length}/4）',
-                  'Add references (${refs.length}/4)',
-                ),
-                onPressed: editable && !picking && refs.length < 4
-                    ? pick
-                    : null,
-                icon: const Icon(Icons.add_photo_alternate_outlined, size: 21),
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (ctx, box) {
-                    final action = editable ? () => _options(this) : null;
-                    final caption = model ?? l('选择模型', 'Model');
-                    if (box.maxWidth < 82) {
-                      return IconButton(
-                        key: const ValueKey('studio-options'),
-                        tooltip: l('模型与创作参数', 'Model and settings'),
-                        onPressed: action,
-                        icon: const Icon(Icons.tune, size: 18),
-                      );
-                    }
-                    return Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        key: const ValueKey('studio-options'),
-                        onPressed: action,
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          foregroundColor: cs.onSurfaceVariant,
-                          minimumSize: const Size(44, 46),
-                        ),
-                        icon: const Icon(Icons.tune, size: 16),
-                        label: Text(
-                          caption,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              Tooltip(
-                message: l('尺寸、质量与张数', 'Size, quality and batch'),
-                child: TextButton(
-                  key: const ValueKey('studio-dimensions'),
-                  onPressed: editable ? () => _options(this) : null,
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
-                    minimumSize: const Size(44, 46),
-                  ),
-                  child: Text(
-                    "${s['ratio']} · ${s['resolution'].toString().toUpperCase()}",
-                    style: const TextStyle(fontSize: 12),
+              if (refs.isEmpty)
+                IconButton(
+                  tooltip: addLabel,
+                  onPressed: editable && !picking ? pick : null,
+                  icon: const Icon(
+                    Icons.add_photo_alternate_outlined,
+                    size: 21,
                   ),
                 ),
-              ),
               if (editable && (text.text.isNotEmpty || refs.isNotEmpty))
                 IconButton(
                   tooltip: l('丢弃草稿', 'Discard draft'),
                   onPressed: () => _discard(this),
                   icon: const Icon(Icons.delete_outline, size: 18),
                 ),
-              const SizedBox(width: 3),
-              Tooltip(
-                message: sendLabel,
-                child: IconButton.filled(
-                  key: const ValueKey('studio-send'),
-                  onPressed: canSend ? send : null,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(44, 44),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                  ),
-                  icon: Badge(
-                    isLabelVisible: s['count'] != 1,
-                    backgroundColor: cs.tertiary,
-                    textColor: cs.surface,
-                    label: Text("${s['count']}"),
-                    child: Icon(
-                      busy ? Icons.more_horiz : Icons.arrow_upward,
-                      size: 21,
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Tooltip(
+                    message: sendLabel,
+                    child: FilledButton.icon(
+                      key: const ValueKey('studio-send'),
+                      onPressed: canSend ? send : null,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        disabledForegroundColor: cs.onSurfaceVariant,
+                        disabledBackgroundColor: cs.surfaceContainerHigh,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      icon: Icon(
+                        busy ? Icons.more_horiz : Icons.arrow_upward,
+                        size: 17,
+                      ),
+                      label: Text(
+                        l('生成 ${s['count']} 张', 'Generate ×${s['count']}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ),
               ),
             ],
           ),
-          if (model == null && c.batches.isNotEmpty)
-            TextButton(
-              onPressed: () => context.push('/settings/providers'),
-              child: Text(l('配置供应商', 'Configure providers')),
-            ),
         ],
+      ),
+    );
+  }
+}
+
+class _ParameterChip extends StatelessWidget {
+  const _ParameterChip({
+    super.key,
+    required this.label,
+    required this.value,
+    this.description,
+    required this.onTap,
+  });
+  final String label, value;
+  final String? description;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Tooltip(
+        message: description ?? '$label · $value',
+        child: TextButton(
+          onPressed: onTap,
+          style: TextButton.styleFrom(
+            backgroundColor: cs.surfaceContainerLow,
+            foregroundColor: cs.onSurface,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: const Size(44, 34),
+            tapTargetSize: MaterialTapTargetSize.padded,
+            side: BorderSide(color: cs.outlineVariant),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(width: 5),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 130),
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 3),
+              const Icon(Icons.expand_more, size: 14),
+            ],
+          ),
+        ),
       ),
     );
   }
