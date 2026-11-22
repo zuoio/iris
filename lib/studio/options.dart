@@ -158,7 +158,7 @@ Future<void> _options(_StudioPageState p, {String section = 'ratio'}) async {
     enableDrag: false,
     showDragHandle: false,
     builder: (ctx) => FractionallySizedBox(
-      heightFactor: 0.88,
+      heightFactor: 0.92,
       child: StatefulBuilder(
         builder: (ctx, refresh) {
           final cs = Theme.of(ctx).colorScheme;
@@ -212,13 +212,13 @@ Future<void> _options(_StudioPageState p, {String section = 'ratio'}) async {
                 key: target == field ? anchor : null,
                 child: Padding(
                   key: ValueKey('studio-section-$field'),
-                  padding: const EdgeInsets.only(top: 18),
+                  padding: const EdgeInsets.only(top: 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (field != 'ratio') ...[
                         const Divider(),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 10),
                       ],
                       Row(
                         children: [
@@ -228,7 +228,7 @@ Future<void> _options(_StudioPageState p, {String section = 'ratio'}) async {
                               child: Text(title, style: type.titleSmall),
                             ),
                           ),
-                          Flexible(
+                          Expanded(
                             child: Text(
                               sectionHint(field),
                               textAlign: TextAlign.right,
