@@ -13,6 +13,7 @@ import 'package:iris_mobile/studio/controller.dart';
 const run = String.fromEnvironment('IRIS_INTERRUPTION_RUN');
 const package = 'com.example.iris_mobile.qa.r$run';
 const prompt = 'Synthetic interruption probe';
+const fixtureKey = 'mock-interruption-only';
 
 void check(bool ok, String reason) {
   if (!ok) throw StateError(reason);
@@ -80,7 +81,7 @@ Future<void> probe(Directory root) async {
     check(
       req.method == 'POST' &&
           req.uri.path == '/$run/images/generations' &&
-          req.headers.value('authorization') == null,
+          req.headers.value('authorization') == 'Bearer $fixtureKey',
       'unexpected request',
     );
     final body = jsonDecode(await utf8.decoder.bind(req).join());
@@ -96,7 +97,12 @@ Future<void> probe(Directory root) async {
   });
 
   if (!restart) {
-    await providers.save(name: 'Fixture', baseUrl: base, models: ['fixture']);
+    await providers.save(
+      name: 'Fixture',
+      baseUrl: base,
+      models: ['fixture'],
+      apiKey: fixtureKey,
+    );
     await media.recover();
     await studio.initialize();
     await studio.setPrompt(prompt);
@@ -105,7 +111,7 @@ Future<void> probe(Directory root) async {
   }
   check(
     providers.entries.single.baseUrl == base &&
-        !providers.entries.single.hasApiKey,
+        providers.entries.single.hasApiKey,
     'wrong fixture provider',
   );
   final before = store.all('items').single;

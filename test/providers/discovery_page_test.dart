@@ -18,7 +18,6 @@ class _FixtureService extends ProviderService {
     String? id,
     required String baseUrl,
     String apiKey = '',
-    bool clearKey = false,
   }) async {
     calls++;
     lastUrl = baseUrl;
@@ -46,6 +45,7 @@ void main() {
     final service = _FixtureService(store);
     await service.save(
       name: 'Cap',
+      apiKey: 'fixture-key',
       baseUrl: 'https://demo.invalid/v1',
       models: List.generate(29, (i) => 'model-$i'),
     );
@@ -75,6 +75,7 @@ void main() {
       final service = _FixtureService(store);
       await service.save(
         name: 'Mock gallery',
+        apiKey: 'fixture-key',
         baseUrl: 'https://mock.invalid/gateway/v1',
         models: ['already'],
         labels: {'already': 'My label'},
@@ -121,6 +122,12 @@ void main() {
     await tap(t, find.text('Add provider'));
     await t.enterText(key('provider-name'), 'Manual');
     await t.enterText(key('provider-url'), 'https://demo.invalid/v1');
+    expect(
+      t.widget<OutlinedButton>(key('provider-fetch-models')).onPressed,
+      isNull,
+    );
+    await t.enterText(key('provider-key'), 'fixture-key');
+    await t.pumpAndSettle();
     service.result = const ProbeResult('probeAuth');
     await tap(t, key('provider-fetch-models'));
     expect(key('model-search'), findsNothing);

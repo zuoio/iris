@@ -19,10 +19,11 @@ String providerMessage(BuildContext c, String code) {
       '填写 1–30 个不同模型 ID（不含空格，最多 120 字符）；显示名最多 80 字符。',
       'Enter 1–30 distinct model IDs (no spaces, up to 120 characters); labels can be up to 80 characters.',
     ),
-    'keyFormat' => (
-      '请检查密钥格式，清除和替换不可同时选择。',
-      'Check the key format. Choose either clear or replace.',
+    'keyRequired' => (
+      '请填写此供应商的 API Key。',
+      'Enter an API key for this provider.',
     ),
+    'keyFormat' => ('请检查 API Key 格式。', 'Check the API key format.'),
     'editField' => (
       '请填写有效的参考图字段名，例如 image[]。',
       'Enter a valid reference field, such as image[].',

@@ -89,8 +89,27 @@ class ProviderService {
     throw const GenerationFailure('baseUrl');
   }
 
+  /// Origin eligibility only; secure storage may still be locked or missing.
+  bool canReuseKey(ProviderConfig? provider, String baseUrl) =>
+      _reusableRef(provider, baseUrl) != null;
+
+  String? _reusableRef(ProviderConfig? provider, String baseUrl) {
+    if (provider == null || !provider.hasApiKey) return null;
+    try {
+      return Uri.parse(normalizeBaseUrl(provider.baseUrl)).origin ==
+              Uri.parse(normalizeBaseUrl(baseUrl)).origin
+          ? provider._keyRef
+          : null;
+    } on GenerationFailure {
+      return null;
+    }
+  }
+
   String _checkedKey(String raw) {
     final key = raw.trim();
+    if (key.isEmpty || key.toLowerCase() == 'bearer') {
+      throw const GenerationFailure('keyRequired');
+    }
     if (key.length > 4096 || RegExp(r'[^\x20-\x7e]').hasMatch(key)) {
       throw const GenerationFailure('keyFormat');
     }
@@ -98,14 +117,15 @@ class ProviderService {
   }
 
   Future<String> _read(String? ref) async {
-    if (ref == null) return '';
+    if (ref == null) throw const GenerationFailure('keyRequired');
+    final String? key;
     try {
-      final key = await _vault.read(ref);
-      if (key != null && key.isNotEmpty) return key;
+      key = await _vault.read(ref);
     } catch (_) {
-      /* Never return plugin diagnostics. */
+      throw const GenerationFailure('credentialUnavailable');
     }
-    throw const GenerationFailure('credentialUnavailable');
+    if (key == null) throw const GenerationFailure('credentialUnavailable');
+    return _checkedKey(key);
   }
 
   // Journal only random handles. A crash before or after the metadata switch
@@ -134,7 +154,6 @@ class ProviderService {
     Map<String, String> labels = const {},
     bool enabled = true,
     String apiKey = '',
-    bool clearKey = false,
     String editField = 'image[]',
     int timeoutSeconds = 300,
   }) => _write(() async {
@@ -171,16 +190,16 @@ class ProviderService {
     if (timeoutSeconds < 1 || timeoutSeconds > 900) {
       throw const GenerationFailure('timeoutSetting');
     }
-    final key = _checkedKey(apiKey);
-    if (clearKey && key.isNotEmpty) throw const GenerationFailure('keyFormat');
-    final keep =
-        !clearKey &&
-        old != null &&
-        Uri.parse(normalized).origin == Uri.parse(old.baseUrl).origin;
-    String? ref = keep ? old._keyRef : null;
     final providerId = id ?? _token();
+    final String ref;
     try {
-      if (key.isNotEmpty) {
+      if (apiKey.trim().isEmpty) {
+        ref =
+            _reusableRef(old, normalized) ??
+            (throw const GenerationFailure('keyRequired'));
+        await _read(ref);
+      } else {
+        final key = _checkedKey(apiKey);
         ref = 'iris.provider.${_token()}';
         await store.put(_refs, ref, {'id': ref});
         await _vault.write(ref, key);
@@ -194,7 +213,7 @@ class ProviderService {
         'enabled': enabled,
         'editField': field,
         'timeoutSeconds': timeoutSeconds,
-        'keyRef': ?ref,
+        'keyRef': ref,
       };
       await store.put(_bucket, providerId, row);
       return ProviderConfig._(row);
@@ -281,17 +300,12 @@ class ProviderService {
     String? id,
     required String baseUrl,
     String apiKey = '',
-    bool clearKey = false,
   }) async {
     final url = normalizeBaseUrl(baseUrl);
     final old = id == null ? null : _get(id);
-    var key = _checkedKey(apiKey);
-    if (key.isEmpty &&
-        !clearKey &&
-        old != null &&
-        Uri.parse(url).origin == Uri.parse(old.baseUrl).origin) {
-      key = await _read(old._keyRef);
-    }
+    final key = apiKey.trim().isNotEmpty
+        ? _checkedKey(apiKey)
+        : await _read(_reusableRef(old, url));
     return _Images(this).probe(Uri.parse('$url/models'), key);
   }
 }

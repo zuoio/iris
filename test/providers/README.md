@@ -8,7 +8,7 @@ final providers = ProviderService(store, allowLoopbackHttp: true);
 final saved = await providers.save(
   name: 'Loopback', baseUrl: 'http://127.0.0.1:18790/mock/v1',
   models: ['raw-model'], labels: {'raw-model': 'Mock Image'},
-  apiKey: 'mock-only', // omit for a gateway without authentication
+  apiKey: 'mock-only', // required; fixture credential only
 );
 ```
 

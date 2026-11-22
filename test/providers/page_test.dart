@@ -48,6 +48,13 @@ void main() {
       await tester.ensureVisible(pending);
       await tester.enterText(pending, 'image-test');
       await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tester.ensureVisible(find.byKey(const ValueKey('provider-key')));
+      await tester.enterText(
+        find.byKey(const ValueKey('provider-key')),
+        'fixture-key',
+      );
+      await tester.pumpAndSettle();
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(find.textContaining('Enter an HTTPS URL'), findsOneWidget);

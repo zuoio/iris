@@ -18,12 +18,15 @@ class _EditorState extends State<_Editor> {
   // Map order is the order shown in the model menu after saving.
   final _models = <String, String>{};
   static const _limit = 30;
-  bool _enabled = true, _clear = false, _reveal = false, _confirming = false;
+  bool _enabled = true, _reveal = false, _confirming = false;
   bool _writing = false, _fetching = false;
   String? _error, _modelError, _fetchMessage;
   bool get _busy => _writing || _fetching;
+  bool get _retainKey => widget.service.canReuseKey(widget.old, _url.text);
+  bool get _hasKey => _key.text.trim().isNotEmpty || _retainKey;
   bool get _canSave =>
       !_busy &&
+      _hasKey &&
       _name.text.trim().isNotEmpty &&
       _url.text.trim().isNotEmpty &&
       (_models.isNotEmpty || _modelInput.text.trim().isNotEmpty);
@@ -36,7 +39,6 @@ class _EditorState extends State<_Editor> {
     _field.text,
     _timeout.text,
     _enabled,
-    _clear,
     for (final e in _models.entries) (e.key, e.value),
   ];
   bool get _dirty => !listEquals(_initial, _values);
@@ -127,7 +129,6 @@ class _EditorState extends State<_Editor> {
         id: widget.old?.id,
         baseUrl: _url.text,
         apiKey: _key.text,
-        clearKey: _clear,
       );
       if (!mounted) return;
       if (result.code != 'probeListed') {
@@ -197,7 +198,6 @@ class _EditorState extends State<_Editor> {
         name: _name.text,
         baseUrl: _url.text,
         apiKey: _key.text,
-        clearKey: _clear,
         models: _models.keys.toList(),
         labels: Map.of(_models),
         enabled: _enabled,
@@ -254,7 +254,7 @@ class _EditorState extends State<_Editor> {
       child: TextField(
         key: id == null ? null : ValueKey(id),
         controller: ctrl,
-        enabled: !_busy && !(secret && _clear),
+        enabled: !_busy,
         keyboardType: type,
         obscureText: secret && !_reveal,
         autocorrect: false,
@@ -276,7 +276,7 @@ class _EditorState extends State<_Editor> {
                   tooltip: _reveal
                       ? t('隐藏新密钥', 'Hide new key')
                       : t('显示新密钥', 'Show new key'),
-                  onPressed: _busy || _clear || _key.text.isEmpty
+                  onPressed: _busy || _key.text.isEmpty
                       ? null
                       : () => setState(() => _reveal = !_reveal),
                   icon: Icon(
@@ -319,7 +319,9 @@ class _EditorState extends State<_Editor> {
             ),
             OutlinedButton.icon(
               key: const ValueKey('provider-fetch-models'),
-              onPressed: _busy ? null : _fetchModels,
+              onPressed: _busy || !_hasKey || _url.text.trim().isEmpty
+                  ? null
+                  : _fetchModels,
               icon: _fetching
                   ? const SizedBox.square(
                       dimension: 16,
@@ -533,32 +535,17 @@ class _EditorState extends State<_Editor> {
                           const SizedBox(height: 16),
                           _input(
                             _key,
-                            t('API Key（可选）', 'API key (optional)'),
+                            t('API Key（必填）', 'API key (required)'),
                             id: 'provider-key',
                             secret: true,
-                            hint: old?.hasApiKey == true
+                            hint: _retainKey
                                 ? t('已保存 · 留空保留', 'Saved · leave blank to keep')
                                 : t('输入 API Key', 'Enter API key'),
                             help: t(
-                              '密钥仅保存在本机安全存储中。更换来源不会携带原密钥。',
+                              '密钥仅保存在本机安全存储中。更换协议、域名或端口后需重新填写。',
                               'Keys are stored in secure storage on this device. A saved key is not carried over to a different origin.',
                             ),
                           ),
-                          if (old?.hasApiKey == true)
-                            CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              value: _clear,
-                              title: Text(t('清除已保存密钥', 'Clear saved key')),
-                              onChanged: _busy
-                                  ? null
-                                  : (v) => _change(() {
-                                      _clear = v == true;
-                                      if (_clear) {
-                                        _key.clear();
-                                        _reveal = false;
-                                      }
-                                    }),
-                            ),
                           const SizedBox(height: 24),
                           _modelSection(),
                           const SizedBox(height: 16),

@@ -7,10 +7,15 @@ import 'package:iris_mobile/providers/providers.dart';
 
 class MemoryVault implements ProviderVault {
   final keys = <String, String>{};
+  bool failRead = false;
   bool failWrite = false;
   bool failDelete = false;
   @override
-  Future<String?> read(String ref) async => keys[ref];
+  Future<String?> read(String ref) async {
+    if (failRead) throw StateError('private vault diagnostic');
+    return keys[ref];
+  }
+
   @override
   Future<void> write(String ref, String value) async {
     if (failWrite) throw StateError('mock');
@@ -66,7 +71,6 @@ void main() {
     String name = 'Studio',
     String url = 'https://mock.invalid/prefix/v1/images/generations/',
     String key = '',
-    bool clear = false,
     List<String> models = const ['image-a'],
   }) => service.save(
     id: id,
@@ -74,10 +78,9 @@ void main() {
     baseUrl: url,
     models: models,
     apiKey: key,
-    clearKey: clear,
   );
   test(
-    'origin-scoped credential rotation, recovery journal and explicit clearing',
+    'origin-scoped credential rotation, recovery journal and replacement',
     () async {
       final p = await save(key: 'mock-only-A');
       expect(p.baseUrl, 'https://mock.invalid/prefix/v1');
@@ -102,20 +105,62 @@ void main() {
       vault.failDelete = false;
       await ProviderService(store, vault: vault).cleanUnusedCredentials();
       expect(vault.keys.values, ['mock-only-B']);
-      expect(
-        (await save(id: p.id, url: 'https://mock.invalid:444')).hasApiKey,
-        false,
-      );
-      expect(vault.keys, isEmpty);
-      await save(id: p.id, key: 'mock-only-C');
-      expect((await save(id: p.id, clear: true)).hasApiKey, false);
+      const other = 'https://mock.invalid:444';
+      await expectLater(save(id: p.id, url: other), failure('keyRequired'));
+      expect(vault.keys.values, ['mock-only-B']);
+      expect(service.entries.single.baseUrl, p.baseUrl);
+      await save(id: p.id, url: other, key: 'mock-only-C');
+      expect(vault.keys.values, ['mock-only-C']);
+      await service.remove(p.id);
       expect(vault.keys, isEmpty);
     },
   );
+  test('new and legacy keyless entries need an explicit key', () async {
+    for (final key in ['', '  ', ' BeArEr  ']) {
+      await expectLater(save(key: key), failure('keyRequired'));
+    }
+    expect(service.entries, isEmpty);
+    expect(vault.keys, isEmpty);
+    for (final id in ['repair', 'discard']) {
+      await store.put('providers', id, {
+        'id': id,
+        'name': id,
+        'baseUrl': 'https://mock.invalid',
+        'enabled': true,
+        'models': ['image-a'],
+      });
+    }
+    final old = service.entries.firstWhere((p) => p.id == 'repair');
+    expect(service.canReuseKey(old, old.baseUrl), isFalse);
+    await expectLater(save(id: old.id), failure('keyRequired'));
+    expect((await save(id: old.id, key: 'mock-only')).hasApiKey, isTrue);
+    await service.remove('discard');
+    expect(service.entries.single.id, old.id);
+  });
+  test('reuse eligibility compares validated, normalized origins', () async {
+    final p = await save(key: 'mock-only');
+    expect(service.canReuseKey(null, p.baseUrl), isFalse);
+    expect(
+      service.canReuseKey(p, ' https://MOCK.invalid:443/v2/images/edits/ '),
+      isTrue,
+    );
+    for (final url in [
+      '',
+      'https://mock.invalid:444',
+      'https://else.invalid',
+      'http://mock.invalid',
+      'https://mock.invalid/?q=x',
+      'https://user@mock.invalid',
+    ]) {
+      expect(service.canReuseKey(p, url), isFalse);
+    }
+    await expectLater(save(id: p.id, key: 'Bearer '), failure('keyRequired'));
+    expect(vault.keys.values, ['mock-only']);
+  });
   test(
     'policy, uniqueness and capacity are checked in the serialized write',
     () async {
-      final p = await save();
+      final p = await save(key: 'mock-only');
       await expectLater(save(name: 'sTUDIO'), failure('duplicateName'));
       for (final url in [
         'http://localhost/v1',
@@ -146,7 +191,9 @@ void main() {
         failure('models'),
       );
       await expectLater(save(id: p.id, models: ['a', 'a']), failure('models'));
-      await Future.wait(List.generate(19, (i) => save(name: 'mock$i')));
+      await Future.wait(
+        List.generate(19, (i) => save(name: 'mock$i', key: 'mock-only')),
+      );
       await expectLater(save(name: 'extra'), failure('providerLimit'));
       await service.setEnabled(p.id, false);
       expect(service.entries.firstWhere((e) => e.id == p.id).enabled, isFalse);
@@ -162,7 +209,7 @@ void main() {
         'vendor/chat:v2',
         ...List.generate(28, (i) => 'm$i'),
       ];
-      final p = await save(models: thirty);
+      final p = await save(models: thirty, key: 'mock-only');
       expect(p.models, thirty.map((id) => id.trim()));
       for (final bad in [
         [...thirty, 'overflow'],
@@ -192,7 +239,7 @@ void main() {
     },
   );
   test('stale retry fails before transport', () async {
-    final p = await save();
+    final p = await save(key: 'mock-only');
     Future<File> send() => service.generate(
       providerId: p.id,
       expectedBaseUrl: p.baseUrl,
@@ -203,9 +250,9 @@ void main() {
       references: [],
       destination: File('unused'),
     );
-    await save(id: p.id, url: 'https://different.invalid');
+    await save(id: p.id, url: 'https://different.invalid', key: 'mock-other');
     await expectLater(send(), failure('endpointChanged'));
-    await save(id: p.id, models: ['image-b']);
+    await save(id: p.id, models: ['image-b'], key: 'mock-original');
     await expectLater(send(), failure('modelUnavailable'));
     await service.setEnabled(p.id, false);
     await expectLater(send(), failure('providerUnavailable'));
@@ -232,7 +279,7 @@ void main() {
         failure('configurationWrite'),
       );
       await expectLater(
-        save(id: existing.id, clear: true),
+        save(id: existing.id, name: 'Renamed'),
         failure('configurationWrite'),
       );
       expect(service.entries.single.hasApiKey, isTrue);

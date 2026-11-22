@@ -14,6 +14,7 @@ void main() {
   late String base;
   late IrisStore store;
   late ProviderService service;
+  late MemoryVault vault;
   late ProviderConfig p;
   late Directory tmp;
   late File dest;
@@ -28,11 +29,8 @@ void main() {
 
   setUp(() async {
     store = await IrisStore.memory();
-    service = ProviderService(
-      store,
-      vault: MemoryVault(),
-      allowLoopbackHttp: true,
-    );
+    vault = MemoryVault();
+    service = ProviderService(store, vault: vault, allowLoopbackHttp: true);
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     base = 'http://127.0.0.1:${server.port}';
     hits = [];
@@ -363,7 +361,7 @@ void main() {
     final probe = await service.probe(id: p.id, baseUrl: p.baseUrl);
     expect(probe.code, 'probeListed');
     expect(probe.listedModels, ['raw-a']);
-    await service.probe(id: p.id, baseUrl: '$base/new/v1/', clearKey: true);
+    await service.probe(id: p.id, baseUrl: '$base/new/v1/');
     final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => other.close(force: true));
     other.listen((r) async {
@@ -371,22 +369,54 @@ void main() {
       r.response.statusCode = 404;
       await r.response.close();
     });
-    expect(
-      (await service.probe(
-        id: p.id,
-        baseUrl: 'http://127.0.0.1:${other.port}',
-      )).code,
-      'probeInconclusive',
+    await expectLater(
+      service.probe(id: p.id, baseUrl: 'http://127.0.0.1:${other.port}'),
+      failure('keyRequired'),
     );
+    expect(auth, ['bearer mock-only', 'bearer mock-only']);
     await service.probe(
       id: p.id,
       baseUrl: 'http://127.0.0.1:${other.port}/v1',
       apiKey: 'replacement',
     );
     expect(hits, ['GET /prefix/v1/models', 'GET /new/v1/models']);
-    expect(auth, ['bearer mock-only', null, null, 'Bearer replacement']);
+    expect(auth, [
+      'bearer mock-only',
+      'bearer mock-only',
+      'Bearer replacement',
+    ]);
+    expect(vault.keys.values, ['bearer mock-only']);
   });
   Future<ProbeResult> probe() => service.probe(id: p.id, baseUrl: p.baseUrl);
+
+  test('missing or unusable credentials never open transport', () async {
+    handle = (r) => reply(r, {'data': []});
+    await expectLater(service.probe(baseUrl: base), failure('keyRequired'));
+    await expectLater(
+      service.probe(id: p.id, baseUrl: base, apiKey: ' bEaReR '),
+      failure('keyRequired'),
+    );
+
+    Future<void> refused(String code) async {
+      await expectLater(probe(), failure(code));
+      await expectLater(generate(), failure(code));
+      expect(hits, isEmpty);
+    }
+
+    vault.failRead = true;
+    await refused('credentialUnavailable');
+    vault.failRead = false;
+    final ref = vault.keys.keys.single;
+    vault.keys.remove(ref);
+    await refused('credentialUnavailable');
+    for (final value in ['   ', 'Bearer ']) {
+      vault.keys[ref] = value;
+      await refused('keyRequired');
+    }
+    final row = store.get('providers', p.id)!..remove('keyRef');
+    await store.put('providers', p.id, row);
+    await refused('keyRequired');
+  });
 
   test('probe imports only usable IDs in gateway order, not just 30 or image names', () async {
     final many = List.generate(42, (i) => 'vendor/text-$i');
