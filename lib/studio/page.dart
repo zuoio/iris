@@ -611,8 +611,8 @@ class _StudioPageState extends State<StudioPage> {
                 children: [
                   Text(
                     l(
-                      '有一份未发送的新创作草稿。',
-                      'You have an unsent draft from a new session.',
+                      '发现一份无法确认归属的旧草稿。',
+                      'An older draft could not be matched to its original session.',
                     ),
                   ),
                   Wrap(

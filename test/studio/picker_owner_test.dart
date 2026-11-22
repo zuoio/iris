@@ -52,24 +52,27 @@ void main() {
     test(
       'restart appends only to the unchanged ${history ? 'history' : 'fresh'} draft',
       () async {
-        if (history) await session('original');
+        final freshOwner = c.activeId;
+        if (history) {
+          await c.setPrompt('other composer');
+          await session('original');
+        }
         final owner = c.activeId;
         await c.setPrompt('before picker');
         await c.setSettings({'ratio': '3:2'});
         final token = await c.beginPicker();
         await restart();
-        expect(c.activeId, isNot(owner));
-        expect(c.prompt, isEmpty);
+        expect(c.activeId, freshOwner);
+        expect(c.prompt, history ? 'other composer' : 'before picker');
+        expect(c.hasRecovery, isFalse);
         expect(c.pendingPickerToken, token);
+        await c.openSession(null);
         await c.finishPicker(c.pendingPickerToken, [photo]);
-        expect(c.prompt, isEmpty);
-        expect(c.references, isEmpty);
         expect(c.recoveredAttachments, isEmpty);
         if (history) {
+          expect(c.prompt, 'other composer');
+          expect(c.references, isEmpty);
           await c.openSession(owner);
-        } else {
-          expect(c.hasRecovery, isTrue);
-          await c.restoreDraft();
         }
         expect(c.prompt, 'before picker');
         expect(c.settings['ratio'], '3:2');
@@ -104,10 +107,51 @@ void main() {
     expect(db.get('sessions', 'original'), isNull);
     expect(db.get('drafts', 'original'), isNull);
     expect(c.recoveredAttachments.length, 2);
-    await c.restoreDraft();
+    expect(c.hasRecovery, isFalse);
     expect(c.prompt, 'unrelated');
     expect(c.references, isEmpty);
   });
+  test('a picker-only composer reopens; reference-only draft survives another restart', () async {
+    final owner = c.activeId;
+    await c.setSettings({'ratio': '3:2'});
+    final token = await c.beginPicker();
+    await restart();
+    expect(c.activeId, owner);
+    await c.finishPicker(token, [photo]);
+    final refs = c.references;
+    expect(refs, hasLength(1));
+    await restart();
+    expect(c.activeId, owner);
+    expect(c.prompt, isEmpty);
+    expect(c.references, refs);
+    expect(c.settings['ratio'], '3:2');
+    expect(c.history, isEmpty);
+    expect(c.recoveredAttachments, isEmpty);
+    expect(db.all('items'), isEmpty);
+  });
+  test(
+    'restoring the owner does not revive a picker invalidated by an edit',
+    () async {
+      final owner = c.activeId;
+      await c.setPrompt('original');
+      final token = await c.beginPicker();
+      await c.setPrompt('edited');
+      await c.setPrompt('original');
+      await restart();
+      expect(c.activeId, owner);
+      await c.finishPicker(token, [photo]);
+      expect(c.pendingPickerToken, isNull);
+      expect(c.prompt, 'original');
+      expect(c.references, isEmpty);
+      expect(c.recoveredAttachments, hasLength(1));
+      await restart();
+      expect(c.references, isEmpty);
+      await c.acceptPickerResult();
+      expect(c.references, hasLength(1));
+      expect(c.recoveredAttachments, isEmpty);
+      expect(db.all('items'), isEmpty);
+    },
+  );
   test('late callbacks cannot clear a newer token; cancellation removes only empty picker anchors', () async {
     final first = await c.beginPicker(), second = await c.beginPicker();
     await c.finishPicker(first, []);

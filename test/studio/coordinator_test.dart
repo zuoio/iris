@@ -406,36 +406,106 @@ void main() {
     await until(() => !c.busy(c.activeId));
     expect(db.get('images', ids.last)!['providerName'], 'North');
   });
-  test('cold draft is protected; no phantom history; restore references/settings; reset does not restore settings', () async {
-    await c.setPrompt('draft');
-    await c.setSettings({'count': 3, 'ratio': '4:3'});
-    await c.openSession(null);
-    expect(c.history, isEmpty);
-    expect(c.prompt, '');
-    expect(c.hasRecovery, isTrue);
-    await expectLater(c.setPrompt('overwrite'), code('protectedDraft'));
-    await c.restoreDraft();
-    expect(c.prompt, 'draft');
-    expect(c.settings['ratio'], '4:3');
-    await submit('original', 1);
-    await until(() => provider.calls.isNotEmpty);
-    provider.calls.single.done.complete();
-    await until(() => !c.busy(c.activeId));
-    final session = c.activeId, batch = c.batches.single;
-    final updated = c.history.single['updatedAt'];
-    await c.rename(session, 'new name');
-    expect(c.history.single['updatedAt'], updated);
-    await c.setSettings({'ratio': '9:16'});
-    await c.resetFrom(batch);
-    expect(c.settings['ratio'], '9:16');
-    await c.openSession(null);
-    expect(c.prompt, '');
-    await c.openSession(session);
-    expect(c.prompt, 'original');
-    await c.discardDraft();
-    expect(c.prompt, '');
-    expect(db.get('drafts', session), null);
-  });
+  test(
+    'cold launch and new reopen the unsent composer without sending',
+    () async {
+      final owner = c.activeId;
+      final ref = {'path': 'references/draft.png', 'mime': 'image/png'};
+      final file = media.resolve(ref['path']!);
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes([1]);
+      await c.setPrompt(' draft ');
+      await c.useReference(ref);
+      await c.setSettings({'providerId': 'b', 'count': 3, 'ratio': '4:3'});
+      final options = c.settings;
+      await db.put('sessions', 'history', {'updatedAt': 1});
+      await c.openSession('history');
+      await c.setPrompt('history draft');
+      await c.setSettings({'providerId': 'a', 'ratio': '9:16'});
+      await seedItem('queued', session: 'history');
+
+      final saved = db.get('drafts', 'new');
+      c.dispose();
+      c = StudioController(db, provider, media);
+      await c.initialize();
+      expect(c.activeId, owner);
+      expect(c.prompt, ' draft ');
+      expect(c.references, [ref]);
+      expect(c.settings, options);
+      expect(c.hasRecovery, isFalse);
+      expect(c.history.single['id'], 'history');
+      expect(c.batches, isEmpty);
+      expect(db.all('items').single['status'], 'notSent');
+      expect(provider.calls, isEmpty);
+
+      await c.openSession('history');
+      expect(c.prompt, 'history draft');
+      expect(c.settings['providerId'], 'a');
+      final opening = c.openSession(null);
+      await expectLater(c.discardDraft(), code('draftChanged'));
+      await opening;
+      await c.openSession(null);
+      expect(c.activeId, owner);
+      expect(c.settings, options);
+      expect(db.get('drafts', 'new'), saved);
+      await c.openSession('history');
+      await c.deleteSession('history');
+      expect(c.activeId, owner);
+      expect(c.prompt, ' draft ');
+      expect(await file.exists(), isTrue);
+      expect(c.history, isEmpty);
+      expect(provider.calls, isEmpty);
+    },
+  );
+  test(
+    'ambiguous fresh owner stays protected until explicitly recovered',
+    () async {
+      await seedItem('success', session: 'history');
+      await db.put('drafts', 'new', {'owner': 'history', 'prompt': 'keep'});
+      c.dispose();
+      c = StudioController(db, provider, media);
+      await c.initialize();
+      expect(c.activeId, isNot('history'));
+      expect(c.prompt, isEmpty);
+      expect(c.hasRecovery, isTrue);
+      await expectLater(c.setPrompt('overwrite'), code('protectedDraft'));
+      expect(db.get('drafts', 'new')!['owner'], 'history');
+      await c.restoreDraft();
+      expect(c.prompt, 'keep');
+      expect(c.hasRecovery, isFalse);
+      expect(provider.calls, isEmpty);
+    },
+  );
+  test(
+    'empty new creation never adopts a history draft; reset keeps settings',
+    () async {
+      await submit('original', 1);
+      await until(() => provider.calls.isNotEmpty);
+      provider.calls.single.done.complete();
+      await until(() => !c.busy(c.activeId));
+      final session = c.activeId, batch = c.batches.single;
+      final updated = c.history.single['updatedAt'];
+      await c.rename(session, 'new name');
+      expect(c.history.single['updatedAt'], updated);
+      await c.setSettings({'ratio': '9:16'});
+      await c.resetFrom(batch);
+      expect(c.settings['ratio'], '9:16');
+      c.dispose();
+      c = StudioController(db, provider, media);
+      await c.initialize();
+      expect(c.activeId, isNot(session));
+      expect(c.hasRecovery, isFalse);
+      expect(c.prompt, '');
+      expect(c.references, isEmpty);
+      expect(db.get('drafts', 'new'), isNull);
+      expect(provider.calls, hasLength(1));
+      await c.openSession(session);
+      expect(c.prompt, 'original');
+      await c.discardDraft();
+      expect(c.prompt, '');
+      expect(db.get('drafts', session), null);
+    },
+  );
   test('invalid stage exits save recovery and gates regeneration behind billing confirmation', () async {
     media.invalidStage = true;
     await submit('corrupt result', 1);

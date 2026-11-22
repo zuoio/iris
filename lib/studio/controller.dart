@@ -39,6 +39,7 @@ int _now() => DateTime.now().millisecondsSinceEpoch;
 
 class StudioController extends ChangeNotifier {
   StudioController(this.store, this.providers, this.library) {
+    activeId = _newComposerId();
     store.addListener(_changed);
   }
   final IrisStore store;
@@ -52,7 +53,7 @@ class StudioController extends ChangeNotifier {
   Future<void> _tail = Future.value();
   Future<void>? _initialization;
   bool _disposed = false;
-  String activeId = newId();
+  late String activeId;
   int editorVersion = 0;
   bool checkedPicker = false;
   List<StudioRow> get recoveredAttachments =>
@@ -213,6 +214,20 @@ class StudioController extends ChangeNotifier {
 
   Future<void> initialize() => _initialization ??= _recover();
   String _slot(String id) => store.get('sessions', id) == null ? _fresh : id;
+  // Reopen the composer, not a copy: a pending picker still witnesses this owner.
+  // An ambiguous legacy row stays protected until explicitly restored or discarded.
+  String _newComposerId() {
+    final owner = store.get('drafts', _fresh)?['owner'];
+    if (owner is String &&
+        owner.trim().isNotEmpty &&
+        owner != _fresh &&
+        owner != 'picker' &&
+        store.get('sessions', owner) == null) {
+      return owner;
+    }
+    return newId();
+  }
+
   StudioRow? _ownedDraft(String id) {
     final row = store.get('drafts', _slot(id));
     return row?['owner'] == id ? row : null;
@@ -332,15 +347,20 @@ class StudioController extends ChangeNotifier {
     editorVersion++;
     _changed();
   });
-  Future<void> discardDraft() => _atomic(() async {
-    await store.remove('drafts', _slot(activeId));
-    await _collectReleased();
-    editorVersion++;
-    _changed();
-  });
+  Future<void> discardDraft() {
+    final target = activeId;
+    return _atomic(() async {
+      if (target != activeId) throw const StudioError('draftChanged');
+      await store.remove('drafts', _slot(target));
+      await _collectReleased();
+      editorVersion++;
+      _changed();
+    });
+  }
+
   Future<void> openSession(String? id) => _atomic(() async {
     if (id != null && store.get('sessions', id) == null) return;
-    activeId = id ?? newId();
+    activeId = id ?? _newComposerId();
     editorVersion++;
     _changed();
   });

@@ -444,7 +444,7 @@ extension StudioGeneration on StudioController {
       _writeFailures.remove(key);
     }
     if (activeId == id) {
-      activeId = history.firstOrNull?['id'] ?? newId();
+      activeId = history.firstOrNull?['id'] ?? _newComposerId();
       editorVersion++;
     }
     _changed();

@@ -51,6 +51,39 @@ void main() {
     await runtime.close();
     await temp.delete(recursive: true);
   });
+  testWidgets('cold launch fills the composer without asking or generating', (
+    tester,
+  ) async {
+    const text = 'unfinished composition';
+    final r = runtime;
+    await tester.runAsync(() async {
+      await r.studio.setPrompt(text);
+      await r.studio.setSettings({'count': 3});
+      r.studio.dispose();
+      final studio = StudioController(r.store, r.providers, r.media);
+      await studio.initialize();
+      runtime = IrisRuntime(
+        r.store,
+        r.preferences,
+        r.providers,
+        r.media,
+        studio,
+      );
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [runtimeProvider.overrideWith((_) async => runtime)],
+        child: const IrisApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(_key('studio-prompt'));
+    expect(field.controller!.text, text);
+    expect(field.enabled, isTrue);
+    expect(find.text('Restore draft'), findsNothing);
+    expect(find.byTooltip('Generate 3'), findsOneWidget);
+    expect(r.store.all('items'), isEmpty);
+  });
   testWidgets(
     'compact phone: navigation, language, appearance and local settings',
     (tester) async {
