@@ -18,12 +18,22 @@ class LibraryPage extends StatefulWidget {
 
 class _LibraryPageState extends State<LibraryPage> {
   final _search = TextEditingController();
-  bool _favorites = false, _oldest = false, _selecting = false;
+  bool _favorites = false, _oldest = false;
+  final _scroll = ScrollController();
+  final _browseHeader = GlobalKey();
+  double _browseOffset = 0;
+  LocalHistoryEntry? _selectionEntry;
+  bool get _selecting => _selectionEntry != null;
+  bool _deleting = false;
   final _selected = <String>{};
   int _limit = 36;
 
   @override
   void dispose() {
+    final entry = _selectionEntry;
+    _selectionEntry = null;
+    entry?.remove();
+    _scroll.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -31,10 +41,64 @@ class _LibraryPageState extends State<LibraryPage> {
   void _filter(VoidCallback change) => setState(() {
     change();
     _limit = 36;
-    _selected.clear();
-    _selecting = false;
   });
+  // Selection is a local navigation step: Android back consumes it before the route.
+  void _startSelection([String? first]) {
+    if (_selecting) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _browseOffset = _scroll.hasClients ? _scroll.offset : 0;
+    final headerHeight = _browseHeader.currentContext?.size?.height ?? 0;
+    final entry = LocalHistoryEntry(
+      onRemove: () {
+        if (!mounted || !_selecting) return;
+        setState(() {
+          _selectionEntry = null;
+          _selected.clear();
+        });
+        _restoreOffset(_browseOffset, selecting: false);
+      },
+    );
+    ModalRoute.of(context)!.addLocalHistoryEntry(entry);
+    setState(() {
+      _selectionEntry = entry;
+      _selected.clear();
+      if (first != null) _selected.add(first);
+    });
+    _restoreOffset(
+      _browseOffset - headerHeight + (_browseOffset > headerHeight ? 10 : 0),
+      selecting: true,
+    );
+  }
+
+  void _restoreOffset(double target, {required bool selecting}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _selecting == selecting && _scroll.hasClients) {
+        _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
+      }
+    });
+  }
+
+  Future<void> _deleteSelected(Set<String> ids) async {
+    if (_deleting || ids.isEmpty) return;
+    final entry = _selectionEntry;
+    setState(() => _deleting = true);
+    try {
+      if (await _confirmDelete(context, widget.library, ids) &&
+          mounted &&
+          _selectionEntry == entry) {
+        entry?.remove();
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
   void _toggle(String id) {
+    if (!_selecting) {
+      _startSelection(id);
+      return;
+    }
+    if (_deleting) return;
     if (!_selected.contains(id) && _selected.length >= 100) {
       _notice(
         context,
@@ -43,7 +107,6 @@ class _LibraryPageState extends State<LibraryPage> {
       return;
     }
     setState(() {
-      _selecting = true;
       if (!_selected.remove(id)) _selected.add(id);
     });
   }
@@ -79,189 +142,59 @@ class _LibraryPageState extends State<LibraryPage> {
       final theme = Theme.of(context);
       return Scaffold(
         appBar: AppBar(
-          leading: widget.leading,
-          title: Text(tr(context, '作品库', 'Library')),
+          leading: _selecting
+              ? IconButton(
+                  key: const ValueKey('library-cancel-selection'),
+                  tooltip: tr(context, '取消选择', 'Exit selection'),
+                  icon: const Icon(Icons.close),
+                  onPressed: () => _selectionEntry?.remove(),
+                )
+              : widget.leading,
+          title: Text(
+            _selecting
+                ? tr(context, '选择作品', 'Select artworks')
+                : tr(context, '作品库', 'Library'),
+          ),
           actions: [
-            IconButton(
-              tooltip: _selecting
-                  ? tr(context, '退出选择', 'Exit selection')
-                  : tr(context, '选择作品', 'Select artworks'),
-              icon: Icon(_selecting ? Icons.close : Icons.checklist, size: 20),
-              onPressed: all.isEmpty
-                  ? null
-                  : () => setState(() {
-                      _selecting = !_selecting;
-                      _selected.clear();
-                    }),
-            ),
+            if (!_selecting && all.isNotEmpty)
+              TextButton.icon(
+                key: const ValueKey('library-select'),
+                onPressed: rows.isEmpty ? null : () => _startSelection(),
+                icon: const Icon(Icons.checklist, size: 18),
+                label: Text(tr(context, '选择', 'Select')),
+              ),
+            const SizedBox(width: 8),
           ],
         ),
+        bottomNavigationBar: !_selecting
+            ? null
+            : _SelectionBar(
+                count: selected.length,
+                onDelete: _deleting || selected.isEmpty
+                    ? null
+                    : () => _deleteSelected(selected),
+              ),
         body: SafeArea(
           top: false,
           child: CustomScrollView(
             key: const PageStorageKey('library.scroll'),
+            controller: _scroll,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr(
-                          context,
-                          '${all.length} 张作品 · 保存在本机',
-                          '${all.length} artworks · On this device',
-                        ),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
+              SliverToBoxAdapter(
+                child: _selecting
+                    ? const SizedBox(height: 10)
+                    : _BrowseControls(
+                        key: _browseHeader,
+                        search: _search,
+                        favorites: _favorites,
+                        oldest: _oldest,
+                        total: all.length,
+                        count: rows.length,
+                        onSearch: () => _filter(() {}),
+                        onFavorites: (v) => _filter(() => _favorites = v),
+                        onOldest: (v) => _filter(() => _oldest = v),
                       ),
-                      const SizedBox(height: 16),
-                      PaperPanel(
-                        padding: const EdgeInsets.all(3),
-                        child: Row(
-                          children: [
-                            for (final mode in [false, true])
-                              Expanded(
-                                child: Material(
-                                  color: _favorites == mode
-                                      ? theme.colorScheme.onSurface
-                                      : Colors.transparent,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: Semantics(
-                                    selected: _favorites == mode,
-                                    button: true,
-                                    child: InkWell(
-                                      onTap: () =>
-                                          _filter(() => _favorites = mode),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 12,
-                                          horizontal: 4,
-                                        ),
-                                        child: Text(
-                                          mode
-                                              ? tr(
-                                                  context,
-                                                  '收藏',
-                                                  'Favorites only',
-                                                )
-                                              : tr(
-                                                  context,
-                                                  '全部作品',
-                                                  'All artworks',
-                                                ),
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: _favorites == mode
-                                                ? theme.colorScheme.surface
-                                                : theme
-                                                      .colorScheme
-                                                      .onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 9),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _search,
-                              onChanged: (_) => _filter(() {}),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 12,
-                                ),
-                                prefixIcon: const Icon(Icons.search, size: 19),
-                                hintText: tr(
-                                  context,
-                                  '搜索作品',
-                                  'Search artworks',
-                                ),
-                                suffixIcon: _search.text.isEmpty
-                                    ? null
-                                    : IconButton(
-                                        tooltip: tr(
-                                          context,
-                                          '清除搜索',
-                                          'Clear search',
-                                        ),
-                                        onPressed: () => _filter(_search.clear),
-                                        icon: const Icon(Icons.close, size: 18),
-                                      ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton.outlined(
-                            tooltip: _oldest
-                                ? tr(context, '最早优先', 'Oldest first')
-                                : tr(context, '最新优先', 'Newest first'),
-                            onPressed: () => _filter(() => _oldest = !_oldest),
-                            icon: Icon(
-                              _oldest ? Icons.arrow_upward : Icons.swap_vert,
-                              size: 20,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 13),
-                      const Divider(),
-                      const SizedBox(height: 10),
-                      if (_selecting)
-                        Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 12,
-                          children: [
-                            Text(
-                              tr(
-                                context,
-                                '已选 ${selected.length} 张',
-                                '${selected.length} selected',
-                              ),
-                            ),
-                            TextButton.icon(
-                              icon: const Icon(Icons.delete_outline),
-                              label: Text(
-                                tr(context, '删除所选', 'Delete selected'),
-                              ),
-                              onPressed: selected.isEmpty
-                                  ? null
-                                  : () async {
-                                      if (await _confirmDelete(
-                                            context,
-                                            library,
-                                            selected,
-                                          ) &&
-                                          mounted) {
-                                        setState(() {
-                                          _selected.clear();
-                                          _selecting = false;
-                                        });
-                                      }
-                                    },
-                            ),
-                          ],
-                        ),
-                      const SizedBox(height: 12),
-                    ],
-                  ),
-                ),
               ),
               if (visible.isEmpty)
                 SliverFillRemaining(
@@ -382,30 +315,8 @@ class _LibraryPageState extends State<LibraryPage> {
                               ),
                             ),
                             if (_selecting)
-                              IgnorePointer(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    border: Border.all(
-                                      color: chosen
-                                          ? theme.colorScheme.primary
-                                          : theme.colorScheme.outlineVariant,
-                                      width: chosen ? 3 : 1,
-                                    ),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Align(
-                                    alignment: Alignment.topRight,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(8),
-                                      child: Icon(
-                                        chosen
-                                            ? Icons.check_circle
-                                            : Icons.circle_outlined,
-                                        color: theme.colorScheme.primary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                              Positioned.fill(
+                                child: _SelectionOverlay(selected: chosen),
                               )
                             else
                               Positioned(

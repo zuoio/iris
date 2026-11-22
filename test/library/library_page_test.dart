@@ -119,8 +119,14 @@ void main() {
     final frame = t.getSize(tile('a'));
     expect(frame.aspectRatio, closeTo(2, .01));
     expect(t.getCenter(tile('b')).dx, lessThan(t.getCenter(tile('a')).dx));
-    await t.tap(find.byTooltip('Newest first'));
-    await t.pump();
+    expect(find.text('Newest first'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('library-sort')));
+    await t.pumpAndSettle();
+    await t.tap(
+      find.widgetWithText(CheckedPopupMenuItem<bool>, 'Oldest first'),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Oldest first'), findsOneWidget);
     expect(t.getCenter(tile('a')).dx, lessThan(t.getCenter(tile('b')).dx));
     for (final term in ['north', 'INK', '2:1', 'study a']) {
       await t.enterText(find.byType(TextField), term);
@@ -173,7 +179,7 @@ void main() {
     'deleting requires explicit confirmation and only removes selected rows',
     (t) async {
       await mount(t);
-      await t.tap(find.byTooltip('Select artworks'));
+      await t.tap(find.byKey(const ValueKey('library-select')));
       await t.pump();
       await t.tap(tile('a'));
       await t.pump();

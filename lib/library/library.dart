@@ -18,6 +18,8 @@ import '../core/store.dart';
 
 part 'media_files.dart';
 part 'library_page.dart';
+part 'browse_controls.dart';
+part 'selection_controls.dart';
 part 'artwork_preview.dart';
 
 typedef MediaRecord = Map<String, dynamic>;
