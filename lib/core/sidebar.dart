@@ -1,9 +1,13 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
 import '../studio/controller.dart';
 import 'identity.dart';
 import 'lang.dart';
+import 'session_dialogs.dart';
+
+part 'sidebar_actions.dart';
 
 class SidebarButton extends StatelessWidget {
   const SidebarButton({super.key, required this.onPressed});
@@ -39,7 +43,6 @@ class IrisSidebar extends StatelessWidget {
     final destinations = [
       ('nav-studio', t.studio, Icons.edit_outlined),
       ('nav-library', t.library, Icons.photo_library_outlined),
-      ('nav-settings', t.settings, Icons.tune),
     ];
     return Drawer(
       backgroundColor: colors.surface,
@@ -92,7 +95,7 @@ class IrisSidebar extends StatelessWidget {
                             child: Semantics(
                               header: true,
                               child: IrisEyebrow(
-                                tr(ctx, '历史任务', 'TASK HISTORY'),
+                                tr(ctx, '历史对话', 'CONVERSATIONS'),
                               ),
                             ),
                           ),
@@ -122,29 +125,43 @@ class IrisSidebar extends StatelessWidget {
                           final date = DateTime.fromMillisecondsSinceEpoch(
                             row['updatedAt'] as int,
                           );
-                          return ListTile(
+                          final title = row['title'] as String;
+                          return _HistoryTile(
                             key: ValueKey('history-$id'),
+                            title: title,
+                            timestamp:
+                                '${loc.formatMediumDate(date)} · ${loc.formatTimeOfDay(TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(ctx))}',
                             selected: index == 0 && studio.activeId == id,
-                            selectedColor: colors.tertiary,
-                            leading: const Icon(
-                              Icons.chat_bubble_outline,
-                              size: 18,
+                            onOpen: () => onHistory(id),
+                            onActions: (point) => _showSessionActions(
+                              ctx,
+                              studio,
+                              id,
+                              title,
+                              point,
                             ),
-                            title: Text(
-                              row['title'] as String,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              '${loc.formatMediumDate(date)} · ${loc.formatTimeOfDay(TimeOfDay.fromDateTime(date))}',
-                            ),
-                            onTap: () => onHistory(id),
                           );
                         },
                       ),
                     ],
                   );
                 },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: Semantics(
+                  selected: index == 2,
+                  child: IconButton(
+                    key: const ValueKey('nav-settings'),
+                    tooltip: t.settings,
+                    color: index == 2 ? colors.tertiary : colors.onSurface,
+                    onPressed: () => onDestination(2),
+                    icon: const Icon(Icons.settings_outlined),
+                  ),
+                ),
               ),
             ),
           ],

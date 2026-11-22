@@ -277,7 +277,7 @@ Future<void> _history(_StudioPageState p) async {
   await Navigator.of(p.context, rootNavigator: true).push<void>(
     MaterialPageRoute(
       builder: (ctx) => Scaffold(
-        appBar: AppBar(title: Text(p.l('最近创作', 'Session history'))),
+        appBar: AppBar(title: Text(p.l('历史对话', 'Conversations'))),
         body: SafeArea(
           child: ListenableBuilder(
             listenable: p.c,
@@ -337,7 +337,7 @@ Future<void> _history(_StudioPageState p) async {
                   return ListTile(
                     title: Text(
                       row['title'],
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text(
@@ -364,16 +364,13 @@ Future<void> _history(_StudioPageState p) async {
                       ],
                       onSelected: (action) => p.guard(() async {
                         if (action == 'rename') {
-                          final name = await _rename(ctx, row['title']);
+                          final name = await askSessionTitle(ctx, row['title']);
                           if (name != null) await p.c.rename(id, name);
-                        } else if (await p.ask(
-                          p.l('删除这个会话？', 'Delete this session?'),
-                          p.l(
-                            '作品库中的图片不会删除。排队项将停止；已发送的请求可能继续并计费，迟到的结果仍会入库。',
-                            'Library images are kept. Queued items stop; sent requests may still run and be billed. Late results will still be saved.',
-                          ),
-                          p.l('删除会话', 'Delete session'),
-                        )) {
+                        } else if (await confirmSessionRemoval(
+                              ctx,
+                              row['title'],
+                            ) ==
+                            true) {
                           await p.c.deleteSession(id);
                         }
                       }),
@@ -385,34 +382,6 @@ Future<void> _history(_StudioPageState p) async {
           ),
         ),
       ),
-    ),
-  );
-}
-
-Future<String?> _rename(BuildContext context, String current) {
-  var name = current;
-  return showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      scrollable: true,
-      title: Text(tr(ctx, '重命名会话', 'Rename session')),
-      content: TextFormField(
-        initialValue: current,
-        autofocus: true,
-        maxLength: 60,
-        onChanged: (v) => name = v,
-        decoration: InputDecoration(labelText: tr(ctx, '标题', 'Title')),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: Text(tr(ctx, '取消', 'Cancel')),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, name),
-          child: Text(tr(ctx, '保存', 'Save')),
-        ),
-      ],
     ),
   );
 }

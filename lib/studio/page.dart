@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/lang.dart';
 import '../core/identity.dart';
+import '../core/session_dialogs.dart';
 import '../library/library.dart';
 import '../providers/providers.dart' show providerMessage;
 import 'controller.dart';
