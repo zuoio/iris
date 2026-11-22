@@ -116,7 +116,17 @@ void main() {
     final input = _key('history-rename-input');
     final width = tester.getSize(input).width;
     expect(find.text('Rename session'), findsNothing);
-    expect(find.text('New name'), findsOneWidget);
+    final label = find.text('New name'), save = _key('history-rename-save');
+    expect(label, findsOneWidget);
+    final fieldRect = tester.getRect(input);
+    expect(tester.getRect(label).left, fieldRect.left);
+    expect(fieldRect.top - tester.getRect(label).bottom, 8);
+    expect(tester.getRect(save).right, fieldRect.right);
+    expect(tester.getRect(save).top - fieldRect.bottom, 12);
+    // With the keyboard open, the actions must still be reachable without resizing the field.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(save).bottom, lessThanOrEqualTo(750 - 320));
     expect(
       tester
           .widget<TextField>(

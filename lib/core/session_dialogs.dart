@@ -12,34 +12,65 @@ Future<String?> askSessionTitle(BuildContext context, String current) {
         if (form.currentState!.validate()) Navigator.pop(ctx, name.trim());
       }
 
-      return AlertDialog(
-        scrollable: true,
-        semanticLabel: tr(ctx, '重命名会话', 'Rename session'),
-        constraints: const BoxConstraints.tightFor(width: 420),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        content: Form(
-          key: form,
-          child: TextFormField(
-            key: const ValueKey('history-rename-input'),
-            initialValue: current,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onChanged: (v) => name = v,
-            onFieldSubmitted: (_) => save(),
-            validator: (v) => (v ?? '').trim().isEmpty
-                ? tr(ctx, '名称不能为空。', 'Enter a name.')
-                : null,
-            decoration: InputDecoration(labelText: tr(ctx, '新名称', 'New name')),
+      final label = tr(ctx, '新名称', 'New name');
+      return Dialog(
+        constraints: const BoxConstraints.tightFor(width: 360),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ExcludeSemantics(
+                  child: Text(label, style: Theme.of(ctx).textTheme.labelLarge),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Form(
+                key: form,
+                child: Semantics(
+                  label: label,
+                  child: TextFormField(
+                    key: const ValueKey('history-rename-input'),
+                    initialValue: current,
+                    autofocus: true,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (v) => name = v,
+                    onFieldSubmitted: (_) => save(),
+                    validator: (v) => (v ?? '').trim().isEmpty
+                        ? tr(ctx, '名称不能为空。', 'Enter a name.')
+                        : null,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 14,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  _cancel(ctx),
+                  FilledButton(
+                    key: const ValueKey('history-rename-save'),
+                    onPressed: save,
+                    child: Text(tr(ctx, '保存', 'Save')),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        actions: [
-          _cancel(ctx),
-          FilledButton(
-            key: const ValueKey('history-rename-save'),
-            onPressed: save,
-            child: Text(tr(ctx, '保存', 'Save')),
-          ),
-        ],
       );
     },
   );
