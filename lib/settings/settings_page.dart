@@ -99,19 +99,15 @@ class _SettingsPageState extends State<SettingsPage> {
     };
     final languages = {'system': t.system, 'zh': '简体中文', 'en': 'English'};
     return Scaffold(
+      appBar: AppBar(leading: widget.leading, title: Text(t.settings)),
       body: SafeArea(
+        top: false,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 24, 18, 24),
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
               children: [
-                IrisHeading(
-                  leading: widget.leading,
-                  kicker: 'STUDIO PREFERENCES',
-                  title: t.settings,
-                ),
-                const SizedBox(height: 22),
                 PaperPanel(
                   child: Column(
                     children: [

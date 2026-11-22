@@ -51,6 +51,58 @@ void main() {
     await runtime.close();
     await temp.delete(recursive: true);
   });
+  testWidgets(
+    'library and settings match the history back toolbar under the status bar',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 28);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [runtimeProvider.overrideWith((_) async => runtime)],
+          child: const IrisApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Session history'));
+      await tester.pumpAndSettle();
+      final bar = find.byType(AppBar),
+          back = find.descendant(of: bar, matching: find.byType(BackButton));
+      final bounds = tester.getRect(back),
+          origin = tester.getTopLeft(find.text('Conversations'));
+      final color = IconTheme.of(
+        tester.element(find.descendant(of: back, matching: find.byType(Icon))),
+      ).color;
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      for (final (route, title) in [
+        ('nav-library', 'Library'),
+        ('nav-settings', 'Settings'),
+      ]) {
+        await _tapKey(tester, 'sidebar-open');
+        await _tapKey(tester, route);
+        expect(tester.getRect(back), bounds);
+        expect(
+          tester.getTopLeft(
+            find.descendant(of: bar, matching: find.text(title)),
+          ),
+          origin,
+        );
+        expect(
+          IconTheme.of(
+            tester.element(
+              find.descendant(of: back, matching: find.byType(Icon)),
+            ),
+          ).color,
+          color,
+        );
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+        expect(_key('studio-prompt'), findsOneWidget);
+      }
+    },
+  );
   testWidgets('cold launch fills the composer without asking or generating', (
     tester,
   ) async {

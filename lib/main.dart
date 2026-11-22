@@ -149,16 +149,14 @@ class _ReadyState extends State<_Ready> {
             GoRoute(
               path: 'library',
               name: 'library',
-              builder: (ctx, _) => Scaffold(
-                body: LibraryPage(
-                  library: r.media,
-                  leading: BackButton(
-                    key: const ValueKey('back-to-studio'),
-                    onPressed: () => ctx.pop(),
-                  ),
-                  onUseReference: reuse,
-                  onCreate: () => _router.go('/studio'),
+              builder: (ctx, _) => LibraryPage(
+                library: r.media,
+                leading: BackButton(
+                  key: const ValueKey('back-to-studio'),
+                  onPressed: () => ctx.pop(),
                 ),
+                onUseReference: reuse,
+                onCreate: () => _router.go('/studio'),
               ),
             ),
             GoRoute(

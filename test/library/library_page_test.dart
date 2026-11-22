@@ -100,13 +100,11 @@ void main() {
       MaterialApp(
         locale: const Locale('en'),
         theme: dark ? ThemeData.dark() : ThemeData.light(),
-        home: Scaffold(
-          body: LibraryPage(
-            library: media,
-            onUseReference: (r) async {
-              used = r;
-            },
-          ),
+        home: LibraryPage(
+          library: media,
+          onUseReference: (r) async {
+            used = r;
+          },
         ),
       ),
     );
