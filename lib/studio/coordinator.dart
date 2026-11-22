@@ -1,5 +1,10 @@
 part of 'controller.dart';
 
+String _initialSessionTitle(String prompt) {
+  final line = prompt.trim().replaceAll(RegExp(r'\s+'), ' ');
+  return line.characters.take(15).toString().trimRight();
+}
+
 extension StudioGeneration on StudioController {
   ProviderConfig _providerFor(StudioRow snapshot) {
     final provider = providers.entries
@@ -51,9 +56,9 @@ extension StudioGeneration on StudioController {
       final ids = List.generate(count, (_) => newId());
       await store.batch([
         StoreChange.put('sessions', target, {
+          ...?session,
           'id': target,
-          'title':
-              session?['title'] ?? text.trim().characters.take(60).toString(),
+          if (session == null) 'title': _initialSessionTitle(text),
           'createdAt': session?['createdAt'] ?? now,
           'updatedAt': now,
           'sequence': sequence,

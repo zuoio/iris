@@ -246,6 +246,37 @@ void main() {
     return id;
   }
 
+  test('new title uses the first 15 graphemes of the single-line prompt', () async {
+    const prompt = '  春日\r\n Iris\t工作室e\u0301海边👩🏽‍🎨余下的文字  ';
+    const title = '春日 Iris 工作室e\u0301海边👩🏽‍🎨';
+    final id = c.activeId;
+    await submit(prompt, 1);
+    expect(db.get('sessions', id)!['title'], title);
+    expect(c.batches.single['prompt'], prompt);
+    await until(() => provider.calls.isNotEmpty);
+    provider.calls.single.done.complete();
+    await until(() => !c.busy(id));
+
+    await submit('另一条提示词', 1);
+    expect(db.get('sessions', id)!['title'], title);
+    await until(() => provider.calls.length == 2);
+    provider.calls.last.done.complete();
+    await until(() => !c.busy(id));
+  });
+
+  test('a follow-up preserves an existing manual title longer than 15 graphemes', () async {
+    const id = 'history';
+    const title = '手动命名的创作合集 · Autumn Sketchbook';
+    await seedItem('success', session: id);
+    await c.rename(id, title);
+    await c.openSession(id);
+    await submit('不要用这条提示词替换标题', 1);
+    expect(db.get('sessions', id)!['title'], title);
+    await until(() => provider.calls.isNotEmpty);
+    provider.calls.single.done.complete();
+    await until(() => !c.busy(id));
+  });
+
   test(
     'failed enqueue preserves draft; failed durable claim never calls provider',
     () async {
