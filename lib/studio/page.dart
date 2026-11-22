@@ -751,8 +751,8 @@ class _StudioPageState extends State<StudioPage> {
               key: const ValueKey('studio-prompt'),
               controller: text,
               focusNode: focus,
-              minLines: 2,
-              maxLines: 4,
+              minLines: 4,
+              maxLines: 8,
               enabled: editable,
               keyboardType: TextInputType.multiline,
               textInputAction: TextInputAction.newline,
@@ -779,46 +779,33 @@ class _StudioPageState extends State<StudioPage> {
           Row(
             children: [
               if (refs.isEmpty)
-                IconButton(
+                IconButton.outlined(
                   tooltip: addLabel,
                   onPressed: editable && !picking ? pick : null,
                   icon: const Icon(
                     Icons.add_photo_alternate_outlined,
-                    size: 21,
+                    size: 20,
                   ),
                 ),
-              if (editable && (text.text.isNotEmpty || refs.isNotEmpty))
-                IconButton(
-                  tooltip: l('丢弃草稿', 'Discard draft'),
-                  onPressed: () => _discard(this),
-                  icon: const Icon(Icons.delete_outline, size: 18),
+              if (refs.isEmpty) const SizedBox(width: 6),
+              IconButton.outlined(
+                tooltip: l('重置输入', 'Reset input'),
+                onPressed: editable && (text.text.isNotEmpty || refs.isNotEmpty)
+                    ? () => _discard(this)
+                    : null,
+                icon: const Icon(Icons.restart_alt, size: 21),
+              ),
+              const Spacer(),
+              IconButton.filled(
+                key: const ValueKey('studio-send'),
+                tooltip: sendLabel,
+                onPressed: canSend ? send : null,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  disabledForegroundColor: cs.onSurfaceVariant,
+                  disabledBackgroundColor: cs.surfaceContainerHigh,
                 ),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Tooltip(
-                    message: sendLabel,
-                    child: FilledButton.icon(
-                      key: const ValueKey('studio-send'),
-                      onPressed: canSend ? send : null,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 44),
-                        disabledForegroundColor: cs.onSurfaceVariant,
-                        disabledBackgroundColor: cs.surfaceContainerHigh,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                      ),
-                      icon: Icon(
-                        busy ? Icons.more_horiz : Icons.arrow_upward,
-                        size: 17,
-                      ),
-                      label: Text(
-                        l('生成 ${s['count']} 张', 'Generate ×${s['count']}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ),
+                icon: const Icon(Icons.arrow_upward, size: 21),
               ),
             ],
           ),
@@ -876,7 +863,7 @@ class _ParameterChip extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.normal,
                   ),
                 ),
               ),

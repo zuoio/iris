@@ -542,12 +542,12 @@ Future<String?> _rename(BuildContext context, String current) {
 
 Future<void> _discard(_StudioPageState p) async {
   if (await p.ask(
-    p.l('丢弃未发送的草稿？', 'Discard the unsent draft?'),
+    p.l('重置输入？', 'Reset input?'),
     p.l(
       '仅清除这份草稿的文字和参考图。',
       'Only this draft’s text and references will be cleared.',
     ),
-    p.l('丢弃', 'Discard'),
+    p.l('重置', 'Reset'),
   )) {
     await p.guard(p.c.discardDraft);
   }

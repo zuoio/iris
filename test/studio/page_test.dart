@@ -95,6 +95,31 @@ void main() {
     await _frames(t);
   }
 
+  testWidgets('prompt grows from four to eight lines and then scrolls', (
+    t,
+  ) async {
+    await mount(t);
+    final field = find.byKey(const ValueKey('studio-prompt'));
+    expect(t.widget<TextField>(field).minLines, 4);
+    expect(t.widget<TextField>(field).maxLines, 8);
+    final initial = t.getSize(field).height;
+    Future<void> lines(int n) async {
+      await t.enterText(field, List.filled(n, 'line').join('\n'));
+      await _frames(t);
+    }
+
+    await lines(4);
+    expect(t.getSize(field).height, initial);
+    await lines(8);
+    final cap = t.getSize(field).height;
+    expect(cap, greaterThan(initial));
+    await lines(10);
+    expect(t.getSize(field).height, cap);
+    final inner = t.state<ScrollableState>(
+      find.descendant(of: field, matching: find.byType(Scrollable)),
+    );
+    expect(inner.position.maxScrollExtent, greaterThan(0));
+  });
   testWidgets(
     'the composer stays mounted above the keyboard on a short phone',
     (t) async {
@@ -131,7 +156,7 @@ void main() {
       await c.initialize();
       await mount(t, dark: true);
       final send = find.byKey(const ValueKey('studio-send'));
-      expect(t.widget<FilledButton>(send).onPressed, isNull);
+      expect(t.widget<IconButton>(send).onPressed, isNull);
       expect(find.byTooltip('Generate 1'), findsOneWidget);
       await t.ensureVisible(find.text('Cinematic scene'));
       await t.pumpAndSettle();
@@ -186,7 +211,15 @@ void main() {
       await t.pumpAndSettle();
       expect(c.settings['count'], 4);
       expect(c.settings['providerId'], 'two');
-      expect(find.text('Generate ×4').hitTestable(), findsOneWidget);
+      expect(
+        find.descendant(of: send, matching: find.byType(Text)),
+        findsNothing,
+      );
+      expect(find.byTooltip('Generate 4'), findsOneWidget);
+      expect(
+        find.descendant(of: send, matching: find.byIcon(Icons.arrow_upward)),
+        findsOneWidget,
+      );
       expect(c.history, isEmpty);
       expect(t.takeException(), isNull);
     },
