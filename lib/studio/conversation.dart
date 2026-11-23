@@ -38,6 +38,21 @@ class _Batch extends StatelessWidget {
                     batchMode: rows.length > 1,
                   );
                 }
+                if (const {
+                  'queued',
+                  'sending',
+                  'downloading',
+                  'saving',
+                }.contains(state)) {
+                  return _GenerationPreview(
+                    key: ValueKey('generation-preview-$id'),
+                    batch: batch,
+                    state: state,
+                    startedAt: row['startedAt'] as int?,
+                    availableWidth: box.maxWidth,
+                    batchMode: rows.length > 1,
+                  );
+                }
                 return _statusTile(ctx, page, row, state, box.maxWidth);
               }
 
@@ -71,10 +86,6 @@ class _Batch extends StatelessWidget {
   ) {
     final c = p.c, id = row['id'] as String;
     final label = switch (state) {
-      'queued' => p.l('排队中', 'Queued'),
-      'sending' => p.l('生成中', 'Generating'),
-      'saving' => p.l('正在保存', 'Saving'),
-      'downloading' => p.l('正在下载', 'Downloading'),
       'success' => p.l('作品已移除', 'Artwork removed'),
       'notSent' => p.l('未发送', 'Not sent'),
       'uncertain' => p.l('结果未确认', 'Result unconfirmed'),
@@ -109,8 +120,6 @@ class _Batch extends StatelessWidget {
               '${batch['ratio']} · ${batch['size'].toString().replaceAll('x', ' × ')} px',
               style: Theme.of(context).textTheme.bodySmall,
             ),
-          if (state == 'sending' && row['startedAt'] is int)
-            _Elapsed(started: row['startedAt']),
           if (row['error'] is String) Text(_error(context, row['error'])),
           if (canRetry)
             TextButton(
@@ -151,36 +160,6 @@ class _Batch extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _Elapsed extends StatefulWidget {
-  const _Elapsed({required this.started});
-  final int started;
-  @override
-  State<_Elapsed> createState() => _ElapsedState();
-}
-
-class _ElapsedState extends State<_Elapsed> {
-  late final Timer timer;
-  @override
-  void initState() {
-    super.initState();
-    timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    timer.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final sec =
-        ((DateTime.now().millisecondsSinceEpoch - widget.started) ~/ 1000)
-            .clamp(0, 1 << 52);
-    return Text(tr(context, '已用 $sec 秒', '$sec s elapsed'));
   }
 }
 
