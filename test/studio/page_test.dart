@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iris_mobile/core/store.dart';
 import 'package:iris_mobile/core/theme.dart';
+import 'package:iris_mobile/l10n/strings.dart';
 import 'package:iris_mobile/library/library.dart';
 import 'package:iris_mobile/providers/providers.dart';
 import 'package:iris_mobile/studio/studio.dart';
@@ -57,12 +58,19 @@ void main() {
     WidgetTester t, {
     double width = 390,
     bool dark = false,
+    Locale locale = const Locale('en'),
   }) async {
     t.view.physicalSize = Size(width, 844);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(
       MaterialApp(
+        locale: locale,
+        supportedLocales: Strings.supportedLocales,
+        localizationsDelegates: [
+          ...GlobalMaterialLocalizations.delegates,
+          Strings.delegate,
+        ],
         theme: irisTheme(dark ? Brightness.dark : Brightness.light),
         home: StudioPage(controller: c),
       ),
@@ -326,6 +334,86 @@ void main() {
       );
     });
   }
+  Future<void> seedPreviews(List<String> ids, {int? startedAt}) async {
+    final session = c.activeId;
+    await store.batch([
+      StoreChange.put('sessions', session, {
+        'title': 'Portrait study',
+        'sequence': 1,
+        'updatedAt': 1,
+      }),
+      StoreChange.put('batches', 'previews', {
+        'sessionId': session,
+        'sequence': 1,
+        'createdAt': 1000,
+        'prompt': 'Portrait study',
+        'providerName': 'Archive',
+        'model': 'paint',
+        'ratio': '9:16',
+        'size': '2160x3840',
+        'resolution': '4k',
+        'quality': 'auto',
+      }),
+      for (final (index, id) in ids.indexed)
+        StoreChange.put('items', id, {
+          'sessionId': session,
+          'batchId': 'previews',
+          'index': index,
+          'status': startedAt == null ? 'queued' : 'sending',
+          'startedAt': startedAt,
+        }),
+    ]);
+  }
+
+  Finder preview(String id) => find.byKey(ValueKey('generation-preview-$id'));
+  for (final (language, label) in [('en', 'Developing'), ('zh', '正在显影')]) {
+    testWidgets('320px: single developing preview ($language)', (t) async {
+      const age = Duration(seconds: 37);
+      final startedAt =
+          DateTime.now().millisecondsSinceEpoch - age.inMilliseconds;
+      await seedPreviews(['portrait'], startedAt: startedAt);
+      await mount(t, width: 320, locale: Locale(language));
+
+      expect(find.textContaining(label), findsOneWidget);
+      expect(find.text('9:16 · 2160 × 3840'), findsOneWidget);
+      final canvas = t.getRect(preview('portrait'));
+      expect(canvas.size.aspectRatio, closeTo(9 / 16, .001));
+      expect(canvas.left, greaterThanOrEqualTo(0));
+      expect(canvas.right, lessThanOrEqualTo(320));
+
+      // The stored attempt predates mounting; allow wall time spent rendering.
+      final compact = RegExp(r'\b(\d+)s\b');
+      final elapsed = find.textContaining(compact);
+      expect(elapsed, findsOneWidget);
+      final text = t.widget<Text>(elapsed);
+      final match = compact.firstMatch(
+        text.data ?? text.textSpan!.toPlainText(),
+      );
+      final maxAge =
+          (DateTime.now().millisecondsSinceEpoch - startedAt) ~/ 1000;
+      expect(
+        int.parse(match!.group(1)!),
+        inInclusiveRange(age.inSeconds, maxAge),
+      );
+      expect(t.takeException(), isNull);
+    });
+  }
+  testWidgets('320px: queued previews form a horizontal row without timers', (
+    t,
+  ) async {
+    await seedPreviews(['first', 'second']);
+    await mount(t, width: 320);
+
+    expect(find.textContaining('Queued'), findsNWidgets(2));
+    expect(find.textContaining(RegExp(r'\b\d+\s*s\b')), findsNothing);
+    final first = t.getRect(preview('first'));
+    final second = t.getRect(preview('second'));
+    expect(first.width, greaterThan(0));
+    expect(second.width, greaterThan(0));
+    expect(second.left, greaterThanOrEqualTo(first.right));
+    expect(second.top, closeTo(first.top, .001));
+    expect(t.takeException(), isNull);
+  });
   testWidgets(
     'sent conversation renders portrait results and keeps batch images proportional',
     (t) async {
