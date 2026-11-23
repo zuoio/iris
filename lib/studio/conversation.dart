@@ -85,80 +85,66 @@ class _Batch extends StatelessWidget {
     double availableWidth,
   ) {
     final c = p.c, id = row['id'] as String;
-    final label = switch (state) {
+    final removed = state == 'success';
+    final title = switch (state) {
       'success' => p.l('作品已移除', 'Artwork removed'),
-      'notSent' => p.l('未发送', 'Not sent'),
-      'uncertain' => p.l('结果未确认', 'Result unconfirmed'),
-      'resultLost' => p.l('未能取回结果', 'Result unavailable'),
-      'saveFailed' => p.l('保存失败', 'Save failed'),
-      'downloadFailed' => p.l('下载失败', 'Download failed'),
-      _ => p.l('生成失败', 'Generation failed'),
+      'notSent' => p.l('这张画面尚未发送', 'Request not sent'),
+      'uncertain' => p.l('暂未确认生成结果', 'Generation not confirmed'),
+      'resultLost' => p.l('未能取回这张画面', 'Image unavailable'),
+      'saveFailed' => p.l('这张画面未能保存', 'Image could not be saved'),
+      'downloadFailed' => p.l('这张画面未能下载', 'Image could not be downloaded'),
+      _ => p.l('这张画面没有生成成功', 'This image could not be generated'),
     };
-    final canRetry = {
-      'notSent',
-      'failed',
-      'uncertain',
-      'resultLost',
-    }.contains(state);
-    return Container(
-      width: availableWidth.clamp(0.0, 250.0),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '#${(row['index'] as int) + 1} · $label',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          if (batch['size'] is String)
-            Text(
-              '${batch['ratio']} · ${batch['size'].toString().replaceAll('x', ' × ')} px',
-              style: Theme.of(context).textTheme.bodySmall,
+    final detail = removed
+        ? p.l('这张作品已从作品库删除。', 'This image was removed from your library.')
+        : row['error'] is String && (row['error'] as String).isNotEmpty
+        ? _error(context, row['error'])
+        : switch (state) {
+            'uncertain' || 'resultLost' => p.l(
+              '供应商可能已处理这次请求。',
+              'The provider may have processed the request.',
             ),
-          if (row['error'] is String) Text(_error(context, row['error'])),
-          if (canRetry)
-            TextButton(
-              onPressed: () => p.guard(() async {
-                final risk = state == 'uncertain' || state == 'resultLost';
-                if (risk &&
-                    !await p.ask(
-                      p.l('重新发送生成请求？', 'Send another generation request?'),
-                      p.l(
-                        '供应商可能已计费。重新生成可能产生第二笔费用。',
-                        'The provider may have billed the first request. Generating again could incur a second charge.',
-                      ),
-                      p.l('确认重新生成', 'Generate again'),
-                    )) {
-                  return;
-                }
-                await c.retry(id, confirmBilling: risk);
-              }),
-              child: Text(
-                state == 'notSent'
-                    ? p.l('发送此项', 'Send this item')
-                    : p.l('重试此项', 'Retry this item'),
-              ),
+            'saveFailed' || 'downloadFailed' => p.l(
+              '重试此步骤不会重新生成图片。',
+              'Retrying this step won’t generate another image.',
             ),
-          if (state == 'saveFailed' || state == 'downloadFailed')
-            TextButton(
-              onPressed: () => p.guard(
-                () => state == 'saveFailed'
-                    ? c.retrySave(id)
-                    : c.retryDownload(id),
-              ),
-              child: Text(
-                state == 'saveFailed'
-                    ? p.l('仅重试本地保存', 'Retry local save only')
-                    : p.l('仅重试下载', 'Retry download only'),
-              ),
+            'notSent' => p.l(
+              '请求尚未发送给供应商。',
+              'The request did not reach the provider.',
             ),
-        ],
-      ),
+            _ => p.l('未收到可用的图片。', 'No usable image was returned.'),
+          };
+    final action = switch (state) {
+      'failed' || 'uncertain' || 'resultLost' => p.l('重新生成', 'Regenerate'),
+      'notSent' => p.l('发送此项', 'Send this item'),
+      'saveFailed' => p.l('仅重试本地保存', 'Retry local save only'),
+      'downloadFailed' => p.l('仅重试下载', 'Retry download only'),
+      _ => null,
+    };
+    return _GenerationFailure(
+      key: ValueKey('generation-status-$id'),
+      width: availableWidth.clamp(0.0, 340.0),
+      title: title,
+      detail: detail,
+      removed: removed,
+      action: action,
+      onRetry: () => p.guard(() async {
+        if (state == 'saveFailed') return c.retrySave(id);
+        if (state == 'downloadFailed') return c.retryDownload(id);
+        final risk = state == 'uncertain' || state == 'resultLost';
+        if (risk &&
+            !await p.ask(
+              p.l('重新发送生成请求？', 'Send another generation request?'),
+              p.l(
+                '供应商可能已计费。重新生成可能产生第二笔费用。',
+                'The provider may have billed the first request. Generating again could incur a second charge.',
+              ),
+              p.l('确认重新生成', 'Generate again'),
+            )) {
+          return;
+        }
+        await c.retry(id, confirmBilling: risk);
+      }),
     );
   }
 }

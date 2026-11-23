@@ -1,0 +1,99 @@
+part of 'page.dart';
+
+class _GenerationFailure extends StatelessWidget {
+  const _GenerationFailure({
+    super.key,
+    required this.width,
+    required this.title,
+    required this.detail,
+    required this.removed,
+    required this.action,
+    required this.onRetry,
+  });
+
+  final double width;
+  final String title, detail;
+  final bool removed;
+  final String? action;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), colors = theme.colorScheme;
+    final accent = removed ? colors.onSurfaceVariant : colors.error;
+    return Container(
+      width: width,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          accent.withValues(alpha: .045),
+          colors.surfaceContainerLow,
+        ),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: accent.withValues(alpha: .24)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: accent.withValues(alpha: .15)),
+            ),
+            child: Icon(
+              removed
+                  ? Icons.image_not_supported_outlined
+                  : Icons.error_outline_rounded,
+              size: 19,
+              color: accent,
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  detail,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.45,
+                  ),
+                ),
+                if (action != null) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: onRetry,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: colors.surfaceContainerLowest,
+                      foregroundColor: colors.onSurface,
+                      side: BorderSide(color: colors.outlineVariant),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      minimumSize: const Size(0, 40),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: Text(action!),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

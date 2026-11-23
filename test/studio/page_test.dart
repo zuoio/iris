@@ -414,6 +414,53 @@ void main() {
     expect(second.top, closeTo(first.top, .001));
     expect(t.takeException(), isNull);
   });
+  for (final (state, action) in [
+    ('failed', '重新生成'),
+    ('saveFailed', '仅重试本地保存'),
+    ('downloadFailed', '仅重试下载'),
+    ('success', ''),
+  ]) {
+    testWidgets('320px: $state card shows only its applicable action', (
+      t,
+    ) async {
+      await seedPreviews(['card']);
+      await store.put('items', 'card', {
+        ...store.get('items', 'card')!,
+        'status': state,
+      });
+      await mount(
+        t,
+        width: 320,
+        dark: state == 'saveFailed',
+        locale: const Locale('zh'),
+      );
+      final card = find.byKey(const ValueKey('generation-status-card'));
+      final bounds = t.getRect(card);
+      expect(bounds.left, greaterThanOrEqualTo(0));
+      expect(bounds.right, lessThanOrEqualTo(320));
+      expect(
+        find.descendant(of: card, matching: find.textContaining('2160')),
+        findsNothing,
+      );
+      if (action.isEmpty) {
+        expect(find.text('这张作品已从作品库删除。'), findsOneWidget);
+        expect(
+          find.descendant(of: card, matching: find.byType(OutlinedButton)),
+          findsNothing,
+        );
+      } else {
+        expect(
+          find.descendant(
+            of: card,
+            matching: find.widgetWithText(OutlinedButton, action),
+          ),
+          findsOneWidget,
+        );
+        if (state != 'failed') expect(find.text('重新生成'), findsNothing);
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
   testWidgets(
     'sent conversation renders portrait results and keeps batch images proportional',
     (t) async {
@@ -512,8 +559,8 @@ void main() {
         }),
       ]);
       await mount(t, width: 1024);
-      await t.ensureVisible(find.text('Retry this item'));
-      await t.tap(find.text('Retry this item'));
+      await t.ensureVisible(find.text('Regenerate'));
+      await t.tap(find.text('Regenerate'));
       await _frames(t);
       expect(find.textContaining('second charge'), findsOneWidget);
       await t.tap(find.text('Cancel'));

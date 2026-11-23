@@ -17,6 +17,7 @@ import 'dimensions.dart';
 part 'conversation.dart';
 part 'conversation_header.dart';
 part 'generation_preview.dart';
+part 'generation_failure.dart';
 part 'result_artwork.dart';
 part 'options.dart';
 part 'reference_strip.dart';
