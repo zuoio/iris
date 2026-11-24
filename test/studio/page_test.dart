@@ -469,7 +469,7 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
-  for (final width in [390.0, 900.0]) {
+  for (final width in [320.0, 390.0, 900.0]) {
     testWidgets(
       'response dialog at $width shows actual error without retrying',
       (t) async {
@@ -487,7 +487,17 @@ void main() {
           'error': 'upstreamRejected',
         });
         await mount(t, width: width);
-        final details = find.text('View error details');
+        final details = find.widgetWithText(
+          OutlinedButton,
+          'View error details',
+        );
+        final retry = find.widgetWithText(OutlinedButton, 'Regenerate');
+        expect(t.getCenter(details).dy, closeTo(t.getCenter(retry).dy, .01));
+        expect(t.getRect(details).left, greaterThan(t.getRect(retry).right));
+        expect(
+          t.widget<OutlinedButton>(details).style!.shape!.resolve({}),
+          isA<RoundedRectangleBorder>(),
+        );
         await t.ensureVisible(details);
         await t.tap(details);
         await t.pumpAndSettle();
