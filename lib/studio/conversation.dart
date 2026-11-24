@@ -65,7 +65,7 @@ class _Batch extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (ids.isNotEmpty)
-                    _BatchCarousel(
+                    _BatchPager(
                       page: page,
                       batch: batch,
                       images: [

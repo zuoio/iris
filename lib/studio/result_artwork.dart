@@ -5,7 +5,7 @@ double _artAspect(StudioRow image) {
   return w is num && h is num && w > 0 && h > 0 ? w / h : 1;
 }
 
-// Both single replies and carousel cards fit the original inside the same box.
+// Use the conversation width rather than stretching narrow originals.
 Size _resultDisplaySize(StudioRow image, double viewportWidth) {
   final aspect = _artAspect(image);
   final height = (viewportWidth.clamp(0.0, 476.0) / aspect).clamp(0.0, 360.0);
@@ -19,117 +19,48 @@ class _ResultCard extends StatelessWidget {
     required this.image,
     required this.ids,
     required this.viewportWidth,
-    this.selected,
-    this.onSelect,
   });
   final _StudioPageState page;
   final StudioRow batch, image;
   final List<String> ids;
   final double viewportWidth;
-  final bool? selected;
-  final VoidCallback? onSelect;
 
   @override
   Widget build(BuildContext context) {
     final size = _resultDisplaySize(image, viewportWidth);
+    final id = image['id'] as String, index = ids.indexOf(id);
+    final label = page.l(
+      '打开第 ${index + 1} 张原图',
+      'Open full image ${index + 1}',
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _ResultImage(
-          page: page,
-          image: image,
-          ids: ids,
-          width: size.width,
-          height: size.height,
-          selected: selected,
-          onSelect: onSelect,
+        Semantics(
+          button: true,
+          child: Material(
+            borderRadius: BorderRadius.circular(14),
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: ValueKey('result-image-$id'),
+              onTap: () => page.guard(
+                () => showArtwork(context, page.c.library, ids, index),
+              ),
+              child: _thumb(
+                page,
+                image,
+                label,
+                width: size.width,
+                height: size.height,
+                fit: BoxFit.contain,
+              ),
+            ),
+          ),
         ),
         const SizedBox(height: 4),
         _ResultFooter(page: page, batch: batch, image: image),
       ],
-    );
-  }
-}
-
-class _ResultImage extends StatelessWidget {
-  const _ResultImage({
-    required this.page,
-    required this.image,
-    required this.ids,
-    required this.width,
-    required this.height,
-    this.selected,
-    this.onSelect,
-  });
-  final _StudioPageState page;
-  final StudioRow image;
-  final List<String> ids;
-  final double width, height;
-  final bool? selected;
-  final VoidCallback? onSelect;
-  @override
-  Widget build(BuildContext context) {
-    final id = image['id'] as String, index = ids.indexOf(id);
-    final colors = Theme.of(context).colorScheme;
-    final label = selected == false
-        ? page.l('选择第 ${index + 1} 张图片', 'Select image ${index + 1}')
-        : page.l('打开第 ${index + 1} 张原图', 'Open full image ${index + 1}');
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: Material(
-        borderRadius: BorderRadius.circular(14),
-        color: colors.surfaceContainerLow,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: ValueKey('result-image-$id'),
-          onTap: selected == false
-              ? onSelect
-              : () => page.guard(
-                  () => showArtwork(context, page.c.library, ids, index),
-                ),
-          child: Stack(
-            children: [
-              _thumb(
-                page,
-                image,
-                label,
-                width: width,
-                height: height,
-                fit: BoxFit.contain,
-              ),
-              if (selected == true)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: colors.tertiary, width: 2.5),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Align(
-                        alignment: Alignment.topRight,
-                        child: Padding(
-                          padding: const EdgeInsets.all(6),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: colors.surfaceContainerLowest,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.check_circle,
-                              size: 19,
-                              color: colors.tertiary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

@@ -461,6 +461,11 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+  Finder batchTurn(String id) => find.byWidgetPredicate((w) {
+    final key = w.key;
+    return key is ValueKey && key.value == id;
+  });
+
   testWidgets(
     'sent conversation keeps the single portrait size when a wide result arrives',
     (t) async {
@@ -503,10 +508,9 @@ void main() {
       final image = key('result-image-portrait');
       final singleSize = t.getSize(image);
       expect(singleSize.aspectRatio, closeTo(2 / 3, .001));
-      expect(
-        t.getSize(key('result-footer-portrait')).width,
-        greaterThan(t.getSize(image).width),
-      );
+      final rowWidth = t.getSize(batchTurn('b')).width;
+      expect(rowWidth, greaterThan(singleSize.width));
+      expect(t.getSize(key('result-footer-portrait')).width, rowWidth);
       expect(find.text('Archive · paint'), findsOneWidget);
       expect(find.text('Read more'), findsNothing);
       expect(find.text('2:3 · 480 × 720 px · Auto'), findsOneWidget);
@@ -520,6 +524,14 @@ void main() {
       await result('wide', 1, 1600, 900);
       await _frames(t);
       expect(t.getSize(image), singleSize);
+      expect(t.getSize(key('result-footer-portrait')).width, rowWidth);
+      expect(key('result-image-wide'), findsNothing);
+      final next = key('batch-next-b');
+      await t.ensureVisible(next);
+      await t.tap(next);
+      await t.pumpAndSettle();
+      expect(image, findsNothing);
+      expect(t.getSize(key('result-footer-wide')).width, rowWidth);
       expect(
         t.getSize(key('result-image-wide')).aspectRatio,
         closeTo(16 / 9, .001),
@@ -527,7 +539,7 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
-  Future<void> seedCarousel(List<String> ids) async {
+  Future<void> seedBatch(List<String> ids) async {
     c.dispose();
     c = StudioController(store, ProviderService(store), _LayoutMedia(store));
     await c.initialize();
@@ -549,47 +561,32 @@ void main() {
       ]);
 
   Finder resultKey(String name, String id) =>
-      find.byKey(ValueKey('result-$name-$id'));
-  Finder carousel() => find.byKey(const ValueKey('batch-carousel-previews'));
-
+      find.byKey(ValueKey('result-$name-$id'), skipOffstage: false);
   Finder pageButton(String direction) =>
       find.byKey(ValueKey('batch-$direction-previews'));
 
-  ScrollController scrollController(WidgetTester t) {
-    final strip = t.widget<SingleChildScrollView>(carousel());
-    expect(strip.scrollDirection, Axis.horizontal);
-    final controller = strip.controller;
-    expect(controller, isNotNull);
-    expect(controller!.hasClients, isTrue);
-    return controller;
-  }
-
-  void expectCard(String id) {
-    final footer = resultKey('footer', id);
-    for (final part in [resultKey('image', id), footer]) {
-      expect(find.descendant(of: carousel(), matching: part), findsOneWidget);
-    }
-    for (final action in ['favorite', 'save', 'reference', 'copy']) {
-      expect(
-        find.descendant(of: footer, matching: resultKey(action, id)),
-        findsOneWidget,
-      );
-    }
-  }
-
-  void expectSelected(String selected, List<String> ids) {
+  void expectPage(String current, List<String> ids) {
     for (final id in ids) {
-      expect(
-        find.ancestor(
-          of: resultKey('image', id),
-          matching: find.byWidgetPredicate(
-            (w) => w is Semantics && w.properties.selected == true,
-          ),
-        ),
-        id == selected ? findsOneWidget : findsNothing,
-        reason: 'Expected $selected to be selected',
-      );
+      final footer = resultKey('footer', id);
+      final count = id == current ? findsOneWidget : findsNothing;
+      expect(resultKey('image', id), count);
+      expect(footer, count);
+      for (final action in ['favorite', 'save', 'reference', 'copy']) {
+        final button = resultKey(action, id);
+        if (id == current) {
+          expect(find.descendant(of: footer, matching: button), findsOneWidget);
+        } else {
+          expect(button, findsNothing);
+        }
+      }
     }
+    expect(
+      find.descendant(
+        of: resultKey('image', current),
+        matching: find.byIcon(Icons.check_circle),
+      ),
+      findsNothing,
+    );
   }
 
   Future<void> pageByButton(WidgetTester t, String direction) async {
@@ -602,85 +599,86 @@ void main() {
   }
 
   testWidgets(
-    'a short fast release snaps back; past halfway scrolls the whole card',
+    'batch image stays still during and after half and full horizontal drags',
     (t) async {
-      const ids = ['first', 'second', 'third'];
-      await seedCarousel(ids);
+      const ids = ['first', 'second'];
+      await seedBatch(ids);
       for (final id in ids) {
         await completeResult(id, width: 1600, height: 900);
       }
       await mount(t);
-      await t.ensureVisible(carousel());
-      final scroll = scrollController(t);
-      final first = resultKey('image', 'first'),
-          footer = resultKey('footer', 'first');
-      final start = scroll.offset;
-      final left = t.getTopLeft(first).dx, footerLeft = t.getTopLeft(footer).dx;
-      final step = t.getTopLeft(resultKey('image', 'second')).dx - left;
-      expect(step, greaterThan(0));
-      expectSelected('first', ids);
-
-      var furthest = 0.0;
-      void trackDrag() {
-        final delta = scroll.offset - start;
-        if (delta > furthest) furthest = delta;
+      final image = resultKey('image', 'first');
+      await t.ensureVisible(image);
+      expect(image.hitTestable(), findsOneWidget);
+      final batch = batchTurn('previews');
+      expect(batch, findsOneWidget);
+      final horizontal = find.byWidgetPredicate(
+        (w) =>
+            w is Scrollable &&
+            axisDirectionToAxis(w.axisDirection) == Axis.horizontal,
+        skipOffstage: false,
+      );
+      expect(
+        find.descendant(of: batch, matching: horizontal, skipOffstage: false),
+        findsNothing,
+      );
+      final rect = t.getRect(image);
+      final start = rect.centerRight - const Offset(4, 0);
+      for (final fraction in [.5, 1.0]) {
+        final gesture = await t.startGesture(start);
+        final distance = (rect.width - 8) * fraction;
+        for (var i = 0; i < 2; i++) {
+          await gesture.moveBy(Offset(-distance / 2, 0));
+          await t.pump();
+        }
+        expectPage('first', ids);
+        expect(t.getRect(image), rect);
+        await gesture.up();
+        await t.pumpAndSettle();
+        expectPage('first', ids);
+        expect(t.getRect(image), rect);
       }
-
-      scroll.addListener(trackDrag);
-      await t.fling(first, Offset(-step / 4, 0), 1600);
-      scroll.removeListener(trackDrag);
-      // The gesture arena consumes touch slop before the strip starts moving.
-      expect(furthest, inInclusiveRange(step * .15, step * .3));
-      await t.pumpAndSettle();
-      expect(scroll.offset, closeTo(start, .5));
-      expectSelected('first', ids);
-
-      final drag = await t.startGesture(t.getCenter(first));
-      await drag.moveBy(Offset(-step * .1, 0));
-      await drag.moveBy(Offset(-step * .6, 0));
-      await t.pump();
-      final moved = left - t.getTopLeft(first).dx;
-      expect(moved, inExclusiveRange(step / 2, step));
-      expect(footerLeft - t.getTopLeft(footer).dx, closeTo(moved, .5));
-      await drag.up();
-      await t.pumpAndSettle();
-      expect(scroll.offset - start, closeTo(step, .5));
-      expectSelected('second', ids);
     },
   );
 
   testWidgets(
-    'the visible slice of the next portrait selects it and its actions',
+    'paging buttons mount only the current result and stop at both ends',
     (t) async {
-      const ids = ['first', 'second'];
-      await seedCarousel(ids);
+      const ids = ['first', 'second', 'third'];
+      await seedBatch(ids);
       for (final id in ids) {
         await completeResult(id);
       }
       await mount(t, width: 320);
-      await t.ensureVisible(carousel());
-      for (final id in ids) {
-        expectCard(id);
+      void check(String id, {required bool prev, required bool next}) {
+        expectPage(id, ids);
+        for (final (direction, enabled) in [('prev', prev), ('next', next)]) {
+          final button = t.widget(pageButton(direction));
+          final onPressed = switch (button) {
+            IconButton b => b.onPressed,
+            ButtonStyleButton b => b.onPressed,
+            _ => fail('Expected a paging button for $direction'),
+          };
+          expect(onPressed != null, enabled, reason: '$direction on $id');
+        }
       }
-      expectSelected('first', ids);
-      final second = resultKey('image', 'second');
-      final visible = t.getRect(carousel()).intersect(t.getRect(second));
-      expect(visible.isEmpty, isFalse);
-      final navigator = t.state<NavigatorState>(find.byType(Navigator));
-      await t.tapAt(visible.center);
-      await t.pumpAndSettle();
-      expect(
-        navigator.canPop(),
-        isFalse,
-        reason: 'Selection must not open preview',
-      );
-      expectSelected('second', ids);
+
+      check('first', prev: false, next: true);
+      await pageByButton(t, 'next');
+      check('second', prev: true, next: true);
       final favorite = resultKey('favorite', 'second');
       await t.ensureVisible(favorite);
       await t.tap(favorite.hitTestable());
       await _frames(t);
-      expect(store.get('images', 'first')!['favorite'], isFalse);
-      expect(store.get('images', 'second')!['favorite'], isTrue);
+      for (final id in ids) {
+        expect(store.get('images', id)!['favorite'], id == 'second');
+      }
+      await pageByButton(t, 'next');
+      check('third', prev: true, next: false);
+      await pageByButton(t, 'prev');
+      check('second', prev: true, next: true);
+      await pageByButton(t, 'prev');
+      check('first', prev: false, next: true);
       expect(t.takeException(), isNull);
     },
   );
@@ -689,7 +687,7 @@ void main() {
     'wide cards retain single image dimensions and expose paging buttons',
     (t) async {
       const ids = ['first', 'second'];
-      await seedCarousel(['first']);
+      await seedBatch(['first']);
       await completeResult('first', width: 1600, height: 900);
       await mount(t);
       final single = t.getSize(resultKey('image', 'first'));
@@ -700,15 +698,14 @@ void main() {
       });
       await completeResult('second', width: 1600, height: 900);
       await _frames(t);
-      for (final id in ids) {
-        expectCard(id);
-        expect(t.getSize(resultKey('image', id)), single);
-      }
+      expectPage('first', ids);
+      expect(t.getSize(resultKey('image', 'first')), single);
       await pageByButton(t, 'next');
-      expectSelected('second', ids);
+      expectPage('second', ids);
+      expect(t.getSize(resultKey('image', 'second')), single);
       expect(resultKey('image', 'second').hitTestable(), findsOneWidget);
       await pageByButton(t, 'prev');
-      expectSelected('first', ids);
+      expectPage('first', ids);
       expect(t.takeException(), isNull);
     },
   );
@@ -717,20 +714,20 @@ void main() {
     t,
   ) async {
     const ids = ['first', 'late', 'last'];
-    await seedCarousel(ids);
+    await seedBatch(ids);
     await completeResult('first');
     await completeResult('last');
     await mount(t);
     expect(preview('late'), findsOneWidget);
     await pageByButton(t, 'next');
-    expectSelected('last', ['first', 'last']);
+    expectPage('last', ['first', 'last']);
     await completeResult('late');
     await t.pumpAndSettle();
     expect(preview('late'), findsNothing);
-    expectSelected('last', ids);
+    expectPage('last', ids);
     expect(resultKey('image', 'last').hitTestable(), findsOneWidget);
     await pageByButton(t, 'prev');
-    expectSelected('late', ids);
+    expectPage('late', ids);
     expect(t.takeException(), isNull);
   });
 
