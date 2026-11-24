@@ -469,9 +469,14 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
-  for (final width in [320.0, 390.0, 900.0]) {
+  for (final (width, dark) in [
+    (320.0, false),
+    (390.0, false),
+    (390.0, true),
+    (900.0, false),
+  ]) {
     testWidgets(
-      'response dialog at $width shows actual error without retrying',
+      'response dialog at $width (dark=$dark) shows actual error without retrying',
       (t) async {
         c.dispose();
         c = _DiagnosticController(
@@ -486,7 +491,7 @@ void main() {
           'status': 'failed',
           'error': 'upstreamRejected',
         });
-        await mount(t, width: width);
+        await mount(t, width: width, dark: dark);
         final details = find.widgetWithText(
           OutlinedButton,
           'View error details',
@@ -498,10 +503,22 @@ void main() {
             .ancestor(of: details, matching: find.byType(Row))
             .first;
         expect(t.getRect(retry).right, closeTo(t.getRect(row).right, .01));
+        final style = t.widget<OutlinedButton>(details).style!;
+        final colors = Theme.of(t.element(details)).colorScheme;
         expect(
-          t.widget<OutlinedButton>(details).style!.side!.resolve({})!.color,
-          Theme.of(t.element(details)).colorScheme.error,
+          style.side!.resolve({})!.color,
+          colors.error.withValues(alpha: .24),
         );
+        expect(style.backgroundColor!.resolve({}), Colors.transparent);
+        final ink = style.foregroundColor!.resolve({})!.computeLuminance();
+        final paper = Color.alphaBlend(
+          colors.error.withValues(alpha: .045),
+          colors.surfaceContainerLow,
+        ).computeLuminance();
+        final contrast = ink > paper
+            ? (ink + .05) / (paper + .05)
+            : (paper + .05) / (ink + .05);
+        expect(contrast, greaterThanOrEqualTo(4.5));
         expect(
           t.widget<OutlinedButton>(details).style!.shape!.resolve({}),
           isA<RoundedRectangleBorder>(),

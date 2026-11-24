@@ -52,6 +52,11 @@ class _GenerationFailure extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context), colors = theme.colorScheme;
     final accent = removed ? colors.onSurfaceVariant : colors.error;
+    final cardBorder = accent.withValues(alpha: .24);
+    final detailInk = Color.alphaBlend(
+      colors.error.withValues(alpha: .35),
+      colors.onSurfaceVariant,
+    );
     final buttonStyle = OutlinedButton.styleFrom(
       backgroundColor: colors.surfaceContainerLowest,
       foregroundColor: colors.onSurface,
@@ -69,7 +74,7 @@ class _GenerationFailure extends StatelessWidget {
           colors.surfaceContainerLow,
         ),
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: accent.withValues(alpha: .24)),
+        border: Border.all(color: cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -128,11 +133,12 @@ class _GenerationFailure extends StatelessWidget {
                   Flexible(
                     child: OutlinedButton(
                       onPressed: () => _showDetails(context, info),
-                      style: buttonStyle.copyWith(
-                        side: WidgetStatePropertyAll(
-                          BorderSide(color: colors.error),
-                        ),
-                      ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        foregroundColor: detailInk,
+                        overlayColor: detailInk,
+                        side: BorderSide(color: cardBorder),
+                      ).merge(buttonStyle),
                       child: Text(
                         tr(context, '查看错误详情', 'View error details'),
                         textAlign: TextAlign.center,
