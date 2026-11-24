@@ -518,13 +518,133 @@ void main() {
       expect(store.get('images', 'portrait')!['favorite'], true);
       await result('wide', 1, 1600, 900);
       await _frames(t);
+      final portraitHeight = t.getSize(image).height;
+      final strip = key('batch-carousel-b');
+      await t.ensureVisible(strip);
+      await t.fling(strip, const Offset(-220, 0), 650);
+      await _frames(t);
       final next = key('result-image-wide');
-      expect(t.getSize(image).height, closeTo(t.getSize(next).height, .001));
+      expect(t.getSize(next).height, closeTo(portraitHeight, .001));
       expect(t.getSize(next).aspectRatio, closeTo(16 / 9, .001));
-      expect(t.getTopLeft(next).dx, greaterThan(t.getTopLeft(image).dx));
+      expect(key('result-footer-wide'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
+  Future<void> seedCarousel(List<String> ids) async {
+    c.dispose();
+    c = StudioController(store, ProviderService(store), _LayoutMedia(store));
+    await c.initialize();
+    await seedPreviews(ids);
+  }
+
+  Future<void> completePortrait(String id) => store.batch([
+    StoreChange.put('items', id, {
+      ...store.get('items', id)!,
+      'status': 'success',
+    }),
+    StoreChange.put('images', id, {
+      'path': 'images/$id.png',
+      'width': 360,
+      'height': 960,
+      'favorite': false,
+    }),
+  ]);
+
+  Finder resultKey(String name, String id) =>
+      find.byKey(ValueKey('result-$name-$id'));
+  Finder carousel() => find.byKey(const ValueKey('batch-carousel-previews'));
+
+  void expectToolbar(String selected, List<String> ids) {
+    for (final action in ['favorite', 'save', 'reference', 'copy']) {
+      for (final id in ids) {
+        expect(
+          resultKey(action, id),
+          id == selected ? findsOneWidget : findsNothing,
+          reason: 'Only $selected should expose the $action action',
+        );
+      }
+    }
+  }
+
+  Future<void> swipe(WidgetTester t, {bool forward = true}) async {
+    final pages = carousel();
+    await t.ensureVisible(pages);
+    final fraction =
+        t.widget<PageView>(pages).controller?.viewportFraction ?? 1.0;
+    final distance = t.getSize(pages).width * fraction * (forward ? -.7 : .7);
+    await t.fling(pages, Offset(distance, 0), 650);
+    await _frames(t);
+  }
+
+  testWidgets('two visible narrow results share one selectable toolbar', (
+    t,
+  ) async {
+    const ids = ['first', 'second'];
+    await seedCarousel(ids);
+    for (final id in ids) {
+      await completePortrait(id);
+    }
+    await mount(t, width: 320);
+    expect(t.widget(carousel()), isA<PageView>());
+    expectToolbar('first', ids);
+    await t.ensureVisible(carousel());
+    for (final id in ids) {
+      expect(resultKey('image', id).hitTestable(), findsOneWidget);
+    }
+
+    await swipe(t);
+    expectToolbar('second', ids);
+    final buttons = [
+      for (final action in ['favorite', 'save', 'reference', 'copy'])
+        t.getRect(resultKey(action, 'second')),
+    ]..sort((a, b) => a.left.compareTo(b.left));
+    for (var i = 1; i < buttons.length; i++) {
+      expect(buttons[i].center.dy, closeTo(buttons.first.center.dy, 1));
+      expect(buttons[i].left, greaterThanOrEqualTo(buttons[i - 1].right));
+    }
+    final favorite = resultKey('favorite', 'second');
+    await t.ensureVisible(favorite);
+    await t.tap(favorite);
+    await _frames(t);
+    expect(store.get('images', 'first')!['favorite'], isFalse);
+    expect(store.get('images', 'second')!['favorite'], isTrue);
+
+    await swipe(t, forward: false);
+    expectToolbar('first', ids);
+    final navigator = t.state<NavigatorState>(find.byType(Navigator));
+    await t.tap(resultKey('image', 'second').hitTestable());
+    await _frames(t);
+    expect(
+      navigator.canPop(),
+      isFalse,
+      reason: 'Selection must not open preview',
+    );
+    expectToolbar('second', ids);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a late success before the selection keeps the selected ID', (
+    t,
+  ) async {
+    const ids = ['first', 'late', 'last'];
+    await seedCarousel(ids);
+    await completePortrait('first');
+    await completePortrait('last');
+    await mount(t);
+    expectToolbar('first', ids);
+    expect(preview('late'), findsOneWidget);
+    await swipe(t);
+    expectToolbar('last', ids);
+    await completePortrait('late');
+    await _frames(t);
+    expect(preview('late'), findsNothing);
+    expectToolbar('last', ids);
+    await swipe(t, forward: false);
+    expectToolbar('late', ids);
+    expect(resultKey('image', 'late').hitTestable(), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'wide layout: uncertain reply asks before retry, cancelling never dispatches',
     (t) async {

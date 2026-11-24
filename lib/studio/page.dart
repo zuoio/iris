@@ -19,6 +19,7 @@ part 'conversation_header.dart';
 part 'generation_preview.dart';
 part 'generation_failure.dart';
 part 'result_artwork.dart';
+part 'batch_carousel.dart';
 part 'options.dart';
 part 'reference_strip.dart';
 

@@ -28,14 +28,22 @@ class _Batch extends StatelessWidget {
                 final state = c.visibleStatus(row), id = row['id'] as String;
                 final image = c.store.get('images', id);
                 if (state == 'success' && image != null) {
-                  return _ResultArtwork(
-                    key: ValueKey('artwork-$id'),
-                    page: page,
-                    batch: batch,
-                    image: image,
-                    ids: ids,
-                    viewportWidth: box.maxWidth,
-                    batchMode: rows.length > 1,
+                  final aspect = _artAspect(image);
+                  final height = (box.maxWidth.clamp(0.0, 476.0) / aspect)
+                      .clamp(0.0, 360.0);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _ResultImage(
+                        page: page,
+                        image: image,
+                        ids: ids,
+                        width: height * aspect,
+                        height: height,
+                      ),
+                      const SizedBox(height: 4),
+                      _ResultFooter(page: page, batch: batch, image: image),
+                    ],
                   );
                 }
                 if (const {
@@ -62,13 +70,31 @@ class _Batch extends StatelessWidget {
                   child: result(rows.single),
                 );
               }
-              return SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 10,
-                  children: [for (final row in rows) result(row)],
-                ),
+              final unfinished = rows.where((r) => !ids.contains(r['id']));
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (ids.isNotEmpty)
+                    _BatchCarousel(
+                      page: page,
+                      batch: batch,
+                      images: [
+                        for (final id in ids) c.store.get('images', id)!,
+                      ],
+                      width: box.maxWidth,
+                    ),
+                  if (ids.isNotEmpty && unfinished.isNotEmpty)
+                    const SizedBox(height: 10),
+                  if (unfinished.isNotEmpty)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 10,
+                        children: [for (final row in unfinished) result(row)],
+                      ),
+                    ),
+                ],
               );
             },
           ),

@@ -1,27 +1,108 @@
 part of 'page.dart';
 
-class _ResultArtwork extends StatefulWidget {
-  const _ResultArtwork({
-    super.key,
+double _artAspect(StudioRow image) {
+  final w = image['width'], h = image['height'];
+  return w is num && h is num && w > 0 && h > 0 ? w / h : 1;
+}
+
+class _ResultImage extends StatelessWidget {
+  const _ResultImage({
+    required this.page,
+    required this.image,
+    required this.ids,
+    required this.width,
+    required this.height,
+    this.selected,
+    this.onSelect,
+  });
+  final _StudioPageState page;
+  final StudioRow image;
+  final List<String> ids;
+  final double width, height;
+  final bool? selected;
+  final VoidCallback? onSelect;
+  @override
+  Widget build(BuildContext context) {
+    final id = image['id'] as String, index = ids.indexOf(id);
+    final colors = Theme.of(context).colorScheme;
+    final label = selected == false
+        ? page.l('选择第 ${index + 1} 张图片', 'Select image ${index + 1}')
+        : page.l('打开第 ${index + 1} 张原图', 'Open full image ${index + 1}');
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        borderRadius: BorderRadius.circular(14),
+        color: colors.surfaceContainerLow,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('result-image-$id'),
+          onTap: selected == false
+              ? onSelect
+              : () => page.guard(
+                  () => showArtwork(context, page.c.library, ids, index),
+                ),
+          child: Stack(
+            children: [
+              _thumb(
+                page,
+                image,
+                label,
+                width: width,
+                height: height,
+                fit: BoxFit.contain,
+              ),
+              if (selected == true)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: colors.tertiary, width: 2.5),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Align(
+                        alignment: Alignment.topRight,
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: colors.surfaceContainerLowest,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.check_circle,
+                              size: 19,
+                              color: colors.tertiary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ResultFooter extends StatefulWidget {
+  const _ResultFooter({
     required this.page,
     required this.batch,
     required this.image,
-    required this.ids,
-    required this.viewportWidth,
-    required this.batchMode,
+    this.position,
   });
-
   final _StudioPageState page;
   final StudioRow batch, image;
-  final List<String> ids;
-  final double viewportWidth;
-  final bool batchMode;
-
+  final String? position;
   @override
-  State<_ResultArtwork> createState() => _ResultArtworkState();
+  State<_ResultFooter> createState() => _ResultFooterState();
 }
 
-class _ResultArtworkState extends State<_ResultArtwork> {
+class _ResultFooterState extends State<_ResultFooter> {
   bool _busy = false;
 
   Future<void> _run(Future<void> Function() action) async {
@@ -34,15 +115,10 @@ class _ResultArtworkState extends State<_ResultArtwork> {
     }
   }
 
-  double _aspect(StudioRow row) {
-    final w = row['width'], h = row['height'];
-    return w is num && h is num && w > 0 && h > 0 ? w / h : 1;
-  }
-
   @override
   Widget build(BuildContext context) {
     final page = widget.page, c = page.c, image = widget.image;
-    final id = image['id'] as String, index = widget.ids.indexOf(id);
+    final id = image['id'] as String;
     final theme = Theme.of(context), colors = theme.colorScheme;
     final favorite = image['favorite'] == true;
     final prompt = (widget.batch['prompt'] ?? image['prompt']) as String? ?? '';
@@ -68,7 +144,8 @@ class _ResultArtworkState extends State<_ResultArtwork> {
       padding: EdgeInsets.zero,
     );
 
-    final actions = Wrap(
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         button(
           'favorite',
@@ -132,98 +209,45 @@ class _ResultArtworkState extends State<_ResultArtwork> {
       ],
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final available = widget.viewportWidth
-            .clamp(0.0, constraints.maxWidth)
-            .toDouble();
-        if (available == 0) return const SizedBox.shrink();
-        final aspect = _aspect(image);
-        var widest = aspect;
-        if (widget.batchMode) {
-          // Fit even the widest sibling so all results keep the same height.
-          for (final siblingId in widget.ids) {
-            final sibling = c.store.get('images', siblingId);
-            if (sibling == null) continue;
-            final siblingAspect = _aspect(sibling);
-            if (siblingAspect > widest) widest = siblingAspect;
-          }
-        }
-        final maxWidth = widget.batchMode
-            ? available
-            : available.clamp(0.0, 476.0).toDouble();
-        final height = (maxWidth / widest)
-            .clamp(0.0, widget.batchMode ? 180.0 : 360.0)
-            .toDouble();
-        final width = (height * aspect).clamp(0.0, available).toDouble();
-        // Reserve two touch targets for very narrow portraits, not a wider crop.
-        final tileWidth = widget.batchMode
-            ? width.clamp(88.0.clamp(0.0, available), available).toDouble()
-            : available;
-        final label = page.l(
-          '打开第 ${index + 1} 张原图',
-          'Open full image ${index + 1}',
-        );
-        return SizedBox(
-          width: tileWidth,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Material(
-                borderRadius: BorderRadius.circular(14),
-                color: colors.surfaceContainerLow,
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: ValueKey('result-image-$id'),
-                  onTap: _busy || index < 0
-                      ? null
-                      : () => _run(
-                          () => showArtwork(
-                            context,
-                            c.library,
-                            widget.ids,
-                            index,
-                          ),
-                        ),
-                  child: _thumb(
-                    page,
-                    image,
-                    label,
-                    width: width,
-                    height: height,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              SizedBox(
-                width: tileWidth,
-                key: ValueKey('result-footer-$id'),
-                child: Wrap(
-                  spacing: 6,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+    final meta = Text(
+      [
+        ?ratio,
+        if (image['width'] != null && image['height'] != null)
+          "${image['width']} × ${image['height']} px",
+        quality,
+      ].join(' · '),
+      key: ValueKey('result-meta-$id'),
+      style: theme.textTheme.labelSmall?.copyWith(
+        color: colors.onSurfaceVariant,
+      ),
+    );
+    return SizedBox(
+      width: double.infinity,
+      key: ValueKey('result-footer-$id'),
+      child: widget.position == null
+          ? Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              children: [meta, actions],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                meta,
+                Row(
                   children: [
-                    Text(
-                      [
-                        ?ratio,
-                        if (image['width'] != null && image['height'] != null)
-                          "${image['width']} × ${image['height']} px",
-                        quality,
-                      ].join(' · '),
-                      key: ValueKey('result-meta-$id'),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                    Expanded(
+                      child: Text(
+                        widget.position!,
+                        style: theme.textTheme.labelMedium,
                       ),
                     ),
                     actions,
                   ],
                 ),
-              ),
-            ],
-          ),
-        );
-      },
+              ],
+            ),
     );
   }
 }
