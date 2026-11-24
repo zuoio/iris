@@ -121,8 +121,24 @@ class _GenerationFailure extends StatelessWidget {
           if (action != null || diagnostic != null) ...[
             const SizedBox(height: 8),
             Row(
+              mainAxisAlignment: MainAxisAlignment.end,
               spacing: 8,
               children: [
+                if (diagnostic case final info?)
+                  Flexible(
+                    child: OutlinedButton(
+                      onPressed: () => _showDetails(context, info),
+                      style: buttonStyle.copyWith(
+                        side: WidgetStatePropertyAll(
+                          BorderSide(color: colors.error),
+                        ),
+                      ),
+                      child: Text(
+                        tr(context, '查看错误详情', 'View error details'),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
                 if (action case final label?)
                   Flexible(
                     child: OutlinedButton.icon(
@@ -130,17 +146,6 @@ class _GenerationFailure extends StatelessWidget {
                       style: buttonStyle,
                       icon: const Icon(Icons.refresh_rounded, size: 17),
                       label: Text(label, textAlign: TextAlign.center),
-                    ),
-                  ),
-                if (diagnostic case final info?)
-                  Flexible(
-                    child: OutlinedButton(
-                      onPressed: () => _showDetails(context, info),
-                      style: buttonStyle,
-                      child: Text(
-                        tr(context, '查看错误详情', 'View error details'),
-                        textAlign: TextAlign.center,
-                      ),
                     ),
                   ),
               ],

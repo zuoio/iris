@@ -493,7 +493,15 @@ void main() {
         );
         final retry = find.widgetWithText(OutlinedButton, 'Regenerate');
         expect(t.getCenter(details).dy, closeTo(t.getCenter(retry).dy, .01));
-        expect(t.getRect(details).left, greaterThan(t.getRect(retry).right));
+        expect(t.getRect(details).right, lessThan(t.getRect(retry).left));
+        final row = find
+            .ancestor(of: details, matching: find.byType(Row))
+            .first;
+        expect(t.getRect(retry).right, closeTo(t.getRect(row).right, .01));
+        expect(
+          t.widget<OutlinedButton>(details).style!.side!.resolve({})!.color,
+          Theme.of(t.element(details)).colorScheme.error,
+        );
         expect(
           t.widget<OutlinedButton>(details).style!.shape!.resolve({}),
           isA<RoundedRectangleBorder>(),
