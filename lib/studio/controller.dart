@@ -50,6 +50,8 @@ class StudioController extends ChangeNotifier {
   final Set<String> _localLocks = {};
   final _localPermits = <String, Completer<void>>{};
   final Map<String, String> _writeFailures = {};
+  final _diagnostics = <String, ProviderDiagnostic>{};
+  ProviderDiagnostic? diagnosticFor(String id) => _diagnostics[id];
   Future<void> _tail = Future.value();
   Future<void>? _initialization;
   bool _disposed = false;

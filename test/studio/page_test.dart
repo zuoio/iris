@@ -20,6 +20,14 @@ class _LayoutMedia extends MediaLibrary {
       throw const MediaException('无测试缩略图', 'No test thumbnail');
 }
 
+class _DiagnosticController extends StudioController {
+  _DiagnosticController(super.store, super.providers, super.library);
+  @override
+  ProviderDiagnostic? diagnosticFor(String id) => id == 'card'
+      ? const ProviderDiagnostic(422, 'unsupported aspect ratio')
+      : null;
+}
+
 Future<void> _frames(WidgetTester t) async {
   await t.pump();
   await t.pump(const Duration(milliseconds: 400));
@@ -460,6 +468,40 @@ void main() {
       }
       expect(t.takeException(), isNull);
     });
+  }
+  for (final width in [390.0, 900.0]) {
+    testWidgets(
+      'response dialog at $width shows actual error without retrying',
+      (t) async {
+        c.dispose();
+        c = _DiagnosticController(
+          store,
+          ProviderService(store),
+          MediaLibrary(store, Directory.systemTemp),
+        );
+        await c.initialize();
+        await seedPreviews(['card']);
+        await store.put('items', 'card', {
+          ...store.get('items', 'card')!,
+          'status': 'failed',
+          'error': 'upstreamRejected',
+        });
+        await mount(t, width: width);
+        final details = find.text('View error details');
+        await t.ensureVisible(details);
+        await t.tap(details);
+        await t.pumpAndSettle();
+        expect(
+          t.widget<SelectableText>(find.byType(SelectableText).last).data,
+          'HTTP 422\n\nunsupported aspect ratio',
+        );
+        await t.tap(find.text('Close'));
+        await t.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(store.get('items', 'card')!['status'], 'failed');
+        expect(t.takeException(), isNull);
+      },
+    );
   }
   Finder batchTurn(String id) => find.byWidgetPredicate((w) {
     final key = w.key;

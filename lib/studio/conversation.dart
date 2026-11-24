@@ -142,6 +142,7 @@ class _Batch extends StatelessWidget {
       width: availableWidth.clamp(0.0, 340.0),
       title: title,
       detail: detail,
+      diagnostic: removed ? null : c.diagnosticFor(id),
       removed: removed,
       action: action,
       onRetry: () => p.guard(() async {

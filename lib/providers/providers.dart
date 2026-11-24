@@ -18,14 +18,28 @@ import '../core/store.dart';
 
 part 'configuration.dart';
 part 'images.dart';
+part 'diagnostics.dart';
 part 'page.dart';
 part 'editor.dart';
 part 'model_row.dart';
 part 'model_catalog.dart';
 
-/// Codes are safe for persistence and localization. Never expose upstream text.
+/// Codes are safe for persistence and localization. Diagnostics are memory-only and excluded from logs.
 class GenerationFailure implements Exception {
-  const GenerationFailure(this.code, {this.uncertain = false, this.download});
+  const GenerationFailure(
+    this.code, {
+    this.uncertain = false,
+    this.download,
+    this.diagnostic,
+  });
+  final ProviderDiagnostic? diagnostic;
+  GenerationFailure withDiagnostic(ProviderDiagnostic value) =>
+      GenerationFailure(
+        code,
+        uncertain: uncertain,
+        download: download,
+        diagnostic: value,
+      );
   final String code;
   final bool uncertain;
   final DownloadRetry? download;

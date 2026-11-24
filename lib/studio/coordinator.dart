@@ -115,6 +115,7 @@ extension StudioGeneration on StudioController {
         'endedAt': null,
       });
       _writeFailures.remove(id);
+      _diagnostics.remove(id);
       _queue.add(id);
       _pump();
       _changed();
@@ -192,7 +193,7 @@ extension StudioGeneration on StudioController {
       final state = e.download != null
           ? 'downloadFailed'
           : _providerFailureState(e);
-      await _endSafely(id, state, e.code);
+      await _endSafely(id, state, e.code, e.diagnostic);
     } on StudioError catch (e) {
       await _endSafely(id, 'failed', e.code);
     } catch (_) {
@@ -242,7 +243,22 @@ extension StudioGeneration on StudioController {
     _writeFailures.remove(id);
   }
 
-  Future<void> _endSafely(String id, String next, [String? error]) async {
+  Future<void> _endSafely(
+    String id,
+    String next, [
+    String? error,
+    ProviderDiagnostic? diagnostic,
+  ]) async {
+    _diagnostics.remove(id);
+    final row = store.get('items', id);
+    if (diagnostic != null &&
+        row != null &&
+        store.get('sessions', row['sessionId']) != null) {
+      if (_diagnostics.length >= 128) {
+        _diagnostics.remove(_diagnostics.keys.first);
+      }
+      _diagnostics[id] = diagnostic;
+    }
     try {
       await _atomic(() => _setState(id, next, error));
     } catch (_) {
@@ -322,6 +338,7 @@ extension StudioGeneration on StudioController {
         id,
         e.download == null ? 'resultLost' : 'downloadFailed',
         e.code,
+        e.diagnostic,
       );
     } catch (_) {
       await _endSafely(
@@ -447,6 +464,7 @@ extension StudioGeneration on StudioController {
     for (final key in cancel) {
       _queue.remove(key);
       _writeFailures.remove(key);
+      _diagnostics.remove(key);
     }
     if (activeId == id) {
       activeId = history.firstOrNull?['id'] ?? _newComposerId();

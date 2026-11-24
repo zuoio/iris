@@ -258,6 +258,88 @@ void main() {
       expect(await (await generate()).readAsBytes(), data);
     });
   }
+  test('failure details include actual status and redacted response, even on HTTP 200', () async {
+    for (final status in [400, 200]) {
+      handle = (r) async {
+        await r.drain<void>();
+        r.response.statusCode = status;
+        await reply(r, {
+          'error': {
+            'param': 'size',
+            'message': 'unsupported aspect ratio; mock-only',
+            'token': 'private-value',
+            'help': 'https://example.invalid/a?signed=private',
+          },
+        });
+      };
+      await expectLater(
+        generate(),
+        throwsA(
+          isA<GenerationFailure>()
+              .having((e) => e.diagnostic?.status, 'HTTP status', status)
+              .having(
+                (e) => e.diagnostic?.text,
+                'redacted response',
+                allOf(
+                  contains('unsupported aspect ratio'),
+                  contains('size'),
+                  isNot(contains('private')),
+                  isNot(contains('mock-only')),
+                ),
+              ),
+        ),
+      );
+    }
+  });
+  test(
+    'plain gateway responses are bounded and empty errors retain HTTP status',
+    () async {
+      for (final body in ['', 'gateway failure\n${'word ' * 2000}']) {
+        handle = (r) async {
+          await r.drain<void>();
+          r.response.statusCode = 502;
+          r.response.write(body);
+          await r.response.close();
+        };
+        await expectLater(
+          generate(),
+          throwsA(
+            isA<GenerationFailure>()
+                .having((e) => e.diagnostic?.status, 'status', 502)
+                .having(
+                  (e) => e.diagnostic?.truncated,
+                  'truncated',
+                  body.isNotEmpty,
+                )
+                .having(
+                  (e) => e.diagnostic?.text,
+                  'text',
+                  body.isEmpty ? isEmpty : startsWith('gateway failure\n'),
+                ),
+          ),
+        );
+      }
+    },
+  );
+  test(
+    'refused connection has transport details, not an HTTP response',
+    () async {
+      await server.close(force: true);
+      await expectLater(
+        generate(),
+        throwsA(
+          isA<GenerationFailure>()
+              .having((e) => e.code, 'code', 'network')
+              .having((e) => e.diagnostic?.status, 'status', isNull)
+              .having(
+                (e) => e.diagnostic?.text,
+                'cause',
+                contains('SocketException'),
+              ),
+        ),
+      );
+    },
+  );
   test('bounded corrupt/error responses preserve previous staging and do not leak input', () async {
     await dest.writeAsBytes(png);
     for (final (status, code, uncertain) in [

@@ -6,6 +6,7 @@ class _GenerationFailure extends StatelessWidget {
     required this.width,
     required this.title,
     required this.detail,
+    required this.diagnostic,
     required this.removed,
     required this.action,
     required this.onRetry,
@@ -13,6 +14,7 @@ class _GenerationFailure extends StatelessWidget {
 
   final double width;
   final String title, detail;
+  final ProviderDiagnostic? diagnostic;
   final bool removed;
   final String? action;
   final VoidCallback onRetry;
@@ -71,6 +73,38 @@ class _GenerationFailure extends StatelessWidget {
                     height: 1.45,
                   ),
                 ),
+                if (diagnostic case final info?)
+                  TextButton(
+                    child: Text(tr(context, '查看错误详情', 'View error details')),
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        scrollable: true,
+                        title: Text(
+                          info.status == null
+                              ? tr(ctx, '网络错误', 'Network error')
+                              : tr(ctx, '供应商响应', 'Provider response'),
+                        ),
+                        content: SelectableText(
+                          [
+                            if (info.status != null) 'HTTP ${info.status}',
+                            if (info.text.isNotEmpty)
+                              info.text
+                            else if (!info.truncated)
+                              tr(ctx, '（响应正文为空）', '(Empty response body)'),
+                            if (info.truncated)
+                              tr(ctx, '（仅显示部分响应）', '(Partial response)'),
+                          ].join('\n\n'),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: Text(tr(ctx, '关闭', 'Close')),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (action != null) ...[
                   const SizedBox(height: 8),
                   OutlinedButton.icon(

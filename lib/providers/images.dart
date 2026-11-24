@@ -86,11 +86,17 @@ class _Images {
       // Local decode/flush time is not part of a network transfer deadline.
       if (expired && result is! File) throw failed(true);
       return result;
-    } on GenerationFailure {
+    } on GenerationFailure catch (e) {
+      if (e.diagnostic != null) rethrow;
       if (expired) throw failed(true);
       rethrow;
-    } catch (_) {
-      throw failed(expired);
+    } catch (error) {
+      throw failed(expired).withDiagnostic(
+        ProviderDiagnostic(
+          null,
+          expired ? 'Timeout (${seconds}s)' : _transportDetail(error),
+        ),
+      );
     } finally {
       timer.cancel();
       client.close(force: true);
@@ -204,26 +210,33 @@ class _Images {
         }
         final response = await req.close();
         if (response.statusCode < 200 || response.statusCode >= 300) {
-          throw _status(response.statusCode);
+          throw _status(response.statusCode)
+              .withDiagnostic(await _errorResponse(response, key));
         }
         resultReceived = true;
         if (response.headers.contentType?.primaryType == 'image') {
           return _stage(response, dest, length: _bodyLength(response));
         }
         final bytes = await _body(response, _jsonLimit);
+        GenerationFailure invalid(String code, {bool uncertain = false}) =>
+            GenerationFailure(
+              code,
+              uncertain: uncertain,
+              diagnostic: _preview(response.statusCode, bytes, key),
+            );
         final Object? json;
         try {
           json = jsonDecode(utf8.decode(bytes));
         } on FormatException {
-          throw const GenerationFailure('invalidResponse');
+          throw invalid('invalidResponse');
         }
-        if (json is! Map) throw const GenerationFailure('invalidResponse');
+        if (json is! Map) throw invalid('invalidResponse');
         if (json['error'] != null) {
-          throw const GenerationFailure('upstreamError', uncertain: true);
+          throw invalid('upstreamError', uncertain: true);
         }
         final items = json['data'];
         if (items is! List || items.isEmpty || items.first is! Map) {
-          throw const GenerationFailure('noImage');
+          throw invalid('noImage');
         }
         final item = items.first as Map;
         final b64 = item['b64_json'];
@@ -245,7 +258,7 @@ class _Images {
         }
         final url = item['url'];
         if (url is! String || url.isEmpty) {
-          throw const GenerationFailure('noImage');
+          throw invalid('noImage');
         }
         if (url.length > _urlLimit) {
           throw const GenerationFailure('downloadUrl');
@@ -308,10 +321,16 @@ class _Images {
             continue;
           }
           if (const {401, 403, 404, 410}.contains(response.statusCode)) {
-            throw const GenerationFailure('downloadExpired');
+            throw GenerationFailure(
+              'downloadExpired',
+              diagnostic: await _errorResponse(response),
+            );
           }
           if (response.statusCode != 200) {
-            throw const GenerationFailure('downloadFailed');
+            throw GenerationFailure(
+              'downloadFailed',
+              diagnostic: await _errorResponse(response),
+            );
           }
           return _stage(response, dest, length: _bodyLength(response));
         }
@@ -322,9 +341,13 @@ class _Images {
     } on GenerationFailure catch (e) {
       if (const {'downloadUrl', 'downloadExpired'}.contains(e.code)) {
         service.forgetDownload(dest);
-        throw const GenerationFailure('downloadExpired');
+        throw GenerationFailure('downloadExpired', diagnostic: e.diagnostic);
       }
-      throw GenerationFailure(e.code, download: handle);
+      throw GenerationFailure(
+        e.code,
+        download: handle,
+        diagnostic: e.diagnostic,
+      );
     }
   }
 
