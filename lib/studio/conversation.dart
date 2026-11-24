@@ -28,22 +28,12 @@ class _Batch extends StatelessWidget {
                 final state = c.visibleStatus(row), id = row['id'] as String;
                 final image = c.store.get('images', id);
                 if (state == 'success' && image != null) {
-                  final aspect = _artAspect(image);
-                  final height = (box.maxWidth.clamp(0.0, 476.0) / aspect)
-                      .clamp(0.0, 360.0);
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _ResultImage(
-                        page: page,
-                        image: image,
-                        ids: ids,
-                        width: height * aspect,
-                        height: height,
-                      ),
-                      const SizedBox(height: 4),
-                      _ResultFooter(page: page, batch: batch, image: image),
-                    ],
+                  return _ResultCard(
+                    page: page,
+                    batch: batch,
+                    image: image,
+                    ids: ids,
+                    viewportWidth: box.maxWidth,
                   );
                 }
                 if (const {

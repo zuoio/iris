@@ -1,5 +1,37 @@
 part of 'page.dart';
 
+// Fling speed must not turn a short drag into a page change. The release
+// position selects the nearest card; a spring completes the remaining travel.
+class _CardSnapPhysics extends ScrollPhysics {
+  const _CardSnapPhysics(this.stride, {super.parent});
+  final double stride;
+  @override
+  _CardSnapPhysics applyTo(ScrollPhysics? ancestor) =>
+      _CardSnapPhysics(stride, parent: buildParent(ancestor));
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    if (position.outOfRange || stride <= 0) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+    final target = ((position.pixels / stride).round() * stride).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    final tolerance = toleranceFor(position);
+    if ((target - position.pixels).abs() <= tolerance.distance) return null;
+    return ScrollSpringSimulation(
+      spring,
+      position.pixels,
+      target,
+      0,
+      tolerance: tolerance,
+    );
+  }
+}
+
 class _BatchCarousel extends StatefulWidget {
   const _BatchCarousel({
     required this.page,
@@ -11,105 +43,143 @@ class _BatchCarousel extends StatefulWidget {
   final StudioRow batch;
   final List<StudioRow> images;
   final double width;
+  // Keep a usable footer under portraits, without making the image itself wider.
+  double get cardWidth => images
+      .fold(208.0, (double w, image) {
+        final width = _resultDisplaySize(image, this.width).width;
+        return width > w ? width : w;
+      })
+      .clamp(0.0, width);
+  static const gap = 12.0;
+  double get stride => cardWidth + gap;
   @override
   State<_BatchCarousel> createState() => _BatchCarouselState();
 }
 
 class _BatchCarouselState extends State<_BatchCarousel> {
-  late PageController _pages;
+  late ScrollController _scroll;
   String? _pickedId;
-  int get _index => widget.images
+  int _indexOf(_BatchCarousel w) => w.images
       .indexWhere((r) => r['id'] == _pickedId)
-      .clamp(0, widget.images.length - 1);
-  // Pages share a snapping interval; the image inside each page retains its actual aspect.
-  double get _widest =>
-      widget.images.map(_artAspect).reduce((a, b) => a > b ? a : b);
-  double get _height =>
-      ((widget.width * .88 - 10).clamp(1.0, double.infinity) / _widest).clamp(
-        0.0,
-        180.0,
+      .clamp(0, w.images.length - 1);
+  ScrollController _controller() => ScrollController(
+    initialScrollOffset: _indexOf(widget) * widget.stride,
+    keepScrollOffset: false,
+  )..addListener(_track);
+  void _track() {
+    if (!_scroll.hasClients) return;
+    final i = (_scroll.offset / widget.stride).round().clamp(
+      0,
+      widget.images.length - 1,
+    );
+    if (i != _indexOf(widget)) {
+      setState(() => _pickedId = widget.images[i]['id'] as String);
+    }
+  }
+
+  void _go(int index) {
+    if (!_scroll.hasClients) return;
+    final target = index * widget.stride;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(target);
+    } else {
+      _scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
       );
-  double get _fraction => widget.width <= 0
-      ? 1
-      : ((_height * _widest + 10) / widget.width).clamp(.01, 1.0);
-  PageController _controller() => PageController(
-    initialPage: _index,
-    keepPage: false,
-    viewportFraction: _fraction,
-  );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    _pages = _controller();
+    _scroll = _controller();
   }
 
   @override
   void didUpdateWidget(_BatchCarousel old) {
     super.didUpdateWidget(old);
-    final oldIndex = old.images
-        .indexWhere((r) => r['id'] == _pickedId)
-        .clamp(0, old.images.length - 1);
-    if (_pickedId != null && !widget.images.any((r) => r['id'] == _pickedId)) {
-      _pickedId = null;
-    }
-    // Earlier requests can finish later. Preserve the chosen image, not its old slot.
-    if (_fraction != _pages.viewportFraction || oldIndex != _index) {
-      final previous = _pages;
-      _pages = _controller();
+    final oldIndex = _indexOf(old);
+    if (!widget.images.any((r) => r['id'] == _pickedId)) _pickedId = null;
+    // Re-anchor after a rotation or a late result inserted before the chosen image.
+    if (old.stride != widget.stride || oldIndex != _indexOf(widget)) {
+      final previous = _scroll..removeListener(_track);
+      _scroll = _controller();
       WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     }
   }
 
   @override
   void dispose() {
-    _pages.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final images = widget.images,
-        ids = [for (final image in images) image['id'] as String];
-    final index = _index;
+    final w = widget, images = w.images;
+    final ids = [for (final image in images) image['id'] as String];
+    final index = _indexOf(w), batchId = w.batch['id'];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: _height,
-          child: KeyedSubtree(
-            key: ObjectKey(_pages),
-            child: PageView.builder(
-              key: ValueKey('batch-carousel-${widget.batch['id']}'),
-              controller: _pages,
-              allowImplicitScrolling: true,
-              itemCount: images.length,
-              onPageChanged: (i) => setState(() => _pickedId = ids[i]),
-              itemBuilder: (context, i) => Center(
-                child: _ResultImage(
-                  page: widget.page,
-                  image: images[i],
-                  ids: ids,
-                  width: _height * _artAspect(images[i]),
-                  height: _height,
-                  selected: i == index,
-                  onSelect: () => MediaQuery.disableAnimationsOf(context)
-                      ? _pages.jumpToPage(i)
-                      : _pages.animateToPage(
-                          i,
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOut,
-                        ),
+        if (ids.length > 1)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${index + 1} / ${ids.length}',
+                  style: Theme.of(context).textTheme.labelMedium,
                 ),
               ),
+              IconButton(
+                key: ValueKey('batch-prev-$batchId'),
+                tooltip: w.page.l('上一张', 'Previous image'),
+                onPressed: index > 0 ? () => _go(index - 1) : null,
+                icon: const Icon(Icons.chevron_left, size: 20),
+              ),
+              TextButton.icon(
+                key: ValueKey('batch-next-$batchId'),
+                iconAlignment: IconAlignment.end,
+                onPressed: index + 1 < ids.length ? () => _go(index + 1) : null,
+                icon: const Icon(Icons.chevron_right, size: 20),
+                label: Text(w.page.l('下一张', 'Next')),
+              ),
+            ],
+          ),
+        KeyedSubtree(
+          key: ObjectKey(_scroll),
+          child: SingleChildScrollView(
+            key: ValueKey('batch-carousel-$batchId'),
+            scrollDirection: Axis.horizontal,
+            controller: _scroll,
+            physics: _CardSnapPhysics(
+              w.stride,
+              parent: const ClampingScrollPhysics(),
+            ),
+            padding: EdgeInsets.only(right: w.width - w.cardWidth),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: _BatchCarousel.gap,
+              children: [
+                for (var i = 0; i < images.length; i++)
+                  SizedBox(
+                    key: ValueKey(ids[i]),
+                    width: w.cardWidth,
+                    child: _ResultCard(
+                      page: w.page,
+                      batch: w.batch,
+                      image: images[i],
+                      ids: ids,
+                      viewportWidth: w.width,
+                      selected: i == index,
+                      onSelect: () => _go(i),
+                    ),
+                  ),
+              ],
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        _ResultFooter(
-          page: widget.page,
-          batch: widget.batch,
-          image: images[index],
-          position: '${index + 1} / ${images.length}',
         ),
       ],
     );

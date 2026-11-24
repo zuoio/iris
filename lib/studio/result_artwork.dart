@@ -5,6 +5,52 @@ double _artAspect(StudioRow image) {
   return w is num && h is num && w > 0 && h > 0 ? w / h : 1;
 }
 
+// Both single replies and carousel cards fit the original inside the same box.
+Size _resultDisplaySize(StudioRow image, double viewportWidth) {
+  final aspect = _artAspect(image);
+  final height = (viewportWidth.clamp(0.0, 476.0) / aspect).clamp(0.0, 360.0);
+  return Size(height * aspect, height);
+}
+
+class _ResultCard extends StatelessWidget {
+  const _ResultCard({
+    required this.page,
+    required this.batch,
+    required this.image,
+    required this.ids,
+    required this.viewportWidth,
+    this.selected,
+    this.onSelect,
+  });
+  final _StudioPageState page;
+  final StudioRow batch, image;
+  final List<String> ids;
+  final double viewportWidth;
+  final bool? selected;
+  final VoidCallback? onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = _resultDisplaySize(image, viewportWidth);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _ResultImage(
+          page: page,
+          image: image,
+          ids: ids,
+          width: size.width,
+          height: size.height,
+          selected: selected,
+          onSelect: onSelect,
+        ),
+        const SizedBox(height: 4),
+        _ResultFooter(page: page, batch: batch, image: image),
+      ],
+    );
+  }
+}
+
 class _ResultImage extends StatelessWidget {
   const _ResultImage({
     required this.page,
@@ -93,11 +139,9 @@ class _ResultFooter extends StatefulWidget {
     required this.page,
     required this.batch,
     required this.image,
-    this.position,
   });
   final _StudioPageState page;
   final StudioRow batch, image;
-  final String? position;
   @override
   State<_ResultFooter> createState() => _ResultFooterState();
 }
@@ -224,30 +268,12 @@ class _ResultFooterState extends State<_ResultFooter> {
     return SizedBox(
       width: double.infinity,
       key: ValueKey('result-footer-$id'),
-      child: widget.position == null
-          ? Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              children: [meta, actions],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                meta,
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.position!,
-                        style: theme.textTheme.labelMedium,
-                      ),
-                    ),
-                    actions,
-                  ],
-                ),
-              ],
-            ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        children: [meta, actions],
+      ),
     );
   }
 }
