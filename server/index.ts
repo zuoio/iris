@@ -14,7 +14,8 @@ import {
 import type { AppConfig, GenerateRequest, ProviderInput } from "../shared/types";
 import { serverConfig } from "./config";
 import { AppError, isAppError } from "./errors";
-import { ProviderStore } from "./providerStore";
+import { normalizeProviderBaseUrl, ProviderStore } from "./providerStore";
+import { probeProviderModels } from "./providerProbe";
 import { LibraryStore } from "./store";
 import { requestImage } from "./upstream";
 
@@ -103,6 +104,29 @@ app.get(
   asyncRoute(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json({ providers: providerStore.listPublic() });
+  }),
+);
+
+app.post(
+  "/api/providers/probe",
+  asyncRoute(async (req, res) => {
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+      throw new AppError(400, "INVALID_PROBE_REQUEST", "连接测试参数不正确。");
+    }
+    const source = req.body as Record<string, unknown>;
+    if (source.apiKey !== undefined && typeof source.apiKey !== "string") {
+      throw new AppError(400, "INVALID_API_KEY", "API Key 格式不正确。");
+    }
+    if (typeof source.apiKey === "string" && source.apiKey.trim().length > 4096) {
+      throw new AppError(400, "API_KEY_TOO_LONG", "API Key 过长。");
+    }
+    const providerId = typeof source.providerId === "string" ? source.providerId.trim() : "";
+    const baseUrl = normalizeProviderBaseUrl(source.baseUrl);
+    const draftApiKey = typeof source.apiKey === "string" ? source.apiKey.trim() : "";
+    const apiKey = draftApiKey || (providerId ? providerStore.getStoredApiKey(providerId) : "");
+    const result = await probeProviderModels({ baseUrl, apiKey });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(result);
   }),
 );
 

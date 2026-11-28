@@ -77,6 +77,7 @@ npm start          # 运行生产构建
   - 文生图：`{Base URL}/images/generations`
   - 参考图：`{Base URL}/images/edits`，multipart 字段由 `OPENAI_IMAGE_EDIT_FIELD` 控制，默认 `image[]`
 - 不要把供应商的 Base URL、API Key 或请求细节塞进前端配置响应。
+- 连接测试和模型发现必须通过服务端 `POST /api/providers/probe` 请求 `{Base URL}/models`，不得让浏览器直连第三方接口；优先使用 new-api 返回的 `supported_endpoint_types` 中 `image-generation` 标记识别图像模型。
 - 批量生成由前端对同一提示词扇出 1–4 个独立的 `/api/generate` 请求，结果聚合到同一条助手消息的 `items` 中，由一条 Iris 回复展示全部图片；不要假设服务端支持 `n` 参数。
 - 旧版按图片拆分的批量消息在读取 localStorage 时会合并迁移为 `items` 结构；新增字段时仍需保持旧消息可渲染、可收藏、可删除。
 - 批量结果使用固定显示高度、按图片真实宽高比计算宽度；不要用等宽裁切破坏图片比例。

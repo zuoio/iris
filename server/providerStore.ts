@@ -51,7 +51,7 @@ function cleanName(value: unknown): string {
   return name;
 }
 
-function normalizeBaseUrl(value: unknown): string {
+export function normalizeProviderBaseUrl(value: unknown): string {
   const raw = typeof value === "string" ? value.trim() : "";
   if (!raw) throw new AppError(400, "BASE_URL_REQUIRED", "请填写 Base URL。");
   if (raw.length > MAX_BASE_URL_LENGTH) {
@@ -76,7 +76,7 @@ function normalizeBaseUrl(value: unknown): string {
   }
 
   let pathname = parsed.pathname.replace(/\/+$/, "");
-  pathname = pathname.replace(/\/(?:images\/generations|images\/edits)$/, "");
+  pathname = pathname.replace(/\/(?:images\/generations|images\/edits|models)$/, "");
   parsed.pathname = pathname || "/";
   return parsed.toString().replace(/\/+$/, "");
 }
@@ -345,6 +345,14 @@ export class ProviderStore {
     }
   }
 
+  getStoredApiKey(providerId: string): string {
+    const provider = this.providers.find((item) => item.id === providerId);
+    if (!provider) {
+      throw new AppError(404, "PROVIDER_NOT_FOUND", "供应商不存在。");
+    }
+    return provider.apiKey;
+  }
+
   findForGeneration(providerId: string, modelId: string): ProviderForGeneration {
     const provider = this.providers.find((item) => item.id === providerId);
     if (!provider) {
@@ -382,7 +390,7 @@ export class ProviderStore {
       throw new AppError(400, "INVALID_PROVIDER", "供应商配置格式不正确。");
     }
     const name = cleanName(input.name);
-    const baseUrl = normalizeBaseUrl(input.baseUrl);
+    const baseUrl = normalizeProviderBaseUrl(input.baseUrl);
     const models = normalizeModels(input.models);
     const apiFormat = normalizeApiFormat(input.apiFormat);
     const enabled = input.enabled === undefined ? (existing?.enabled ?? true) : Boolean(input.enabled);

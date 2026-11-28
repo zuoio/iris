@@ -34,6 +34,26 @@ export interface ProvidersResponse {
   providers: ProviderSummary[];
 }
 
+export interface ProviderProbeInput {
+  providerId?: string;
+  baseUrl: string;
+  apiKey?: string;
+}
+
+export interface ProviderProbeModel {
+  id: string;
+  ownedBy?: string;
+  endpointTypes: string[];
+  imageCapable: boolean;
+}
+
+export interface ProviderProbeResult {
+  latencyMs: number;
+  imageModelCount: number;
+  models: ProviderProbeModel[];
+  truncated: boolean;
+}
+
 export interface ModelInfo {
   id: string;
   label: string;

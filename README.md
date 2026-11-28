@@ -9,6 +9,7 @@
 ## 功能
 
 - **多供应商管理**：前端新增、编辑、删除和停用供应商；每个供应商拥有独立的 Base URL、API Key 与模型列表。
+- **连接测试与模型发现**：在供应商设置中直接测试地址和 Key，并通过 `/v1/models` 拉取可用模型。针对 new-api 会优先识别 `supported_endpoint_types` 中带 `image-generation` 的图像模型，勾选后即可添加。
 - **模型选择**：创作台的模型菜单按供应商分组，可随时切换模型；作品会记录生成时使用的供应商与模型。
 - **文生图**：输入提示词，以一问一答的方式生成图片。
 - **批量生成**：同一条提示词可一次生成 1–4 张画面，所有结果聚合在同一条 Iris 回复中，按统一高度和真实比例排列并分别进入作品库；当前对话生成期间仍可新建创作并继续提交任务。
@@ -45,7 +46,7 @@ npm run dev
 1. 打开侧边栏底部的「尚未配置模型服务」，或右上角的设置按钮；
 2. 点击「添加供应商」；
 3. 填写供应商名称、Base URL（例如 `https://api.openai.com/v1`）与 API Key；
-4. 添加该供应商支持的图像模型 ID，例如 `gpt-image-2`；
+4. 点击「测试连接」确认地址与 Key 可用，再点击「获取模型」从供应商的 `/v1/models` 选择图像模型；也可以手动填写模型 ID；
 5. 保存后即可回到创作台选择模型并生成。
 
 `.env` 不是必需项。API Key 可以直接在界面中配置。
@@ -99,7 +100,10 @@ npm run typecheck
 ### 供应商与模型规则
 
 - 当前版本的供应商类型统一为 **OpenAI Images Compatible**：生成请求发往 `{Base URL}/images/generations`，带参考图时发往 `{Base URL}/images/edits`。
-- Base URL 应填写到 `/v1` 为止，不要包含 `/images/...`。
+- Base URL 应填写到 `/v1` 为止，不要包含 `/images/...` 或 `/models`。
+- 「测试连接」和「获取模型」会由服务端携带 API Key 请求 `{Base URL}/models`，密钥不会经过浏览器直连供应商。
+- 针对常见的 [new-api](https://github.com/QuantumNous/new-api) 部署，系统会读取返回模型中的 `supported_endpoint_types`，把带 `image-generation` 的模型标记为图像模型并优先展示。没有该字段的兼容供应商会回退到模型 ID 特征判断。
+- 如果供应商不支持 `/v1/models`，连接测试会提示接口不存在，但仍可关闭模型列表后手动填写模型 ID 并保存。
 - 每个供应商最多 30 个模型；供应商名称不能重复。
 - API Key 可留空，适用于不需要鉴权的本地图像服务。需要鉴权的服务必须填写。
 - 未启用的供应商不会出现在创作台的模型菜单中。
@@ -145,6 +149,7 @@ data/
 | --- | --- | --- |
 | `GET` | `/api/config` | 前端配置、可用模型、默认参数 |
 | `GET` | `/api/providers` | 供应商列表（不含完整 Key） |
+| `POST` | `/api/providers/probe` | 测试供应商连接并拉取 `/v1/models` 模型列表 |
 | `POST` | `/api/providers` | 创建供应商 |
 | `PATCH` | `/api/providers/:id` | 更新供应商；`apiKey` 留空保持不变 |
 | `DELETE` | `/api/providers/:id` | 删除供应商 |

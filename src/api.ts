@@ -6,6 +6,8 @@ import type {
   ImageListResponse,
   ImageRecord,
   ProviderInput,
+  ProviderProbeInput,
+  ProviderProbeResult,
   ProviderSummary,
   ProvidersResponse,
   UploadReferencesResponse,
@@ -63,6 +65,18 @@ export function fetchConfig(): Promise<AppConfig> {
 
 export function fetchProviders(): Promise<ProvidersResponse> {
   return requestJson<ProvidersResponse>("/api/providers", { cache: "no-store" });
+}
+
+export function probeProvider(
+  input: ProviderProbeInput,
+  signal?: AbortSignal,
+): Promise<ProviderProbeResult> {
+  return requestJson<ProviderProbeResult>("/api/providers/probe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    signal,
+  });
 }
 
 export function createProvider(input: ProviderInput): Promise<{ provider: ProviderSummary }> {

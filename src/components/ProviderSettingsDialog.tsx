@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import {
+  Activity,
   AlertCircle,
   Check,
   Eye,
@@ -8,16 +9,31 @@ import {
   ImageIcon,
   KeyRound,
   Layers,
+  List,
   Loader2,
   Plus,
   Save,
+  Search,
   Server,
   Trash2,
   X,
 } from "lucide-react";
-import type { ProviderInput, ProviderModel, ProviderSummary } from "../../shared/types";
-import { createProvider, deleteProvider, fetchProviders, updateProvider } from "../api";
-import { errorMessage } from "../lib/format";
+import type {
+  ProviderInput,
+  ProviderModel,
+  ProviderProbeModel,
+  ProviderProbeResult,
+  ProviderSummary,
+} from "../../shared/types";
+import {
+  ClientApiError,
+  createProvider,
+  deleteProvider,
+  fetchProviders,
+  probeProvider,
+  updateProvider,
+} from "../api";
+import { errorMessage, isAbortError } from "../lib/format";
 import type { ToastTone } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -43,6 +59,11 @@ type PendingAction =
   | { type: "close" }
   | { type: "add" }
   | { type: "select"; id: string };
+
+interface ProbeFailure {
+  message: string;
+  detail?: string;
+}
 
 function providerFromSummary(provider: ProviderSummary): DraftProvider {
   return {
@@ -96,6 +117,8 @@ export function ProviderSettingsDialog({
   const closeRef = useRef<HTMLButtonElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const modelInputRef = useRef<HTMLInputElement>(null);
+  const discoveryRef = useRef<HTMLDivElement>(null);
+  const formScrollRef = useRef<HTMLDivElement>(null);
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -109,8 +132,51 @@ export function ProviderSettingsDialog({
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProviderSummary | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [probing, setProbing] = useState(false);
+  const [probeResult, setProbeResult] = useState<ProviderProbeResult | null>(null);
+  const [probeError, setProbeError] = useState<ProbeFailure | null>(null);
+  const [probeSource, setProbeSource] = useState<string | null>(null);
+  const [discoveryOpen, setDiscoveryOpen] = useState(false);
+  const [discoveryFilter, setDiscoveryFilter] = useState<"image" | "all">("image");
+  const [discoveryQuery, setDiscoveryQuery] = useState("");
+  const [discoverySelected, setDiscoverySelected] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const probeAbortRef = useRef<AbortController | null>(null);
+  const probeRequestRef = useRef(0);
 
   const selectedProvider = providers.find((provider) => provider.id === selectedId) ?? null;
+  const configuredModelIds = useMemo(
+    () => new Set((draft?.models ?? []).map((model) => model.id)),
+    [draft?.models],
+  );
+  const currentProbeSource = draft
+    ? [
+        draft.id ?? "new",
+        draft.baseUrl.trim(),
+        draft.apiKey.trim(),
+        draft.hasApiKey ? "saved" : "none",
+      ].join("|")
+    : "";
+  const availableDiscoveredModels = useMemo(() => {
+    if (!probeResult) return [];
+    const query = discoveryQuery.trim().toLowerCase();
+    return probeResult.models.filter((model) => {
+      if (discoveryFilter === "image" && !model.imageCapable) return false;
+      if (!query) return true;
+      return (
+        model.id.toLowerCase().includes(query) ||
+        (model.ownedBy?.toLowerCase().includes(query) ?? false)
+      );
+    });
+  }, [probeResult, discoveryFilter, discoveryQuery]);
+  const selectableDiscoveredModels = availableDiscoveredModels.filter(
+    (model) => !configuredModelIds.has(model.id),
+  );
+  const allVisibleSelected =
+    selectableDiscoveredModels.length > 0 &&
+    selectableDiscoveredModels.every((model) => discoverySelected.has(model.id));
+  const canProbe = Boolean(draft?.baseUrl.trim()) && !saving && !probing;
 
   const dirty = useMemo(() => {
     if (!draft) return false;
@@ -127,7 +193,22 @@ export function ProviderSettingsDialog({
     );
   }, [draft, modelInput, selectedProvider]);
 
+  const clearProbeState = () => {
+    probeRequestRef.current += 1;
+    probeAbortRef.current?.abort();
+    probeAbortRef.current = null;
+    setProbing(false);
+    setProbeResult(null);
+    setProbeError(null);
+    setProbeSource(null);
+    setDiscoveryOpen(false);
+    setDiscoveryFilter("image");
+    setDiscoveryQuery("");
+    setDiscoverySelected(new Set());
+  };
+
   const applySelect = (provider: ProviderSummary) => {
+    clearProbeState();
     setSelectedId(provider.id);
     setIsNew(false);
     setDraft(providerFromSummary(provider));
@@ -137,6 +218,7 @@ export function ProviderSettingsDialog({
   };
 
   const startNew = () => {
+    clearProbeState();
     setSelectedId(null);
     setIsNew(true);
     setDraft(emptyDraft());
@@ -144,6 +226,127 @@ export function ProviderSettingsDialog({
     setShowKey(false);
     setModelInput("");
     window.setTimeout(() => nameInputRef.current?.focus(), 40);
+  };
+
+  const runProbe = async (openModels: boolean) => {
+    if (!draft || saving || probing) return;
+    const baseUrl = draft.baseUrl.trim();
+    if (!baseUrl) {
+      setProbeError({ message: "请先填写 Base URL。" });
+      setProbeResult(null);
+      setDiscoveryOpen(false);
+      return;
+    }
+
+    if (probeResult && probeSource === currentProbeSource) {
+      if (openModels) {
+        setDiscoveryOpen(true);
+        setDiscoveryFilter(probeResult.imageModelCount > 0 ? "image" : "all");
+        setDiscoveryQuery("");
+        setDiscoverySelected(new Set());
+      }
+      return;
+    }
+
+    probeRequestRef.current += 1;
+    const requestId = probeRequestRef.current;
+    probeAbortRef.current?.abort();
+    const controller = new AbortController();
+    probeAbortRef.current = controller;
+    setProbing(true);
+    setProbeError(null);
+    setProbeResult(null);
+    setProbeSource(null);
+    setDiscoveryOpen(false);
+
+    try {
+      const result = await probeProvider(
+        {
+          ...(draft.id ? { providerId: draft.id } : {}),
+          baseUrl,
+          ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+        },
+        controller.signal,
+      );
+      if (probeRequestRef.current !== requestId) return;
+      setProbeResult(result);
+      setProbeSource(currentProbeSource);
+      if (openModels) {
+        setDiscoveryOpen(true);
+        setDiscoveryFilter(result.imageModelCount > 0 ? "image" : "all");
+        setDiscoveryQuery("");
+        setDiscoverySelected(new Set());
+      }
+    } catch (reason) {
+      if (probeRequestRef.current !== requestId || isAbortError(reason)) return;
+      setProbeResult(null);
+      setProbeSource(null);
+      setDiscoveryOpen(false);
+      setProbeError(
+        reason instanceof ClientApiError
+          ? { message: reason.message, detail: reason.detail }
+          : { message: errorMessage(reason) },
+      );
+    } finally {
+      if (probeRequestRef.current === requestId) {
+        setProbing(false);
+        probeAbortRef.current = null;
+      }
+    }
+  };
+
+  const toggleDiscovered = (model: ProviderProbeModel) => {
+    if (configuredModelIds.has(model.id)) return;
+    setDiscoverySelected((current) => {
+      const next = new Set(current);
+      if (next.has(model.id)) next.delete(model.id);
+      else next.add(model.id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    setDiscoverySelected((current) => {
+      const next = new Set(current);
+      if (allVisibleSelected) {
+        for (const model of selectableDiscoveredModels) next.delete(model.id);
+      } else {
+        for (const model of selectableDiscoveredModels) next.add(model.id);
+      }
+      return next;
+    });
+  };
+
+  const addSelectedDiscoveredModels = () => {
+    if (!draft || !probeResult || discoverySelected.size === 0) return;
+    const modelsToAdd = probeResult.models.filter(
+      (model) => discoverySelected.has(model.id) && !configuredModelIds.has(model.id),
+    );
+    if (modelsToAdd.length === 0) return;
+    const remaining = 30 - draft.models.length;
+    if (modelsToAdd.length > remaining) {
+      setFormError(
+        remaining > 0
+          ? `最多还能添加 ${remaining} 个模型，请减少选择。`
+          : "每个供应商最多添加 30 个模型。",
+      );
+      return;
+    }
+    setDraft({
+      ...draft,
+      models: [...draft.models, ...modelsToAdd.map((model) => ({ id: model.id }))],
+    });
+    setDiscoverySelected(new Set());
+    setFormError(null);
+    notify(`已添加 ${modelsToAdd.length} 个模型，保存后生效`, "success");
+  };
+
+  const handleFetchModels = () => {
+    if (discoveryOpen) {
+      setDiscoveryOpen(false);
+      return;
+    }
+    void runProbe(true);
   };
 
   const applyPendingAction = (action: PendingAction) => {
@@ -169,6 +372,7 @@ export function ProviderSettingsDialog({
   };
 
   useEffect(() => {
+    clearProbeState();
     if (!open) {
       setLoading(false);
       setLoadError(null);
@@ -203,6 +407,29 @@ export function ProviderSettingsDialog({
       cancelled = true;
     };
   }, [open, reloadToken]);
+
+  useEffect(() => {
+    return () => {
+      probeRequestRef.current += 1;
+      probeAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open || !discoveryOpen) return;
+    const timer = window.setTimeout(() => {
+      const scroller = formScrollRef.current;
+      const panel = discoveryRef.current;
+      if (!scroller || !panel) return;
+      const offset =
+        panel.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      scroller.scrollTo({
+        top: Math.max(0, scroller.scrollTop + offset - 8),
+        behavior: "smooth",
+      });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [open, discoveryOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -251,6 +478,12 @@ export function ProviderSettingsDialog({
       return false;
     }
     setDraft({ ...draft, models: [...draft.models, { id }] });
+    setDiscoverySelected((current) => {
+      if (!current.has(id)) return current;
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
     setModelInput("");
     setFormError(null);
     window.setTimeout(() => modelInputRef.current?.focus(), 20);
@@ -333,6 +566,7 @@ export function ProviderSettingsDialog({
       setDraft(providerFromSummary(saved));
       setModelInput("");
       setShowKey(false);
+      clearProbeState();
       notify(draft.id ? "供应商配置已保存" : "供应商已添加", "success");
       await onChanged();
     } catch (reason) {
@@ -481,7 +715,7 @@ export function ProviderSettingsDialog({
                 </div>
               ) : (
                 <form className="provider-form" onSubmit={(event) => void handleSave(event)}>
-                  <div className="provider-form-scroll">
+                  <div className="provider-form-scroll" ref={formScrollRef}>
                   <div className="provider-form-head">
                     <div className="provider-form-identity">
                       <ProviderAvatar name={draft.name} large />
@@ -566,16 +800,20 @@ export function ProviderSettingsDialog({
                           id="provider-base-url"
                           className="provider-input has-icon"
                           value={draft.baseUrl}
-                          onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })}
+                          onChange={(event) => {
+                            setDraft({ ...draft, baseUrl: event.target.value });
+                            clearProbeState();
+                          }}
                           placeholder="https://api.openai.com/v1"
                           spellCheck={false}
                           autoComplete="off"
-                          disabled={saving}
+                          disabled={saving || probing}
                         />
                       </div>
                       <span className="provider-field-hint">
-                        填写包含 <code>/v1</code> 的接口根地址，系统会自动拼接
-                        <code>/images/generations</code> 与 <code>/images/edits</code>。
+                        填写包含 <code>/v1</code> 的接口根地址；图像请求会拼接
+                        <code>/images/generations</code> 与 <code>/images/edits</code>，
+                        连接测试会请求 <code>/v1/models</code>。
                       </span>
                     </div>
 
@@ -596,7 +834,10 @@ export function ProviderSettingsDialog({
                           className="provider-input has-icon has-action"
                           type={showKey ? "text" : "password"}
                           value={draft.apiKey}
-                          onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
+                          onChange={(event) => {
+                            setDraft({ ...draft, apiKey: event.target.value });
+                            clearProbeState();
+                          }}
                           placeholder={
                             draft.hasApiKey
                               ? `已保存 ${draft.keyHint ?? "••••••••"}，留空保持不变`
@@ -604,7 +845,7 @@ export function ProviderSettingsDialog({
                           }
                           spellCheck={false}
                           autoComplete="new-password"
-                          disabled={saving}
+                          disabled={saving || probing}
                         />
                         <button
                           type="button"
@@ -621,13 +862,218 @@ export function ProviderSettingsDialog({
                         也不会出现在前端网络响应中。部分本地服务可留空。
                       </span>
                     </div>
+
+                    <div className="provider-probe">
+                      <div className="provider-probe-row">
+                        <button
+                          type="button"
+                          className="provider-probe-button"
+                          onClick={() => void runProbe(false)}
+                          disabled={!canProbe}
+                          title={
+                            !draft.baseUrl.trim()
+                              ? "请先填写 Base URL"
+                              : "测试供应商地址与 API Key"
+                          }
+                        >
+                          {probing ? (
+                            <Loader2 size={14} className="spin" />
+                          ) : (
+                            <Activity size={14} />
+                          )}
+                          {probing
+                            ? "正在测试…"
+                            : probeResult || probeError
+                              ? "重新测试"
+                              : "测试连接"}
+                        </button>
+                        {probeResult && (
+                          <span className="provider-probe-status is-success">
+                            <Check size={12} />
+                            连接正常 · {probeResult.latencyMs} ms · {probeResult.models.length}
+                            {probeResult.truncated ? "+" : ""} 个模型
+                          </span>
+                        )}
+                        {probeError && (
+                          <span
+                            className="provider-probe-status is-error"
+                            title={probeError.detail}
+                          >
+                            <AlertCircle size={12} />
+                            {probeError.message}
+                          </span>
+                        )}
+                      </div>
+                      {probeError?.detail && (
+                        <p className="provider-probe-detail" title={probeError.detail}>
+                          {probeError.detail}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   <div className="provider-form-section">
                     <div className="provider-section-title">
                       <span>模型列表</span>
-                      <span className="provider-model-counter">{draft.models.length}/30</span>
+                      <div className="provider-model-tools">
+                        <span className="provider-model-counter">{draft.models.length}/30</span>
+                        <button
+                          type="button"
+                          className={`provider-fetch-button ${discoveryOpen ? "is-open" : ""}`}
+                          onClick={handleFetchModels}
+                          disabled={!canProbe}
+                          title={
+                            !draft.baseUrl.trim()
+                              ? "请先填写 Base URL"
+                              : "从供应商获取可用模型"
+                          }
+                        >
+                          {probing ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <List size={13} />
+                          )}
+                          {discoveryOpen ? "收起" : "获取模型"}
+                        </button>
+                      </div>
                     </div>
+
+                    {discoveryOpen && probeResult && (
+                      <div className="provider-discovery" ref={discoveryRef}>
+                        <div className="provider-discovery-head">
+                          <div>
+                            <strong>可用模型</strong>
+                            <span>
+                              发现 {probeResult.models.length}
+                              {probeResult.truncated ? "+" : ""} 个模型
+                              {probeResult.imageModelCount > 0
+                                ? `，其中 ${probeResult.imageModelCount} 个支持图像生成`
+                                : "，未发现明确标记的图像模型"}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="provider-discovery-close"
+                            onClick={() => setDiscoveryOpen(false)}
+                            aria-label="关闭模型列表"
+                            title="关闭模型列表"
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+
+                        <div className="provider-discovery-controls">
+                          {probeResult.imageModelCount > 0 && (
+                            <div className="provider-discovery-tabs">
+                              <button
+                                type="button"
+                                className={discoveryFilter === "image" ? "is-active" : ""}
+                                onClick={() => setDiscoveryFilter("image")}
+                                aria-pressed={discoveryFilter === "image"}
+                              >
+                                图像 {probeResult.imageModelCount}
+                              </button>
+                              <button
+                                type="button"
+                                className={discoveryFilter === "all" ? "is-active" : ""}
+                                onClick={() => setDiscoveryFilter("all")}
+                                aria-pressed={discoveryFilter === "all"}
+                              >
+                                全部 {probeResult.models.length}
+                                {probeResult.truncated ? "+" : ""}
+                              </button>
+                            </div>
+                          )}
+                          <label className="provider-discovery-search">
+                            <Search size={14} aria-hidden="true" />
+                            <input
+                              type="search"
+                              value={discoveryQuery}
+                              onChange={(event) => setDiscoveryQuery(event.target.value)}
+                              placeholder="搜索模型 ID 或渠道"
+                              aria-label="搜索可用模型"
+                            />
+                            {discoveryQuery && (
+                              <button
+                                type="button"
+                                onClick={() => setDiscoveryQuery("")}
+                                aria-label="清空模型搜索"
+                                title="清空"
+                              >
+                                <X size={12} />
+                              </button>
+                            )}
+                          </label>
+                        </div>
+
+                        <div className="provider-discovery-list">
+                          {availableDiscoveredModels.length === 0 ? (
+                            <div className="provider-discovery-empty">
+                              <ImageIcon size={17} />
+                              <span>
+                                {probeResult.models.length === 0
+                                  ? "供应商没有返回可用模型，请检查 API Key 权限。"
+                                  : "没有匹配的模型。"}
+                              </span>
+                            </div>
+                          ) : (
+                            availableDiscoveredModels.map((model) => {
+                              const added = configuredModelIds.has(model.id);
+                              const checked = added || discoverySelected.has(model.id);
+                              return (
+                                <label
+                                  className={`provider-discovery-row ${added ? "is-added" : ""}`}
+                                  key={model.id}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    disabled={added}
+                                    onChange={() => toggleDiscovered(model)}
+                                  />
+                                  <span className="provider-discovery-copy">
+                                    <strong>{model.id}</strong>
+                                    {model.ownedBy && <small>{model.ownedBy}</small>}
+                                  </span>
+                                  {model.imageCapable && (
+                                    <span className="provider-model-tag">图像</span>
+                                  )}
+                                  {added && (
+                                    <span className="provider-discovery-added">已添加</span>
+                                  )}
+                                </label>
+                              );
+                            })
+                          )}
+                        </div>
+
+                        <div className="provider-discovery-footer">
+                          <span>已选择 {discoverySelected.size} 个</span>
+                          <div className="provider-discovery-actions">
+                            <button
+                              type="button"
+                              className="provider-discovery-selectall"
+                              onClick={toggleSelectAllVisible}
+                              disabled={selectableDiscoveredModels.length === 0}
+                            >
+                              {allVisibleSelected ? "取消全选" : "全选当前"}
+                            </button>
+                            <button
+                              type="button"
+                              className="button button-primary provider-discovery-add"
+                              onClick={addSelectedDiscoveredModels}
+                              disabled={discoverySelected.size === 0}
+                            >
+                              <Plus size={13} />
+                              添加所选
+                              {discoverySelected.size > 0
+                                ? ` (${discoverySelected.size})`
+                                : ""}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="provider-models">
                       {draft.models.length === 0 ? (
@@ -689,7 +1135,8 @@ export function ProviderSettingsDialog({
                       </button>
                     </div>
                     <span className="provider-field-hint">
-                      使用供应商提供的图像模型 ID。可在创作台的模型菜单中切换。
+                      可从供应商的 <code>/v1/models</code> 自动获取模型，也可手动填写 ID。
+                      图像模型会优先显示，并可在创作台的模型菜单中切换。
                     </span>
                   </div>
 
