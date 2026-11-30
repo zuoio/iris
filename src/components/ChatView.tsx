@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -18,7 +19,7 @@ import {
   RotateCcw,
   Star,
 } from "lucide-react";
-import { computeSize } from "../../shared/constants";
+import { computeSize, getRatio } from "../../shared/constants";
 import type { AppConfig, ImageRecord, ImageReference } from "../../shared/types";
 import {
   copyText,
@@ -44,6 +45,7 @@ import type {
 import { uploadReferences } from "../api";
 import { BrandMark } from "./BrandMark";
 import { Composer } from "./Composer";
+import { ImageLightbox } from "./ImageLightbox";
 
 interface ChatViewProps {
   session: ChatSession;
@@ -276,7 +278,7 @@ function ImageActions({
   return (
     <div className="result-actions">
       <div className="result-meta">
-        <span>{image.ratio}</span>
+        <span>{getRatio(image.ratio).label}</span>
         <span className="meta-separator">·</span>
         <span>{formatDimensions(image.width, image.height)} px</span>
         <span className="meta-separator">·</span>
@@ -329,11 +331,13 @@ function ImageActions({
 function ResultImage({
   image,
   onMediaLoad,
+  onPreview,
   fixedHeight = false,
   maxWidth = SINGLE_RESULT_MAX_WIDTH,
 }: {
   image: ImageRecord;
   onMediaLoad: () => void;
+  onPreview: () => void;
   /** Batch cells keep a shared height while the width follows the real aspect ratio. */
   fixedHeight?: boolean;
   maxWidth?: number;
@@ -359,20 +363,20 @@ function ResultImage({
       <div className="result-media result-media-failed" style={style}>
         <AlertCircle size={22} />
         <span>图片加载失败</span>
-        <a href={image.url} target="_blank" rel="noreferrer">
-          尝试打开原图
-        </a>
+        <button type="button" className="result-media-retry" onClick={onPreview}>
+          尝试预览原图
+        </button>
       </div>
     );
   }
 
   return (
-    <a
+    <button
+      type="button"
       className={`result-media ${loaded ? "is-loaded" : "is-loading"}`}
       style={style}
-      href={image.url}
-      target="_blank"
-      rel="noreferrer"
+      onClick={onPreview}
+      aria-label={`查看原图：${image.prompt.slice(0, 48)}`}
       title="查看原图"
     >
       {!loaded && <span className="media-shimmer" />}
@@ -388,7 +392,7 @@ function ResultImage({
       <span className="media-open-hint">
         查看原图 <ArrowUpRight size={13} />
       </span>
-    </a>
+    </button>
   );
 }
 
@@ -404,6 +408,10 @@ function GeneratingMessage({
   const batchLabel = getBatchPositionLabel(message);
   const aspect = width / height;
   const maxWidth = displayWidthForAspect(aspect, GENERATING_MAX_WIDTH);
+  const caption =
+    message.request.ratio === "auto"
+      ? "自动 · 由模型决定"
+      : `${getRatio(message.request.ratio).label} · ${width} × ${height}`;
 
   return (
     <div className="message message-assistant">
@@ -426,7 +434,7 @@ function GeneratingMessage({
           </span>
         </div>
         <span className="generation-caption" aria-hidden="true">
-          {message.request.ratio} · {width} × {height}
+          {caption}
         </span>
         {batchLabel && (
           <span className="assistant-batch-pill generation-batch-pill">{batchLabel}</span>
@@ -450,6 +458,10 @@ function BatchGeneratingCell({
   // to the assistant message time.
   const seconds = useElapsedSeconds(item.startedAt ?? message.createdAt);
   const aspect = width / height;
+  const caption =
+    message.request.ratio === "auto"
+      ? "自动 · 由模型决定"
+      : `${getRatio(message.request.ratio).label} · ${width} × ${height}`;
   const style: CSSProperties = single
     ? {
         width: "100%",
@@ -475,7 +487,7 @@ function BatchGeneratingCell({
           </span>
         </div>
         <span className="generation-caption" aria-hidden="true">
-          {message.request.ratio} · {width} × {height}
+          {caption}
         </span>
       </div>
     </div>
@@ -524,6 +536,7 @@ function BatchDoneCell({
   single,
   onToggleFavorite,
   onUseAsReference,
+  onPreview,
   notify,
   onMediaLoad,
 }: {
@@ -532,6 +545,7 @@ function BatchDoneCell({
   single: boolean;
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onUseAsReference: (image: ImageRecord) => Promise<void>;
+  onPreview: (image: ImageRecord) => void;
   notify: (message: string, tone?: ToastTone) => void;
   onMediaLoad: () => void;
 }) {
@@ -578,6 +592,7 @@ function BatchDoneCell({
       <ResultImage
         image={image}
         onMediaLoad={onMediaLoad}
+        onPreview={() => onPreview(image)}
         fixedHeight={!single}
         maxWidth={SINGLE_RESULT_MAX_WIDTH}
       />
@@ -602,6 +617,7 @@ function GroupedAssistantMessage({
   onRetry,
   onToggleFavorite,
   onUseAsReference,
+  onPreview,
   notify,
   onMediaLoad,
 }: {
@@ -611,6 +627,7 @@ function GroupedAssistantMessage({
   onRetry: (itemId: string) => void;
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onUseAsReference: (image: ImageRecord) => Promise<void>;
+  onPreview: (image: ImageRecord) => void;
   notify: (message: string, tone?: ToastTone) => void;
   onMediaLoad: () => void;
 }) {
@@ -651,6 +668,7 @@ function GroupedAssistantMessage({
                 single={single}
                 onToggleFavorite={onToggleFavorite}
                 onUseAsReference={onUseAsReference}
+                onPreview={onPreview}
                 notify={notify}
                 onMediaLoad={onMediaLoad}
               />
@@ -675,6 +693,7 @@ function AssistantMessage({
   onRetry,
   onToggleFavorite,
   onUseAsReference,
+  onPreview,
   notify,
   onMediaLoad,
 }: {
@@ -683,6 +702,7 @@ function AssistantMessage({
   onRetry: (itemId?: string) => void;
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onUseAsReference: (image: ImageRecord) => Promise<void>;
+  onPreview: (image: ImageRecord) => void;
   notify: (message: string, tone?: ToastTone) => void;
   onMediaLoad: () => void;
 }) {
@@ -699,6 +719,7 @@ function AssistantMessage({
         onRetry={onRetry}
         onToggleFavorite={onToggleFavorite}
         onUseAsReference={onUseAsReference}
+        onPreview={onPreview}
         notify={notify}
         onMediaLoad={onMediaLoad}
       />
@@ -744,6 +765,8 @@ function AssistantMessage({
     }
   };
 
+  const resultImage = message.image;
+
   return (
     <div className="message message-assistant">
       <div className="assistant-message-head">
@@ -754,7 +777,7 @@ function AssistantMessage({
         <span className="assistant-time">{formatRelativeTime(message.createdAt)}</span>
       </div>
 
-      {message.status === "error" || !message.image ? (
+      {message.status === "error" || !resultImage ? (
         <div className="result-error">
           <span className="result-error-icon">
             <AlertCircle size={19} strokeWidth={1.8} />
@@ -780,10 +803,14 @@ function AssistantMessage({
         </div>
       ) : (
         <>
-          <ResultImage image={message.image} onMediaLoad={onMediaLoad} />
+          <ResultImage
+            image={resultImage}
+            onMediaLoad={onMediaLoad}
+            onPreview={() => onPreview(resultImage)}
+          />
           <div className="result-content" style={{ maxWidth: `${SINGLE_RESULT_MAX_WIDTH}px` }}>
             <ImageActions
-              image={message.image}
+              image={resultImage}
               favoriteBusy={favoriteBusy}
               referenceBusy={referenceBusy}
               onFavorite={() => void handleFavorite()}
@@ -811,11 +838,22 @@ export function ChatView({
 }: ChatViewProps) {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [viewerImageId, setViewerImageId] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
   const previewUrlsRef = useRef<Set<string>>(new Set());
+  const viewerImage = useMemo(() => {
+    if (!viewerImageId) return null;
+    for (const message of session.messages) {
+      if (message.role !== "assistant") continue;
+      if (message.image?.id === viewerImageId) return message.image;
+      const item = message.items?.find((entry) => entry.image?.id === viewerImageId);
+      if (item?.image) return item.image;
+    }
+    return null;
+  }, [session.messages, viewerImageId]);
   const hasMessages = session.messages.length > 0;
   const lastMessage = session.messages[session.messages.length - 1];
   const lastAssistantStatus =
@@ -1097,6 +1135,7 @@ export function ChatView({
                   onRetry={(itemId) => onRetry(session.id, message.id, itemId)}
                   onToggleFavorite={onToggleFavorite}
                   onUseAsReference={handleUseAsReference}
+                  onPreview={(image) => setViewerImageId(image.id)}
                   notify={notify}
                   onMediaLoad={scrollToBottomIfNeeded}
                 />
@@ -1125,6 +1164,22 @@ export function ChatView({
           />
         </div>
       </div>
+
+      {viewerImage && (
+        <ImageLightbox
+          image={viewerImage}
+          index={0}
+          total={1}
+          config={config}
+          canGoPrev={false}
+          canGoNext={false}
+          onPrev={() => undefined}
+          onNext={() => undefined}
+          onClose={() => setViewerImageId(null)}
+          onFavorite={onToggleFavorite}
+          notify={notify}
+        />
+      )}
     </section>
   );
 }

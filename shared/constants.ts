@@ -1,4 +1,4 @@
-export type RatioId = "1:1" | "4:3" | "3:2" | "16:9" | "9:16" | "2:3" | "3:4";
+export type RatioId = "auto" | "1:1" | "4:3" | "3:2" | "16:9" | "9:16" | "2:3" | "3:4";
 export type ResolutionId = "1k" | "2k" | "4k";
 export type QualityId = "auto" | "low" | "medium" | "high";
 
@@ -8,6 +8,8 @@ export interface RatioOption {
   width: number;
   height: number;
   hint: string;
+  /** Dimensions are chosen by the model; width/height are UI fallbacks only. */
+  automatic?: boolean;
 }
 
 export interface ResolutionOption {
@@ -25,6 +27,7 @@ export interface QualityOption {
 }
 
 export const RATIO_OPTIONS: RatioOption[] = [
+  { id: "auto", label: "自动", width: 1, height: 1, hint: "由模型决定", automatic: true },
   { id: "1:1", label: "1:1", width: 1, height: 1, hint: "方形" },
   { id: "4:3", label: "4:3", width: 4, height: 3, hint: "横向" },
   { id: "3:2", label: "3:2", width: 3, height: 2, hint: "横向" },
@@ -70,7 +73,11 @@ export const DEFAULT_RATIO: RatioId = "1:1";
 export const DEFAULT_RESOLUTION: ResolutionId = "1k";
 
 export function getRatio(id: RatioId): RatioOption {
-  return RATIO_OPTIONS.find((item) => item.id === id) ?? RATIO_OPTIONS[0];
+  return (
+    RATIO_OPTIONS.find((item) => item.id === id) ??
+    RATIO_OPTIONS.find((item) => item.id === DEFAULT_RATIO) ??
+    RATIO_OPTIONS[0]
+  );
 }
 
 export function getResolution(id: ResolutionId): ResolutionOption {
@@ -92,6 +99,12 @@ export function computeSize(ratioId: RatioId, resolutionId: ResolutionId): {
   height: number;
   size: string;
 } {
+  if (ratioId === "auto") {
+    // `size=auto` lets the model pick dimensions. The returned numbers are only
+    // a 1:1 placeholder for generation previews and never sent as the size.
+    return { width: 1024, height: 1024, size: "auto" };
+  }
+
   const ratio = getRatio(ratioId);
   const resolution = getResolution(resolutionId);
   const aspect = ratio.width / ratio.height;

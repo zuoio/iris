@@ -25,6 +25,7 @@ import {
   RATIO_OPTIONS,
   RESOLUTION_OPTIONS,
   computeSize,
+  getRatio,
   type QualityId,
 } from "../../shared/constants";
 import type { AppConfig, ModelInfo } from "../../shared/types";
@@ -95,6 +96,8 @@ export function Composer({
     activeModel?.qualities.includes(quality.id),
   );
   const dimensions = computeSize(settings.ratio, settings.resolution);
+  const isAutoRatio = settings.ratio === "auto";
+  const ratioLabel = getRatio(settings.ratio).label;
   const uploading = attachments.some((attachment) => attachment.status === "uploading");
   const failedAttachment = attachments.some((attachment) => attachment.status === "error");
   const canSubmit =
@@ -473,8 +476,10 @@ export function Composer({
               >
                 <Frame size={14} strokeWidth={1.8} />
                 <span className="tool-label">
-                  {settings.ratio}
-                  <span className="tool-label-dim"> · {settings.resolution.toUpperCase()}</span>
+                  {ratioLabel}
+                  {!isAutoRatio && (
+                    <span className="tool-label-dim"> · {settings.resolution.toUpperCase()}</span>
+                  )}
                 </span>
                 <ChevronDown size={13} className="tool-chevron" />
               </button>
@@ -499,7 +504,7 @@ export function Composer({
                   <div className="canvas-section">
                     <div className="canvas-section-head">
                       <span>比例</span>
-                      <span className="canvas-readout">{settings.ratio}</span>
+                      <span className="canvas-readout">{ratioLabel}</span>
                     </div>
                     <div className="ratio-grid">
                       {RATIO_OPTIONS.map((ratio) => {
@@ -517,10 +522,14 @@ export function Composer({
                             title={`${ratio.label} · ${ratio.hint}`}
                           >
                             <span className="ratio-glyph-wrap">
-                              <span
-                                className="ratio-glyph"
-                                style={{ width: `${glyphWidth}px`, height: `${glyphHeight}px` }}
-                              />
+                              {ratio.automatic ? (
+                                <span className="ratio-glyph is-auto" />
+                              ) : (
+                                <span
+                                  className="ratio-glyph"
+                                  style={{ width: `${glyphWidth}px`, height: `${glyphHeight}px` }}
+                                />
+                              )}
                             </span>
                             <span>{ratio.label}</span>
                           </button>
@@ -532,35 +541,44 @@ export function Composer({
                   <div className="canvas-section">
                     <div className="canvas-section-head">
                       <span>分辨率</span>
-                      <span className="canvas-readout">{dimensions.width} × {dimensions.height} px</span>
+                      <span className="canvas-readout">
+                        {isAutoRatio ? "由模型决定" : `${dimensions.width} × ${dimensions.height} px`}
+                      </span>
                     </div>
-                    <div className="resolution-list">
-                      {RESOLUTION_OPTIONS.map((resolution) => {
-                        const size = computeSize(settings.ratio, resolution.id);
-                        return (
-                          <button
-                            key={resolution.id}
-                            type="button"
-                            className={`resolution-option ${settings.resolution === resolution.id ? "is-selected" : ""}`}
-                            onClick={() =>
-                              onSettingsChange({ ...settings, resolution: resolution.id })
-                            }
-                            aria-pressed={settings.resolution === resolution.id}
-                          >
-                            <span className="resolution-copy">
-                              <strong>{resolution.label}</strong>
-                              <small>{resolution.hint}</small>
-                            </span>
-                            <span className="resolution-size">
-                              {size.width} × {size.height}
-                            </span>
-                            {settings.resolution === resolution.id && (
-                              <Check size={14} className="resolution-check" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {isAutoRatio ? (
+                      <div className="canvas-auto-note">
+                        <Sparkles size={14} aria-hidden="true" />
+                        <span>自动比例会将尺寸交由模型决定，分辨率选项暂不生效。</span>
+                      </div>
+                    ) : (
+                      <div className="resolution-list">
+                        {RESOLUTION_OPTIONS.map((resolution) => {
+                          const size = computeSize(settings.ratio, resolution.id);
+                          return (
+                            <button
+                              key={resolution.id}
+                              type="button"
+                              className={`resolution-option ${settings.resolution === resolution.id ? "is-selected" : ""}`}
+                              onClick={() =>
+                                onSettingsChange({ ...settings, resolution: resolution.id })
+                              }
+                              aria-pressed={settings.resolution === resolution.id}
+                            >
+                              <span className="resolution-copy">
+                                <strong>{resolution.label}</strong>
+                                <small>{resolution.hint}</small>
+                              </span>
+                              <span className="resolution-size">
+                                {size.width} × {size.height}
+                              </span>
+                              {settings.resolution === resolution.id && (
+                                <Check size={14} className="resolution-check" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {availableQualities.length > 1 && (
@@ -588,7 +606,11 @@ export function Composer({
 
                   <div className="canvas-summary">
                     <span>预计输出</span>
-                    <strong>{dimensions.width} × {dimensions.height} px</strong>
+                    <strong>
+                      {isAutoRatio
+                        ? "由模型决定"
+                        : `${dimensions.width} × ${dimensions.height} px`}
+                    </strong>
                   </div>
                 </div>
               )}
