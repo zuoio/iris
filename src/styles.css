@@ -66,7 +66,7 @@ body {
   margin: 0;
   min-width: 320px;
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 16px;
   color: var(--ink);
   background: var(--paper);
   font-synthesis: none;
@@ -190,7 +190,7 @@ figure {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.19em;
   text-transform: uppercase;
@@ -228,7 +228,7 @@ figure {
   padding: 0 16px;
   border-radius: 9px;
   border: 1px solid transparent;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   letter-spacing: 0.005em;
   white-space: nowrap;
@@ -288,7 +288,7 @@ figure {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   transition: background-color 0.18s var(--ease-out);
 }
@@ -303,7 +303,7 @@ figure {
   gap: 5px;
   padding: 2px 3px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--ink-soft);
   transition: color 0.18s ease;
 }
@@ -334,7 +334,7 @@ figure {
 
 .boot-wordmark {
   font-family: var(--font-display);
-  font-size: 36px;
+  font-size: 38px;
   line-height: 0.8;
   letter-spacing: -0.035em;
   margin-top: 4px;
@@ -371,7 +371,7 @@ figure {
 }
 
 .boot-error h1 {
-  font-size: clamp(26px, 4vw, 34px);
+  font-size: calc(clamp(26px, 4vw, 34px) + 2px);
   font-weight: 600;
   letter-spacing: -0.04em;
 }
@@ -379,13 +379,13 @@ figure {
 .boot-error p {
   max-width: 430px;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.75;
 }
 
 .boot-error small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   margin-top: 4px;
 }
 
@@ -463,14 +463,14 @@ figure {
 
 .brand-name {
   font-family: var(--font-display);
-  font-size: 29px;
+  font-size: 31px;
   line-height: 0.8;
   letter-spacing: -0.035em;
   color: var(--ink);
 }
 
 .brand-sub {
-  font-size: 8.5px;
+  font-size: 10.5px;
   letter-spacing: 0.22em;
   text-transform: uppercase;
   color: var(--muted);
@@ -510,7 +510,7 @@ figure {
   border-radius: 12px;
   background: var(--ink);
   color: #f8f3e9;
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 650;
   letter-spacing: 0.005em;
   box-shadow: 0 10px 24px -18px rgba(26, 24, 20, 0.8);
@@ -555,7 +555,7 @@ figure {
   padding: 0 11px;
   border-radius: 9px;
   color: #5c574d;
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 560;
   text-align: left;
   transition:
@@ -591,7 +591,7 @@ figure {
   place-items: center;
   background: rgba(26, 24, 20, 0.065);
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -614,7 +614,7 @@ figure {
   gap: 9px;
   padding: 0 10px;
   margin-bottom: 8px;
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -638,7 +638,7 @@ figure {
 
 .session-empty {
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.65;
   color: #989082;
 }
@@ -696,7 +696,7 @@ figure {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 540;
   line-height: 1.45;
   color: #565147;
@@ -708,7 +708,7 @@ figure {
 }
 
 .session-time {
-  font-size: 9.5px;
+  font-size: 11.5px;
   color: #867e71;
   line-height: 1.4;
 }
@@ -777,7 +777,7 @@ figure {
   border: 1px solid var(--line-strong);
   background: var(--surface-raised);
   color: var(--ink);
-  font-size: 12.2px;
+  font-size: 14.2px;
   font-weight: 540;
   line-height: 1.4;
 }
@@ -823,14 +823,14 @@ figure {
 }
 
 .api-status-copy > span {
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--ink-soft);
   line-height: 1.45;
 }
 
 .api-status-copy small {
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.5;
   color: #867e71;
 }
@@ -843,7 +843,7 @@ figure {
 .sidebar-local {
   margin-top: 7px;
   padding-left: 9px;
-  font-size: 7.5px;
+  font-size: 9.5px;
   font-family: var(--font-mono);
   letter-spacing: 0.13em;
   color: #91887a;
@@ -882,7 +882,7 @@ figure {
 }
 
 .topbar-eyebrow {
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.17em;
   text-transform: uppercase;
@@ -890,7 +890,7 @@ figure {
 }
 
 .topbar-title {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 620;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -917,7 +917,7 @@ figure {
   border: 1px solid rgba(228, 84, 43, 0.14);
   background: var(--accent-wash);
   color: var(--accent-deep);
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 650;
   letter-spacing: 0.03em;
   white-space: nowrap;
@@ -941,7 +941,7 @@ figure {
   border: 1px solid var(--line);
   background: rgba(255, 253, 248, 0.38);
   color: var(--ink-soft);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   transition:
     background-color 0.18s ease,
@@ -964,7 +964,7 @@ figure {
   border-radius: 999px;
   background: var(--paper-deep);
   color: var(--muted);
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1052,7 +1052,7 @@ figure {
   border: 1px solid var(--line);
   border-radius: 999px;
   background: rgba(255, 253, 248, 0.36);
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.18em;
   color: var(--muted);
@@ -1070,7 +1070,7 @@ figure {
 .empty-state h1 {
   margin: 24px auto 0;
   max-width: 680px;
-  font-size: clamp(40px, 5vw, 65px);
+  font-size: calc(clamp(40px, 5vw, 65px) + 2px);
   line-height: 1.08;
   font-weight: 570;
   letter-spacing: -0.055em;
@@ -1089,7 +1089,7 @@ figure {
 .empty-intro {
   max-width: 480px;
   margin: 19px auto 0;
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.8;
   color: var(--ink-soft);
 }
@@ -1138,13 +1138,13 @@ figure {
 }
 
 .setup-notice-copy strong {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 650;
   color: var(--ink);
 }
 
 .setup-notice-copy small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--ink-soft);
 }
 
@@ -1194,7 +1194,7 @@ figure {
 }
 
 .preset-label {
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.13em;
   text-transform: uppercase;
@@ -1202,7 +1202,7 @@ figure {
 }
 
 .preset-description {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -1214,7 +1214,7 @@ figure {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 10.5px;
+  font-size: 12.5px;
   line-height: 1.65;
   color: var(--muted);
 }
@@ -1229,7 +1229,7 @@ figure {
   justify-content: center;
   gap: 10px;
   margin-top: 28px;
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 550;
   letter-spacing: 0.09em;
   color: var(--muted-light);
@@ -1294,7 +1294,7 @@ figure {
   border-radius: 18px 18px 5px 18px;
   background: var(--ink);
   color: #f8f3e9;
-  font-size: 13.5px;
+  font-size: 15.5px;
   line-height: 1.72;
   letter-spacing: 0.002em;
   white-space: pre-wrap;
@@ -1333,7 +1333,7 @@ figure {
   gap: 7px;
   row-gap: 4px;
   padding: 7px 4px 0;
-  font-size: 9.5px;
+  font-size: 11.5px;
   color: var(--muted-light);
 }
 
@@ -1358,7 +1358,7 @@ figure {
   border-radius: 999px;
   border: 1px solid transparent;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
   transition:
@@ -1392,7 +1392,7 @@ figure {
   border: 1px solid rgba(228, 84, 43, 0.22);
   background: var(--accent-wash);
   color: var(--accent-deep);
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 650;
   letter-spacing: 0.01em;
   transition:
@@ -1433,7 +1433,7 @@ figure {
 }
 
 .assistant-name {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.01em;
   color: var(--ink);
@@ -1452,7 +1452,7 @@ figure {
   border: 1px solid var(--line);
   background: rgba(255, 253, 248, 0.34);
   color: var(--muted);
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -1466,7 +1466,7 @@ figure {
   border: 1px solid rgba(228, 84, 43, 0.16);
   background: var(--accent-wash);
   color: var(--accent-deep);
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -1482,7 +1482,7 @@ figure {
   border: 1px solid var(--line);
   background: rgba(255, 253, 248, 0.34);
   color: var(--muted);
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
@@ -1499,7 +1499,7 @@ figure {
 }
 
 .assistant-time {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted-light);
 }
 
@@ -1562,7 +1562,7 @@ figure {
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(10px);
   color: rgba(255, 252, 245, 0.92);
-  font-size: 9.5px;
+  font-size: 11.5px;
   opacity: 0;
   transform: translateY(3px);
   transition:
@@ -1584,11 +1584,11 @@ figure {
   gap: 7px;
   min-height: 240px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .result-media-failed a {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--accent-deep);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -1612,7 +1612,7 @@ figure {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 9.5px;
+  font-size: 11.5px;
   color: var(--muted);
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -1704,7 +1704,7 @@ figure {
   backdrop-filter: blur(10px);
   box-shadow: 0 10px 30px -18px rgba(26, 24, 20, 0.28);
   color: var(--ink-soft);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 580;
 }
 
@@ -1714,7 +1714,7 @@ figure {
 
 .generation-seconds {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
   min-width: 22px;
 }
@@ -1724,7 +1724,7 @@ figure {
   left: 14px;
   bottom: 12px;
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 0.12em;
   color: rgba(26, 24, 20, 0.4);
 }
@@ -1759,7 +1759,7 @@ figure {
 
 .result-error-copy strong {
   display: block;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 650;
   color: var(--ink);
   line-height: 1.5;
@@ -1767,14 +1767,14 @@ figure {
 
 .result-error-copy p {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.65;
   color: var(--ink-soft);
 }
 
 .error-details {
   margin-top: 8px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -1789,7 +1789,7 @@ figure {
   border-radius: 7px;
   background: rgba(255, 253, 248, 0.55);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11.5px;
   line-height: 1.6;
   word-break: break-word;
 }
@@ -1797,7 +1797,7 @@ figure {
 .retry-button {
   height: 31px;
   padding: 0 11px;
-  font-size: 10.5px;
+  font-size: 12.5px;
   border-radius: 8px;
   background: rgba(255, 253, 248, 0.7);
 }
@@ -1935,7 +1935,7 @@ figure {
   justify-content: center;
   gap: 8px;
   color: var(--accent-deep);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   pointer-events: none;
 }
@@ -2011,7 +2011,7 @@ figure {
   align-self: flex-end;
   padding: 0 2px 2px;
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 10.5px;
   color: var(--muted-light);
 }
 
@@ -2026,7 +2026,7 @@ figure {
   background: transparent;
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 14.5px;
+  font-size: 16.5px;
   line-height: 1.65;
   letter-spacing: 0.001em;
   overflow-y: auto;
@@ -2068,7 +2068,7 @@ figure {
   border-radius: 7px;
   border: 1px solid transparent;
   color: var(--ink-soft);
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 560;
   white-space: nowrap;
   transition:
@@ -2126,7 +2126,7 @@ figure {
 }
 
 .submit-hint {
-  font-size: 8.5px;
+  font-size: 10.5px;
   color: var(--muted-light);
   white-space: nowrap;
   letter-spacing: 0.01em;
@@ -2171,7 +2171,7 @@ figure {
 .composer-disclaimer {
   margin-top: 7px;
   text-align: center;
-  font-size: 8.5px;
+  font-size: 10.5px;
   letter-spacing: 0.02em;
   color: #a79f92;
 }
@@ -2214,14 +2214,14 @@ figure {
 }
 
 .popover-eyebrow {
-  font-size: 7.5px;
+  font-size: 9.5px;
   font-weight: 650;
   letter-spacing: 0.16em;
   color: var(--muted);
 }
 
 .popover-head strong {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 620;
   letter-spacing: -0.015em;
 }
@@ -2298,7 +2298,7 @@ figure {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 650;
   color: var(--ink);
   line-height: 1.45;
@@ -2312,20 +2312,20 @@ figure {
   border-radius: 4px;
   background: var(--accent-soft);
   color: var(--accent-deep);
-  font-size: 7.5px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 
 .model-option-desc {
-  font-size: 9.5px;
+  font-size: 11.5px;
   line-height: 1.5;
   color: var(--muted);
 }
 
 .model-option-id {
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 0.01em;
   color: var(--muted-light);
 }
@@ -2340,7 +2340,7 @@ figure {
   margin-top: 10px;
   padding: 9px 9px 1px;
   border-top: 1px solid var(--line);
-  font-size: 8px;
+  font-size: 10px;
   line-height: 1.55;
   color: var(--muted-light);
 }
@@ -2360,14 +2360,14 @@ figure {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 8px;
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 580;
   color: var(--ink-soft);
 }
 
 .canvas-readout {
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 400;
   letter-spacing: 0.02em;
   color: var(--muted-light);
@@ -2389,7 +2389,7 @@ figure {
   border-radius: 8px;
   border: 1px solid transparent;
   color: var(--muted);
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 550;
   transition:
     background-color 0.15s ease,
@@ -2467,20 +2467,20 @@ figure {
 }
 
 .resolution-copy strong {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 650;
   color: var(--ink);
 }
 
 .resolution-copy small {
-  font-size: 8.5px;
+  font-size: 10.5px;
   color: var(--muted);
 }
 
 .resolution-size {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10px;
   color: var(--muted-light);
   white-space: nowrap;
 }
@@ -2501,7 +2501,7 @@ figure {
   border-radius: 7px;
   border: 1px solid transparent;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 550;
   transition:
     background-color 0.15s ease,
@@ -2527,13 +2527,13 @@ figure {
   margin-top: 3px;
   padding-top: 11px;
   border-top: 1px solid var(--line);
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
 }
 
 .canvas-summary strong {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--ink);
 }
@@ -2582,7 +2582,7 @@ figure {
   background: rgba(255, 253, 248, 0.7);
   color: var(--ink-soft);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .batch-option.is-selected .batch-option-count {
@@ -2600,14 +2600,14 @@ figure {
 }
 
 .batch-option-title {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 650;
   line-height: 1.45;
   color: var(--ink);
 }
 
 .batch-option-hint {
-  font-size: 9.5px;
+  font-size: 11.5px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -2643,7 +2643,7 @@ figure {
 
 .library-title-block h1 {
   margin: 8px 0 9px;
-  font-size: clamp(34px, 3.4vw, 46px);
+  font-size: calc(clamp(34px, 3.4vw, 46px) + 2px);
   line-height: 0.98;
   font-weight: 570;
   letter-spacing: -0.052em;
@@ -2651,7 +2651,7 @@ figure {
 }
 
 .library-title-block p {
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: var(--muted);
   letter-spacing: 0.01em;
 }
@@ -2666,7 +2666,7 @@ figure {
   border: 1px solid var(--line-strong);
   background: rgba(255, 253, 248, 0.36);
   color: var(--ink-soft);
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   transition:
     background-color 0.18s ease,
@@ -2716,7 +2716,7 @@ figure {
   padding: 0 11px;
   border-radius: 6px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 560;
   transition:
     background-color 0.16s ease,
@@ -2769,7 +2769,7 @@ figure {
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font-size: 10.5px;
+  font-size: 12.5px;
 }
 
 .search-field input::placeholder {
@@ -2806,7 +2806,7 @@ figure {
   border: 1px solid var(--line);
   background: rgba(255, 253, 248, 0.34);
   color: var(--ink-soft);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
   transition:
@@ -2909,14 +2909,14 @@ figure {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.55;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
 
 .art-overlay-meta {
   font-family: var(--font-mono);
-  font-size: 7.5px;
+  font-size: 9.5px;
   letter-spacing: 0.02em;
   color: rgba(255, 250, 243, 0.6);
 }
@@ -3027,7 +3027,7 @@ figure {
 .load-more-button {
   height: 36px;
   padding: 0 18px;
-  font-size: 10.5px;
+  font-size: 12.5px;
 }
 
 .library-empty {
@@ -3051,7 +3051,7 @@ figure {
 }
 
 .library-empty h2 {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.03em;
   color: var(--ink);
@@ -3060,7 +3060,7 @@ figure {
 .library-empty p {
   max-width: 340px;
   margin: 8px 0 20px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   line-height: 1.7;
   color: var(--muted);
 }
@@ -3093,20 +3093,20 @@ figure {
 }
 
 .library-error strong {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 650;
 }
 
 .library-error p {
   margin-top: 3px;
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: var(--ink-soft);
 }
 
 .library-error .button {
   height: 31px;
   padding: 0 11px;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .selection-dock {
@@ -3135,14 +3135,14 @@ figure {
 }
 
 .selection-count strong {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
   color: #ffad91;
   font-variant-numeric: tabular-nums;
 }
 
 .selection-count span {
-  font-size: 9.5px;
+  font-size: 11.5px;
   color: rgba(248, 244, 235, 0.55);
 }
 
@@ -3158,7 +3158,7 @@ figure {
   padding: 0 10px;
   border-radius: 7px;
   color: rgba(248, 244, 235, 0.68);
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 550;
   transition:
     background-color 0.16s ease,
@@ -3179,7 +3179,7 @@ figure {
   border-radius: 7px;
   background: var(--accent-deep);
   color: #fffaf4;
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 600;
   transition: background-color 0.16s ease;
 }
@@ -3274,7 +3274,7 @@ figure {
 
 .lightbox-counter {
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 10.5px;
   letter-spacing: 0.12em;
   color: rgba(255, 250, 242, 0.45);
 }
@@ -3288,7 +3288,7 @@ figure {
   padding: 0 9px;
   border-radius: 6px;
   color: rgba(255, 250, 242, 0.58);
-  font-size: 9px;
+  font-size: 11px;
   text-decoration: none;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.035);
@@ -3367,7 +3367,7 @@ figure {
 
 .lightbox-head h2 {
   margin-top: 4px;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 580;
   letter-spacing: -0.03em;
 }
@@ -3405,7 +3405,7 @@ figure {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 15px;
-  font-size: 9.5px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
@@ -3419,7 +3419,7 @@ figure {
   border: 1px solid var(--line);
   background: transparent;
   color: var(--ink-soft);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 550;
 }
 
@@ -3446,7 +3446,7 @@ figure {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 7px;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -3454,7 +3454,7 @@ figure {
 }
 
 .prompt-block p {
-  font-size: 11.5px;
+  font-size: 13.5px;
   line-height: 1.75;
   color: var(--ink-soft);
   white-space: pre-wrap;
@@ -3467,7 +3467,7 @@ figure {
 
 .lightbox-block-label {
   margin-bottom: 7px;
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -3519,7 +3519,7 @@ figure {
 
 .detail-grid dt {
   margin-bottom: 3px;
-  font-size: 7.5px;
+  font-size: 9.5px;
   font-weight: 650;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -3527,14 +3527,14 @@ figure {
 }
 
 .detail-grid dd {
-  font-size: 10.5px;
+  font-size: 12.5px;
   line-height: 1.5;
   color: var(--ink-soft);
 }
 
 .detail-id {
   font-family: var(--font-mono);
-  font-size: 9px !important;
+  font-size: 11px !important;
   letter-spacing: 0.06em;
 }
 
@@ -3608,7 +3608,7 @@ figure {
 
 .confirm-copy h2 {
   padding-right: 26px;
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.35;
@@ -3616,7 +3616,7 @@ figure {
 
 .confirm-copy p {
   margin-top: 7px;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.7;
   color: var(--ink-soft);
 }
@@ -3636,7 +3636,7 @@ figure {
 .confirm-actions .button {
   height: 35px;
   padding: 0 13px;
-  font-size: 10.5px;
+  font-size: 12.5px;
 }
 
 .modal-close {
@@ -3685,7 +3685,7 @@ figure {
 
 .info-head h2 {
   margin-top: 4px;
-  font-size: 21px;
+  font-size: 23px;
   font-weight: 580;
   letter-spacing: -0.03em;
 }
@@ -3722,14 +3722,14 @@ figure {
 
 .service-status-card strong {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 650;
   line-height: 1.5;
 }
 
 .service-status-card p {
   margin-top: 2px;
-  font-size: 9.5px;
+  font-size: 11.5px;
   line-height: 1.6;
   color: var(--ink-soft);
 }
@@ -3744,7 +3744,7 @@ figure {
   border: 1px solid rgba(26, 24, 20, 0.08);
   background: rgba(255, 253, 248, 0.55);
   font-family: var(--font-mono);
-  font-size: 7px;
+  font-size: 9px;
   letter-spacing: 0.08em;
   color: var(--muted);
 }
@@ -3759,7 +3759,7 @@ figure {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 8px;
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -3774,7 +3774,7 @@ figure {
   color: #eee7db;
   overflow-x: auto;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11.5px;
   line-height: 1.85;
 }
 
@@ -3785,7 +3785,7 @@ figure {
 
 .info-note {
   margin-top: 9px;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.7;
   color: var(--muted);
 }
@@ -3814,7 +3814,7 @@ figure {
 }
 
 .info-meta-grid span {
-  font-size: 7.5px;
+  font-size: 9.5px;
   font-weight: 650;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -3822,7 +3822,7 @@ figure {
 }
 
 .info-meta-grid strong {
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 550;
   color: var(--ink-soft);
   overflow: hidden;
@@ -3840,7 +3840,7 @@ figure {
 .info-actions .button {
   height: 35px;
   padding: 0 13px;
-  font-size: 10.5px;
+  font-size: 12.5px;
 }
 
 /* ── Toasts ─────────────────────────────────────────────────── */
@@ -3899,7 +3899,7 @@ figure {
 }
 
 .toast-text {
-  font-size: 10.5px;
+  font-size: 12.5px;
   line-height: 1.55;
   color: rgba(250, 246, 237, 0.9);
 }
@@ -4097,215 +4097,215 @@ figure {
 /* ── Type scale refinements ─────────────────────────────────── */
 
 .brand-sub {
-  font-size: 9.5px;
-}
-
-.new-session-button {
-  font-size: 13px;
-}
-
-.nav-item {
-  font-size: 13px;
-}
-
-.nav-count {
-  font-size: 10px;
-}
-
-.session-heading {
-  font-size: 9.2px;
-}
-
-.session-empty {
   font-size: 11.5px;
 }
 
-.session-title {
-  font-size: 12.2px;
-}
-
-.session-time {
-  font-size: 10px;
-}
-
-.api-status-copy > span {
-  font-size: 11.2px;
-}
-
-.api-status-copy small {
-  font-size: 9.8px;
-}
-
-.sidebar-local {
-  font-size: 8px;
-}
-
-.topbar-eyebrow {
-  font-size: 8.8px;
-}
-
-.topbar-title {
-  font-size: 14.5px;
-}
-
-.topbar-action {
-  font-size: 11.8px;
-}
-
-.topbar-count {
-  font-size: 9px;
-}
-
-.generation-chip {
-  font-size: 10px;
-}
-
-.empty-kicker {
-  font-size: 8.8px;
-}
-
-.empty-intro {
-  font-size: 14px;
-}
-
-.setup-notice-copy strong {
-  font-size: 11.8px;
-}
-
-.setup-notice-copy small {
-  font-size: 10.8px;
-}
-
-.preset-label {
-  font-size: 9.2px;
-}
-
-.preset-description {
-  font-size: 14px;
-}
-
-.preset-prompt {
-  font-size: 11.4px;
-}
-
-.empty-footer {
-  font-size: 9.2px;
-}
-
-.prompt-input {
+.new-session-button {
   font-size: 15px;
 }
 
-.tool-button {
-  font-size: 11.2px;
+.nav-item {
+  font-size: 15px;
 }
 
-.submit-hint {
-  font-size: 9px;
-}
-
-.composer-disclaimer {
-  font-size: 9px;
-}
-
-.popover-head strong {
-  font-size: 14.5px;
-}
-
-.model-option-title {
-  font-size: 12.2px;
-}
-
-.model-option-desc {
-  font-size: 10.2px;
-}
-
-.model-option-id {
-  font-size: 8.5px;
-}
-
-.model-badge {
-  font-size: 8px;
-}
-
-.popover-footnote {
-  font-size: 8.5px;
-}
-
-.canvas-section-head {
-  font-size: 10.3px;
-}
-
-.canvas-readout {
-  font-size: 8.7px;
-}
-
-.ratio-option {
-  font-size: 9.4px;
-}
-
-.resolution-copy strong {
-  font-size: 10.8px;
-}
-
-.resolution-copy small {
-  font-size: 9.2px;
-}
-
-.resolution-size {
-  font-size: 8.6px;
-}
-
-.quality-pill {
-  font-size: 9.8px;
-}
-
-.canvas-summary {
-  font-size: 9.8px;
-}
-
-.canvas-summary strong {
-  font-size: 10.2px;
-}
-
-.batch-option-title {
-  font-size: 12.2px;
-}
-
-.batch-option-hint {
-  font-size: 10.2px;
-}
-
-.user-bubble {
-  font-size: 14.2px;
-}
-
-.user-meta {
-  font-size: 10.2px;
-}
-
-.assistant-name {
+.nav-count {
   font-size: 12px;
 }
 
+.session-heading {
+  font-size: 11.2px;
+}
+
+.session-empty {
+  font-size: 13.5px;
+}
+
+.session-title {
+  font-size: 14.2px;
+}
+
+.session-time {
+  font-size: 12px;
+}
+
+.api-status-copy > span {
+  font-size: 13.2px;
+}
+
+.api-status-copy small {
+  font-size: 11.8px;
+}
+
+.sidebar-local {
+  font-size: 10px;
+}
+
+.topbar-eyebrow {
+  font-size: 10.8px;
+}
+
+.topbar-title {
+  font-size: 16.5px;
+}
+
+.topbar-action {
+  font-size: 13.8px;
+}
+
+.topbar-count {
+  font-size: 11px;
+}
+
+.generation-chip {
+  font-size: 12px;
+}
+
+.empty-kicker {
+  font-size: 10.8px;
+}
+
+.empty-intro {
+  font-size: 16px;
+}
+
+.setup-notice-copy strong {
+  font-size: 13.8px;
+}
+
+.setup-notice-copy small {
+  font-size: 12.8px;
+}
+
+.preset-label {
+  font-size: 11.2px;
+}
+
+.preset-description {
+  font-size: 16px;
+}
+
+.preset-prompt {
+  font-size: 13.4px;
+}
+
+.empty-footer {
+  font-size: 11.2px;
+}
+
+.prompt-input {
+  font-size: 17px;
+}
+
+.tool-button {
+  font-size: 13.2px;
+}
+
+.submit-hint {
+  font-size: 11px;
+}
+
+.composer-disclaimer {
+  font-size: 11px;
+}
+
+.popover-head strong {
+  font-size: 16.5px;
+}
+
+.model-option-title {
+  font-size: 14.2px;
+}
+
+.model-option-desc {
+  font-size: 12.2px;
+}
+
+.model-option-id {
+  font-size: 10.5px;
+}
+
+.model-badge {
+  font-size: 10px;
+}
+
+.popover-footnote {
+  font-size: 10.5px;
+}
+
+.canvas-section-head {
+  font-size: 12.3px;
+}
+
+.canvas-readout {
+  font-size: 10.7px;
+}
+
+.ratio-option {
+  font-size: 11.4px;
+}
+
+.resolution-copy strong {
+  font-size: 12.8px;
+}
+
+.resolution-copy small {
+  font-size: 11.2px;
+}
+
+.resolution-size {
+  font-size: 10.6px;
+}
+
+.quality-pill {
+  font-size: 11.8px;
+}
+
+.canvas-summary {
+  font-size: 11.8px;
+}
+
+.canvas-summary strong {
+  font-size: 12.2px;
+}
+
+.batch-option-title {
+  font-size: 14.2px;
+}
+
+.batch-option-hint {
+  font-size: 12.2px;
+}
+
+.user-bubble {
+  font-size: 16.2px;
+}
+
+.user-meta {
+  font-size: 12.2px;
+}
+
+.assistant-name {
+  font-size: 14px;
+}
+
 .assistant-model-pill {
-  font-size: 9.3px;
+  font-size: 11.3px;
 }
 
 .assistant-batch-pill {
-  font-size: 9.3px;
+  font-size: 11.3px;
 }
 
 .assistant-count-pill {
-  font-size: 9.3px;
+  font-size: 11.3px;
 }
 
 .assistant-time {
-  font-size: 9.7px;
+  font-size: 11.7px;
 }
 
 .result-meta {
-  font-size: 10.2px;
+  font-size: 12.2px;
 }
 
 .image-action {
@@ -4314,167 +4314,167 @@ figure {
 }
 
 .result-error-copy strong {
-  font-size: 12.2px;
+  font-size: 14.2px;
 }
 
 .result-error-copy p {
-  font-size: 11.7px;
+  font-size: 13.7px;
 }
 
 .generation-status {
-  font-size: 11.6px;
+  font-size: 13.6px;
 }
 
 .generation-caption {
-  font-size: 8.6px;
+  font-size: 10.6px;
 }
 
 .library-title-block p {
-  font-size: 11.4px;
+  font-size: 13.4px;
 }
 
 .selection-entry {
-  font-size: 11.2px;
+  font-size: 13.2px;
 }
 
 .filter-tabs button {
-  font-size: 11.2px;
+  font-size: 13.2px;
 }
 
 .search-field input {
-  font-size: 11.3px;
+  font-size: 13.3px;
 }
 
 .sort-button {
-  font-size: 10.8px;
+  font-size: 12.8px;
 }
 
 .art-overlay-prompt {
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .art-overlay-meta {
-  font-size: 8.2px;
+  font-size: 10.2px;
 }
 
 .library-empty p {
-  font-size: 12.3px;
+  font-size: 14.3px;
 }
 
 .library-error strong {
-  font-size: 12.2px;
+  font-size: 14.2px;
 }
 
 .library-error p {
-  font-size: 11.2px;
+  font-size: 13.2px;
 }
 
 .selection-text-button,
 .selection-delete {
-  font-size: 10.2px;
+  font-size: 12.2px;
 }
 
 .lightbox-counter {
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .lightbox-open-link {
-  font-size: 9.7px;
+  font-size: 11.7px;
 }
 
 .lightbox-date-row {
-  font-size: 10.2px;
+  font-size: 12.2px;
 }
 
 .lightbox-favorite {
-  font-size: 9.7px;
+  font-size: 11.7px;
 }
 
 .prompt-block-head,
 .lightbox-block-label {
-  font-size: 8.7px;
+  font-size: 10.7px;
 }
 
 .prompt-block p {
-  font-size: 12.2px;
+  font-size: 14.2px;
 }
 
 .detail-grid dt {
-  font-size: 8.2px;
+  font-size: 10.2px;
 }
 
 .detail-grid dd {
-  font-size: 11.2px;
+  font-size: 13.2px;
 }
 
 .confirm-copy p {
-  font-size: 11.8px;
+  font-size: 13.8px;
 }
 
 .confirm-actions .button,
 .info-actions .button {
-  font-size: 11.2px;
+  font-size: 13.2px;
 }
 
 .service-status-card strong {
-  font-size: 11.8px;
+  font-size: 13.8px;
 }
 
 .service-status-card p {
-  font-size: 10.2px;
+  font-size: 12.2px;
 }
 
 .info-note {
-  font-size: 9.8px;
+  font-size: 11.8px;
 }
 
 .info-meta-grid span {
-  font-size: 8.2px;
-}
-
-.info-meta-grid strong {
   font-size: 10.2px;
 }
 
+.info-meta-grid strong {
+  font-size: 12.2px;
+}
+
 .toast-text {
-  font-size: 11.2px;
+  font-size: 13.2px;
 }
 
 @media (max-width: 560px) {
   .empty-kicker {
-    font-size: 8.2px;
+    font-size: 10.2px;
   }
 
   .empty-footer {
-    font-size: 8px;
+    font-size: 10px;
   }
 
   .topbar-title {
-    font-size: 13.5px;
+    font-size: 15.5px;
   }
 
   .library-title-block p {
-    font-size: 11.1px;
+    font-size: 13.1px;
   }
 
   .filter-tabs button {
-    font-size: 10.4px;
+    font-size: 12.4px;
   }
 
   .assistant-time {
-    font-size: 9px;
+    font-size: 11px;
   }
 
   .result-meta {
-    font-size: 9.3px;
+    font-size: 11.3px;
   }
 
   .tool-button {
-    font-size: 10.8px;
+    font-size: 12.8px;
   }
 
   .lightbox-foot .button {
-    font-size: 11px;
+    font-size: 13px;
   }
 }
 
@@ -4496,7 +4496,7 @@ figure {
   }
 
   .empty-state h1 {
-    font-size: clamp(38px, 5.8vw, 54px);
+    font-size: calc(clamp(38px, 5.8vw, 54px) + 2px);
   }
 
   .submit-hint {
@@ -4657,12 +4657,12 @@ figure {
   }
 
   .empty-state h1 {
-    font-size: clamp(35px, 8.6vw, 46px);
+    font-size: calc(clamp(35px, 8.6vw, 46px) + 2px);
   }
 
   .empty-intro {
     max-width: 400px;
-    font-size: 12px;
+    font-size: 14px;
   }
 
   .preset-grid {
@@ -4676,11 +4676,11 @@ figure {
   }
 
   .preset-description {
-    font-size: 12px;
+    font-size: 14px;
   }
 
   .preset-prompt {
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .chat-thread {
@@ -4703,7 +4703,7 @@ figure {
   }
 
   .prompt-input {
-    font-size: 14px;
+    font-size: 16px;
     padding-bottom: 8px;
   }
 
@@ -4718,7 +4718,7 @@ figure {
   .tool-button {
     height: 32px;
     padding: 0 7px;
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .tool-button-icon {
@@ -4766,7 +4766,7 @@ figure {
   }
 
   .result-meta {
-    font-size: 9px;
+    font-size: 11px;
   }
 
   .result-error {
@@ -4791,7 +4791,7 @@ figure {
   }
 
   .library-title-block h1 {
-    font-size: 34px;
+    font-size: 36px;
   }
 
   .library-toolbar {
@@ -4851,7 +4851,7 @@ figure {
   }
 
   .selection-count strong {
-    font-size: 14px;
+    font-size: 16px;
   }
 
   .selection-text-button {
@@ -4983,7 +4983,7 @@ figure {
   }
 
   .info-head h2 {
-    font-size: 19px;
+    font-size: 21px;
   }
 
   .modal-layer {
@@ -5034,7 +5034,7 @@ figure {
   }
 
   .topbar-title {
-    font-size: 13px;
+    font-size: 15px;
     max-width: 31vw;
   }
 
@@ -5048,7 +5048,7 @@ figure {
 
   .topbar-action {
     height: 33px;
-    font-size: 10px;
+    font-size: 12px;
     gap: 5px;
   }
 
@@ -5058,18 +5058,18 @@ figure {
   }
 
   .empty-kicker {
-    font-size: 7.5px;
+    font-size: 9.5px;
   }
 
   .empty-state h1 {
     margin-top: 20px;
-    font-size: clamp(33px, 9.5vw, 41px);
+    font-size: calc(clamp(33px, 9.5vw, 41px) + 2px);
     line-height: 1.12;
   }
 
   .empty-intro {
     max-width: 330px;
-    font-size: 11.5px;
+    font-size: 13.5px;
     line-height: 1.75;
   }
 
@@ -5088,7 +5088,7 @@ figure {
 
   .empty-footer {
     margin-top: 22px;
-    font-size: 7.5px;
+    font-size: 9.5px;
   }
 
   .setup-notice {
@@ -5096,7 +5096,7 @@ figure {
   }
 
   .setup-notice-copy small {
-    font-size: 9px;
+    font-size: 11px;
   }
 
   .tool-label {
@@ -5110,7 +5110,7 @@ figure {
   }
 
   .user-bubble {
-    font-size: 13px;
+    font-size: 15px;
     padding: 11px 14px;
     border-radius: 16px 16px 5px 16px;
   }
@@ -5133,7 +5133,7 @@ figure {
   }
 
   .assistant-time {
-    font-size: 8px;
+    font-size: 10px;
   }
 
   .result-media {
@@ -5147,12 +5147,12 @@ figure {
 
   .result-meta {
     gap: 4px;
-    font-size: 8.5px;
+    font-size: 10.5px;
   }
 
   .generation-status {
     height: 35px;
-    font-size: 10px;
+    font-size: 12px;
     padding: 0 11px;
   }
 
@@ -5162,7 +5162,7 @@ figure {
   }
 
   .result-error-copy p {
-    font-size: 10.5px;
+    font-size: 12.5px;
   }
 
   .library-header {
@@ -5170,24 +5170,24 @@ figure {
   }
 
   .library-title-block h1 {
-    font-size: 31px;
+    font-size: 33px;
     margin: 7px 0 8px;
   }
 
   .library-title-block p {
-    font-size: 9.5px;
+    font-size: 11.5px;
   }
 
   .selection-entry {
     height: 33px;
     padding: 0 10px;
-    font-size: 9.5px;
+    font-size: 11.5px;
   }
 
   .filter-tabs button {
     height: 28px;
     padding: 0 9px;
-    font-size: 9.5px;
+    font-size: 11.5px;
   }
 
   .search-field {
@@ -5225,11 +5225,11 @@ figure {
   }
 
   .lightbox-counter {
-    font-size: 7.5px;
+    font-size: 9.5px;
   }
 
   .lightbox-open-link {
-    font-size: 8px;
+    font-size: 10px;
   }
 
   .lightbox-head {
@@ -5237,7 +5237,7 @@ figure {
   }
 
   .lightbox-head h2 {
-    font-size: 18px;
+    font-size: 20px;
   }
 
   .lightbox-foot {
@@ -5246,7 +5246,7 @@ figure {
 
   .lightbox-foot .button {
     height: 38px;
-    font-size: 10.5px;
+    font-size: 12.5px;
   }
 
   .lightbox-foot .button-quiet-danger {
@@ -5337,7 +5337,7 @@ figure {
   }
 
   .empty-state h1 {
-    font-size: 31px;
+    font-size: 33px;
   }
 }
 
