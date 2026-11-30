@@ -30,7 +30,6 @@ import {
   formatRelativeTime,
   getModelLabel,
   getProviderName,
-  getQualityLabel,
 } from "../lib/format";
 import { createLocalId } from "../lib/storage";
 import type {
@@ -104,19 +103,6 @@ const ALLOWED_TYPES = new Set([
   "image/webp",
   "image/gif",
 ]);
-
-const SINGLE_RESULT_MAX_WIDTH = 714;
-const GENERATING_MAX_WIDTH = 609;
-
-function displayWidthForAspect(aspect: number, maxWidth: number): number {
-  const viewportHeight = typeof window === "undefined" ? 900 : window.innerHeight;
-  // 1.5× the previous height budget, still capped for tall windows.
-  const maxMediaHeight = Math.min(
-    630,
-    Math.max(300, Math.round((viewportHeight - 350) * 1.05)),
-  );
-  return Math.max(270, Math.min(maxWidth, Math.round(maxMediaHeight * aspect)));
-}
 
 function useElapsedSeconds(iso: string): number {
   const [elapsed, setElapsed] = useState(() =>
@@ -266,7 +252,6 @@ function ResultMediaMeta({ image }: { image: ImageRecord }) {
       <span className="result-media-meta-dimensions">
         {getRatio(image.ratio).label} · {formatDimensions(image.width, image.height)}
       </span>
-      <span className="result-media-meta-quality">{getQualityLabel(image.quality)}</span>
     </div>
   );
 }
@@ -275,32 +260,20 @@ function ResultImage({
   image,
   onMediaLoad,
   onPreview,
-  fixedHeight = false,
-  maxWidth = SINGLE_RESULT_MAX_WIDTH,
 }: {
   image: ImageRecord;
   onMediaLoad: () => void;
   onPreview: () => void;
-  /** Batch cards share a base height; narrow viewports cap the width. */
-  fixedHeight?: boolean;
-  maxWidth?: number;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const aspect = image.width / image.height;
-  const style = (fixedHeight
-    ? {
-        width: `min(calc(var(--batch-media-height) * ${aspect}), var(--result-media-max-width))`,
-        height: "auto",
-        maxWidth: "100%",
-        aspectRatio: `${image.width} / ${image.height}`,
-      }
-    : {
-        width: `min(${displayWidthForAspect(aspect, maxWidth)}px, var(--result-media-max-width))`,
-        height: "auto",
-        maxWidth: "100%",
-        aspectRatio: `${image.width} / ${image.height}`,
-      }) as CSSProperties;
+  const style = {
+    width: `min(calc(var(--result-media-height) * ${aspect}), var(--result-media-max-width))`,
+    height: "auto",
+    maxWidth: "100%",
+    aspectRatio: `${image.width} / ${image.height}`,
+  } as CSSProperties;
 
   if (failed) {
     return (
@@ -351,7 +324,6 @@ function GeneratingMessage({
   const seconds = useElapsedSeconds(message.createdAt);
   const batchLabel = getBatchPositionLabel(message);
   const aspect = width / height;
-  const maxWidth = displayWidthForAspect(aspect, GENERATING_MAX_WIDTH);
   const caption =
     message.request.ratio === "auto"
       ? "自动 · 由模型决定"
@@ -368,7 +340,9 @@ function GeneratingMessage({
       <div
         className="generation-placeholder"
         style={{
-          maxWidth: `min(${maxWidth}px, var(--result-media-max-width))`,
+          width: `min(calc(var(--result-media-height) * ${aspect}), var(--result-media-max-width))`,
+          height: "auto",
+          maxWidth: "100%",
           aspectRatio: `${width} / ${height}`,
         }}
       >
@@ -394,11 +368,9 @@ function GeneratingMessage({
 function BatchGeneratingCell({
   message,
   item,
-  single,
 }: {
   message: ChatAssistantMessage;
   item: ChatResultItem;
-  single: boolean;
 }) {
   const { width, height } = computeSize(message.request.ratio, message.request.resolution);
   // Item timestamps survive session switches and remounts; old records fall back
@@ -409,18 +381,12 @@ function BatchGeneratingCell({
     message.request.ratio === "auto"
       ? "自动 · 由模型决定"
       : `${getRatio(message.request.ratio).label} · ${width} × ${height}`;
-  const style: CSSProperties = single
-    ? {
-        width: "100%",
-        maxWidth: `min(${displayWidthForAspect(aspect, GENERATING_MAX_WIDTH)}px, var(--result-media-max-width))`,
-        aspectRatio: `${width} / ${height}`,
-      }
-    : {
-        width: `min(calc(var(--batch-media-height) * ${aspect}), var(--result-media-max-width))`,
-        height: "auto",
-        maxWidth: "100%",
-        aspectRatio: `${width} / ${height}`,
-      };
+  const style: CSSProperties = {
+    width: `min(calc(var(--result-media-height) * ${aspect}), var(--result-media-max-width))`,
+    height: "auto",
+    maxWidth: "100%",
+    aspectRatio: `${width} / ${height}`,
+  };
 
   return (
     <div className="batch-result-cell">
@@ -480,7 +446,6 @@ function BatchErrorCell({
 function ResultCard({
   image,
   prompt,
-  single,
   onToggleFavorite,
   onUseAsReference,
   onPreview,
@@ -489,7 +454,6 @@ function ResultCard({
 }: {
   image: ImageRecord;
   prompt: string;
-  single: boolean;
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onUseAsReference: (image: ImageRecord) => Promise<void>;
   onPreview: (image: ImageRecord) => void;
@@ -535,14 +499,12 @@ function ResultCard({
   };
 
   return (
-    <div className={`result-card ${single ? "is-single" : ""}`}>
+    <div className="result-card">
       <div className="result-card-media">
         <ResultImage
           image={image}
           onMediaLoad={onMediaLoad}
           onPreview={() => onPreview(image)}
-          fixedHeight={!single}
-          maxWidth={SINGLE_RESULT_MAX_WIDTH}
         />
         <ResultMediaMeta image={image} />
       </div>
@@ -639,7 +601,6 @@ function GroupedAssistantMessage({
                 key={item.id}
                 message={message}
                 item={item}
-                single={single}
               />
             );
           }
@@ -649,7 +610,6 @@ function GroupedAssistantMessage({
                 key={item.id}
                 image={item.image}
                 prompt={message.request.prompt}
-                single={single}
                 onToggleFavorite={onToggleFavorite}
                 onUseAsReference={onUseAsReference}
                 onPreview={onPreview}
@@ -752,7 +712,6 @@ function AssistantMessage({
         <ResultCard
           image={resultImage}
           prompt={message.request.prompt}
-          single
           onToggleFavorite={onToggleFavorite}
           onUseAsReference={onUseAsReference}
           onPreview={onPreview}
