@@ -995,6 +995,8 @@ figure {
 }
 
 .chat-thread {
+  --batch-media-height: 390px;
+  --result-media-max-width: 1440px;
   width: 100%;
   min-height: 100%;
   max-width: 960px;
@@ -1596,38 +1598,86 @@ figure {
   text-underline-offset: 2px;
 }
 
-.result-content {
-  width: 100%;
+.result-card {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 8px;
+  border-radius: 20px;
+  border: 1px solid rgba(26, 24, 20, 0.1);
+  background: linear-gradient(180deg, rgba(255, 253, 249, 0.92), rgba(250, 246, 239, 0.78));
+  box-shadow: 0 24px 54px -46px rgba(41, 32, 20, 0.5);
 }
 
-.result-actions {
-  width: 100%;
+.result-card-media {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 8px;
-  padding: 0 3px;
+  overflow: hidden;
+  border-radius: 14px;
 }
 
-.result-meta {
+.result-card-media .result-media {
+  border-radius: inherit;
+  border-color: rgba(26, 24, 20, 0.08);
+  box-shadow: none;
+}
+
+.result-card-actions {
+  width: 36px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.result-card .media-open-hint {
+  top: 12px;
+  right: 12px;
+  bottom: auto;
+}
+
+.result-media-meta {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  color: var(--muted);
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 18, 14, 0.62);
+  color: rgba(255, 252, 245, 0.94);
+  font-size: 10px;
+  line-height: 1.35;
   letter-spacing: 0.01em;
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px -12px rgba(0, 0, 0, 0.5);
+}
+
+.result-media-meta-dimensions {
+  font-family: var(--font-mono);
   white-space: nowrap;
 }
 
-.meta-separator {
-  color: var(--muted-light);
-}
-
-.result-action-buttons {
-  display: flex;
-  align-items: center;
-  gap: 1px;
+.result-media-meta-quality {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 252, 245, 0.72);
+  font-size: 9.5px;
+  white-space: nowrap;
 }
 
 .image-action {
@@ -1807,7 +1857,6 @@ figure {
 /* ── Grouped batch results ──────────────────────────────────── */
 
 .batch-result-grid {
-  --batch-media-height: 260px;
   width: 100%;
   max-width: 960px;
   display: flex;
@@ -1816,9 +1865,14 @@ figure {
   gap: 16px 14px;
 }
 
+.batch-result-grid > .result-card {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
 .batch-result-grid.is-single {
   display: block;
-  max-width: 476px;
+  max-width: 100%;
 }
 
 .batch-result-grid.is-single .batch-result-cell {
@@ -1836,21 +1890,6 @@ figure {
 
 .batch-result-cell-error {
   width: 300px;
-}
-
-.batch-result-cell .result-content {
-  width: 100%;
-}
-
-.batch-result-cell .result-actions {
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.batch-result-cell .result-meta {
-  flex-wrap: wrap;
-  row-gap: 1px;
-  white-space: normal;
 }
 
 .batch-generation-placeholder {
@@ -4541,10 +4580,6 @@ figure {
   font-size: 11.7px;
 }
 
-.result-meta {
-  font-size: 12.2px;
-}
-
 .image-action {
   width: 32px;
   height: 32px;
@@ -4698,10 +4733,6 @@ figure {
     font-size: 11px;
   }
 
-  .result-meta {
-    font-size: 11.3px;
-  }
-
   .tool-button {
     font-size: 12.8px;
   }
@@ -4813,6 +4844,7 @@ figure {
   .chat-thread {
     padding-left: clamp(18px, 4vw, 34px);
     padding-right: clamp(18px, 4vw, 34px);
+    --result-media-max-width: calc(100vw - 130px);
   }
 
   .composer-dock {
@@ -4920,6 +4952,7 @@ figure {
     padding-top: 10px;
     padding-bottom: 26px;
     gap: 34px;
+    --batch-media-height: 270px;
   }
 
   .message-user {
@@ -4988,18 +5021,7 @@ figure {
   }
 
   .batch-result-grid {
-    /* Keep the widest supported 16:9 tile inside a narrow viewport. */
-    --batch-media-height: min(180px, calc((100vw - 30px) / 1.7778));
     max-width: 100%;
-  }
-
-  .result-actions {
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .result-meta {
-    font-size: 11px;
   }
 
   .result-error {
@@ -5396,11 +5418,6 @@ figure {
   .image-action {
     width: 30px;
     height: 30px;
-  }
-
-  .result-meta {
-    gap: 4px;
-    font-size: 10.5px;
   }
 
   .generation-status {

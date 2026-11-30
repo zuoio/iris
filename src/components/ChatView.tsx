@@ -105,17 +105,17 @@ const ALLOWED_TYPES = new Set([
   "image/gif",
 ]);
 
-const SINGLE_RESULT_MAX_WIDTH = 476;
-const GENERATING_MAX_WIDTH = 406;
+const SINGLE_RESULT_MAX_WIDTH = 714;
+const GENERATING_MAX_WIDTH = 609;
 
 function displayWidthForAspect(aspect: number, maxWidth: number): number {
   const viewportHeight = typeof window === "undefined" ? 900 : window.innerHeight;
-  // Keep results at roughly 70% of the previous height budget, capped for tall windows.
+  // 1.5× the previous height budget, still capped for tall windows.
   const maxMediaHeight = Math.min(
-    420,
-    Math.max(200, Math.round((viewportHeight - 350) * 0.7)),
+    630,
+    Math.max(300, Math.round((viewportHeight - 350) * 1.05)),
   );
-  return Math.max(180, Math.min(maxWidth, Math.round(maxMediaHeight * aspect)));
+  return Math.max(270, Math.min(maxWidth, Math.round(maxMediaHeight * aspect)));
 }
 
 function useElapsedSeconds(iso: string): number {
@@ -260,70 +260,13 @@ function UserMessage({
   );
 }
 
-function ImageActions({
-  image,
-  favoriteBusy,
-  referenceBusy,
-  onFavorite,
-  onUseAsReference,
-  onCopyPrompt,
-}: {
-  image: ImageRecord;
-  favoriteBusy: boolean;
-  referenceBusy: boolean;
-  onFavorite: () => void;
-  onUseAsReference: () => void;
-  onCopyPrompt: () => void;
-}) {
+function ResultMediaMeta({ image }: { image: ImageRecord }) {
   return (
-    <div className="result-actions">
-      <div className="result-meta">
-        <span>{getRatio(image.ratio).label}</span>
-        <span className="meta-separator">·</span>
-        <span>{formatDimensions(image.width, image.height)} px</span>
-        <span className="meta-separator">·</span>
-        <span>{getQualityLabel(image.quality)}</span>
-      </div>
-      <div className="result-action-buttons">
-        <button
-          type="button"
-          className={`image-action ${image.favorite ? "is-active" : ""}`}
-          onClick={onFavorite}
-          disabled={favoriteBusy}
-          aria-label={image.favorite ? "取消收藏" : "收藏作品"}
-          title={image.favorite ? "取消收藏" : "收藏作品"}
-        >
-          {favoriteBusy ? <Loader2 size={16} className="spin" /> : <Star size={16} fill={image.favorite ? "currentColor" : "none"} />}
-        </button>
-        <a
-          className="image-action"
-          href={image.url}
-          download={downloadName(image)}
-          aria-label="下载图片"
-          title="下载图片"
-        >
-          <Download size={16} />
-        </a>
-        <button
-          type="button"
-          className="image-action"
-          onClick={onUseAsReference}
-          disabled={referenceBusy}
-          aria-label="用作参考图"
-          title="用作参考图"
-        >
-          {referenceBusy ? <Loader2 size={16} className="spin" /> : <ImagePlus size={16} />}
-        </button>
-        <button
-          type="button"
-          className="image-action"
-          onClick={onCopyPrompt}
-          aria-label="复制提示词"
-          title="复制提示词"
-        >
-          <Copy size={16} />
-        </button>
-      </div>
+    <div className="result-media-meta">
+      <span className="result-media-meta-dimensions">
+        {getRatio(image.ratio).label} · {formatDimensions(image.width, image.height)}
+      </span>
+      <span className="result-media-meta-quality">{getQualityLabel(image.quality)}</span>
     </div>
   );
 }
@@ -338,7 +281,7 @@ function ResultImage({
   image: ImageRecord;
   onMediaLoad: () => void;
   onPreview: () => void;
-  /** Batch cells keep a shared height while the width follows the real aspect ratio. */
+  /** Batch cards share a base height; narrow viewports cap the width. */
   fixedHeight?: boolean;
   maxWidth?: number;
 }) {
@@ -347,14 +290,15 @@ function ResultImage({
   const aspect = image.width / image.height;
   const style = (fixedHeight
     ? {
-        width: `calc(var(--batch-media-height) * ${aspect})`,
-        height: "var(--batch-media-height)",
+        width: `min(calc(var(--batch-media-height) * ${aspect}), var(--result-media-max-width))`,
+        height: "auto",
         maxWidth: "100%",
         aspectRatio: `${image.width} / ${image.height}`,
       }
     : {
-        width: "100%",
-        maxWidth: `${displayWidthForAspect(aspect, maxWidth)}px`,
+        width: `min(${displayWidthForAspect(aspect, maxWidth)}px, var(--result-media-max-width))`,
+        height: "auto",
+        maxWidth: "100%",
         aspectRatio: `${image.width} / ${image.height}`,
       }) as CSSProperties;
 
@@ -423,7 +367,10 @@ function GeneratingMessage({
       </div>
       <div
         className="generation-placeholder"
-        style={{ maxWidth: `${maxWidth}px`, aspectRatio: `${width} / ${height}` }}
+        style={{
+          maxWidth: `min(${maxWidth}px, var(--result-media-max-width))`,
+          aspectRatio: `${width} / ${height}`,
+        }}
       >
         <span className="generation-glow" />
         <div className="generation-status" role="status" aria-label="正在生成图像">
@@ -465,12 +412,12 @@ function BatchGeneratingCell({
   const style: CSSProperties = single
     ? {
         width: "100%",
-        maxWidth: `${displayWidthForAspect(aspect, GENERATING_MAX_WIDTH)}px`,
+        maxWidth: `min(${displayWidthForAspect(aspect, GENERATING_MAX_WIDTH)}px, var(--result-media-max-width))`,
         aspectRatio: `${width} / ${height}`,
       }
     : {
-        width: `calc(var(--batch-media-height) * ${aspect})`,
-        height: "var(--batch-media-height)",
+        width: `min(calc(var(--batch-media-height) * ${aspect}), var(--result-media-max-width))`,
+        height: "auto",
         maxWidth: "100%",
         aspectRatio: `${width} / ${height}`,
       };
@@ -530,7 +477,7 @@ function BatchErrorCell({
   );
 }
 
-function BatchDoneCell({
+function ResultCard({
   image,
   prompt,
   single,
@@ -588,23 +535,60 @@ function BatchDoneCell({
   };
 
   return (
-    <div className="batch-result-cell">
-      <ResultImage
-        image={image}
-        onMediaLoad={onMediaLoad}
-        onPreview={() => onPreview(image)}
-        fixedHeight={!single}
-        maxWidth={SINGLE_RESULT_MAX_WIDTH}
-      />
-      <div className="result-content">
-        <ImageActions
+    <div className={`result-card ${single ? "is-single" : ""}`}>
+      <div className="result-card-media">
+        <ResultImage
           image={image}
-          favoriteBusy={favoriteBusy}
-          referenceBusy={referenceBusy}
-          onFavorite={() => void handleFavorite()}
-          onUseAsReference={() => void handleUseReference()}
-          onCopyPrompt={() => void handleCopyPrompt()}
+          onMediaLoad={onMediaLoad}
+          onPreview={() => onPreview(image)}
+          fixedHeight={!single}
+          maxWidth={SINGLE_RESULT_MAX_WIDTH}
         />
+        <ResultMediaMeta image={image} />
+      </div>
+      <div className="result-card-actions" role="group" aria-label="作品操作">
+        <button
+          type="button"
+          className={`image-action ${image.favorite ? "is-active" : ""}`}
+          onClick={() => void handleFavorite()}
+          disabled={favoriteBusy}
+          aria-label={image.favorite ? "取消收藏" : "收藏作品"}
+          title={image.favorite ? "取消收藏" : "收藏作品"}
+        >
+          {favoriteBusy ? (
+            <Loader2 size={16} className="spin" />
+          ) : (
+            <Star size={16} fill={image.favorite ? "currentColor" : "none"} />
+          )}
+        </button>
+        <a
+          className="image-action"
+          href={image.url}
+          download={downloadName(image)}
+          aria-label="下载图片"
+          title="下载图片"
+        >
+          <Download size={16} />
+        </a>
+        <button
+          type="button"
+          className="image-action"
+          onClick={() => void handleUseReference()}
+          disabled={referenceBusy}
+          aria-label="用作参考图"
+          title="用作参考图"
+        >
+          {referenceBusy ? <Loader2 size={16} className="spin" /> : <ImagePlus size={16} />}
+        </button>
+        <button
+          type="button"
+          className="image-action"
+          onClick={() => void handleCopyPrompt()}
+          aria-label="复制提示词"
+          title="复制提示词"
+        >
+          <Copy size={16} />
+        </button>
       </div>
     </div>
   );
@@ -661,7 +645,7 @@ function GroupedAssistantMessage({
           }
           if (item.status === "done" && item.image) {
             return (
-              <BatchDoneCell
+              <ResultCard
                 key={item.id}
                 image={item.image}
                 prompt={message.request.prompt}
@@ -706,8 +690,6 @@ function AssistantMessage({
   notify: (message: string, tone?: ToastTone) => void;
   onMediaLoad: () => void;
 }) {
-  const [favoriteBusy, setFavoriteBusy] = useState(false);
-  const [referenceBusy, setReferenceBusy] = useState(false);
   const batchLabel = getBatchPositionLabel(message);
 
   if (message.items && message.items.length > 0) {
@@ -729,41 +711,6 @@ function AssistantMessage({
   if (message.status === "generating") {
     return <GeneratingMessage message={message} modelLabel={modelLabel} />;
   }
-
-  const handleFavorite = async () => {
-    if (!message.image || favoriteBusy) return;
-    setFavoriteBusy(true);
-    try {
-      const next = !message.image.favorite;
-      await onToggleFavorite(message.image, next);
-      notify(next ? "已加入收藏" : "已取消收藏", "success");
-    } catch (error) {
-      notify(errorMessage(error), "error");
-    } finally {
-      setFavoriteBusy(false);
-    }
-  };
-
-  const handleUseReference = async () => {
-    if (!message.image || referenceBusy) return;
-    setReferenceBusy(true);
-    try {
-      await onUseAsReference(message.image);
-    } catch (error) {
-      notify(errorMessage(error), "error");
-    } finally {
-      setReferenceBusy(false);
-    }
-  };
-
-  const handleCopyPrompt = async () => {
-    try {
-      await copyText(message.request.prompt);
-      notify("提示词已复制", "success");
-    } catch {
-      notify("复制失败，请手动选择文本。", "error");
-    }
-  };
 
   const resultImage = message.image;
 
@@ -802,23 +749,16 @@ function AssistantMessage({
           </button>
         </div>
       ) : (
-        <>
-          <ResultImage
-            image={resultImage}
-            onMediaLoad={onMediaLoad}
-            onPreview={() => onPreview(resultImage)}
-          />
-          <div className="result-content" style={{ maxWidth: `${SINGLE_RESULT_MAX_WIDTH}px` }}>
-            <ImageActions
-              image={resultImage}
-              favoriteBusy={favoriteBusy}
-              referenceBusy={referenceBusy}
-              onFavorite={() => void handleFavorite()}
-              onUseAsReference={() => void handleUseReference()}
-              onCopyPrompt={() => void handleCopyPrompt()}
-            />
-          </div>
-        </>
+        <ResultCard
+          image={resultImage}
+          prompt={message.request.prompt}
+          single
+          onToggleFavorite={onToggleFavorite}
+          onUseAsReference={onUseAsReference}
+          onPreview={onPreview}
+          notify={notify}
+          onMediaLoad={onMediaLoad}
+        />
       )}
     </div>
   );
