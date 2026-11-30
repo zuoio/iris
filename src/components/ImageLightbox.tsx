@@ -1,8 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -45,6 +52,7 @@ interface ImageLightboxProps {
 const MIN_ZOOM = 10;
 const MAX_ZOOM = 500;
 const ZOOM_STEP = 25;
+const ZOOM_PRESETS = [10, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500];
 
 function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value)));
@@ -66,13 +74,36 @@ export function ImageLightbox({
 }: ImageLightboxProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const zoomMenuRef = useRef<HTMLDivElement>(null);
+  const zoomTriggerRef = useRef<HTMLButtonElement>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
+  const pendingZoomAnchorRef = useRef<{
+    xRatio: number;
+    yRatio: number;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
   const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [zoomMode, setZoomMode] = useState<"fit" | "manual">("fit");
   const [manualZoom, setManualZoom] = useState(100);
   const [fitZoom, setFitZoom] = useState(100);
   const [imageFailed, setImageFailed] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [canPan, setCanPan] = useState(false);
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const zoom = zoomMode === "fit" ? fitZoom : manualZoom;
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const zoomPercent = Math.round(zoom);
+  const zoomPresets = [...new Set([...ZOOM_PRESETS, zoomPercent])].sort((a, b) => a - b);
 
   const setZoom = (value: number) => {
     setZoomMode("manual");
@@ -83,7 +114,136 @@ export function ImageLightbox({
     setZoomMode("fit");
     setManualZoom(100);
     setImageFailed(false);
+    setZoomMenuOpen(false);
+    pendingZoomAnchorRef.current = null;
+    dragRef.current = null;
+    setDragging(false);
   }, [image.id]);
+
+  useEffect(() => {
+    if (!zoomMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (zoomMenuRef.current?.contains(event.target as Node)) return;
+      setZoomMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [zoomMenuOpen]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+
+    const updateCanPan = () => {
+      setCanPan(
+        viewport.scrollWidth > viewport.clientWidth + 1 ||
+          viewport.scrollHeight > viewport.clientHeight + 1,
+      );
+    };
+    updateCanPan();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateCanPan);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [zoom, image.id]);
+
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    if (!anchor) return;
+    pendingZoomAnchorRef.current = null;
+    const viewport = viewportRef.current;
+    const img = imageRef.current;
+    if (!viewport || !img) return;
+    const rect = img.getBoundingClientRect();
+    const targetX = rect.left + anchor.xRatio * rect.width;
+    const targetY = rect.top + anchor.yRatio * rect.height;
+    viewport.scrollLeft += targetX - anchor.clientX;
+    viewport.scrollTop += targetY - anchor.clientY;
+  }, [zoom]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      const factor = Math.exp(-event.deltaY * 0.0012);
+      const next = clampZoom(zoomRef.current * factor);
+      if (next === Math.round(zoomRef.current)) return;
+
+      const img = imageRef.current;
+      if (img) {
+        const rect = img.getBoundingClientRect();
+        const insideImage =
+          event.clientX >= rect.left &&
+          event.clientX <= rect.right &&
+          event.clientY >= rect.top &&
+          event.clientY <= rect.bottom;
+        pendingZoomAnchorRef.current = insideImage
+          ? {
+              xRatio: (event.clientX - rect.left) / rect.width,
+              yRatio: (event.clientY - rect.top) / rect.height,
+              clientX: event.clientX,
+              clientY: event.clientY,
+            }
+          : null;
+      }
+
+      setZoomMode("manual");
+      // Track the value immediately so rapid wheel events accumulate before
+      // React commits the next render.
+      zoomRef.current = next;
+      setManualZoom(next);
+    };
+
+    viewport.addEventListener("wheel", handleWheel, { passive: false });
+    return () => viewport.removeEventListener("wheel", handleWheel);
+  }, []);
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.pointerType !== "mouse" || !canPan) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    event.preventDefault();
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      scrollLeft: viewport.scrollLeft,
+      scrollTop: viewport.scrollTop,
+    };
+    try {
+      viewport.setPointerCapture(event.pointerId);
+    } catch {
+      // The pointer may already be gone; drag tracking above still works.
+    }
+    setDragging(true);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const viewport = viewportRef.current;
+    if (!drag || !viewport || event.pointerId !== drag.pointerId) return;
+    event.preventDefault();
+    viewport.scrollLeft = drag.scrollLeft - (event.clientX - drag.startX);
+    viewport.scrollTop = drag.scrollTop - (event.clientY - drag.startY);
+  };
+
+  const endDrag = () => {
+    const drag = dragRef.current;
+    const viewport = viewportRef.current;
+    if (!drag) return;
+    try {
+      if (viewport?.hasPointerCapture(drag.pointerId)) {
+        viewport.releasePointerCapture(drag.pointerId);
+      }
+    } catch {
+      // Releasing a pointer that already ended is harmless.
+    }
+    dragRef.current = null;
+    setDragging(false);
+  };
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -115,23 +275,30 @@ export function ImageLightbox({
     document.body.style.overflow = "hidden";
     const previousFocus = document.activeElement as HTMLElement | null;
     window.setTimeout(() => closeRef.current?.focus(), 20);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus?.();
+    };
+  }, []);
 
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (zoomMenuOpen) {
+          setZoomMenuOpen(false);
+          zoomTriggerRef.current?.focus();
+          return;
+        }
         onClose();
-      } else if (event.key === "ArrowLeft" && canGoPrev) {
+      } else if (!zoomMenuOpen && event.key === "ArrowLeft" && canGoPrev) {
         onPrev();
-      } else if (event.key === "ArrowRight" && canGoNext) {
+      } else if (!zoomMenuOpen && event.key === "ArrowRight" && canGoNext) {
         onNext();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-      previousFocus?.focus?.();
-    };
-  }, [onClose, onPrev, onNext, canGoPrev, canGoNext]);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, onPrev, onNext, canGoPrev, canGoNext, zoomMenuOpen]);
 
   useEffect(() => {
     setCopied(false);
@@ -191,11 +358,15 @@ export function ImageLightbox({
           </button>
 
           <div
-            className="lightbox-zoom-viewport"
+            className={`lightbox-zoom-viewport ${canPan ? "is-pannable" : ""} ${dragging ? "is-dragging" : ""}`}
             ref={viewportRef}
             tabIndex={0}
             role="group"
             aria-label="图片预览区域，可使用方向键滚动"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
           >
             <div className="lightbox-zoom-canvas">
               {imageFailed ? (
@@ -205,10 +376,13 @@ export function ImageLightbox({
                 </div>
               ) : (
                 <img
+                  ref={imageRef}
                   className="lightbox-image"
                   src={image.url}
                   alt={`生成结果：${image.prompt}`}
                   style={{ width: `${Math.max(1, Math.round((image.width * zoom) / 100))}px` }}
+                  draggable={false}
+                  onDragStart={(event) => event.preventDefault()}
                   onError={() => setImageFailed(true)}
                 />
               )}
@@ -256,9 +430,45 @@ export function ImageLightbox({
             >
               <ZoomIn size={14} />
             </button>
-            <span className="lightbox-zoom-value" aria-live="polite">
-              {Math.round(zoom)}%
-            </span>
+            <div className="lightbox-zoom-select" ref={zoomMenuRef}>
+              <button
+                ref={zoomTriggerRef}
+                type="button"
+                className={`lightbox-zoom-trigger ${zoomMenuOpen ? "is-open" : ""}`}
+                onClick={() => setZoomMenuOpen((open) => !open)}
+                aria-haspopup="menu"
+                aria-expanded={zoomMenuOpen}
+                aria-label={`缩放比例，当前 ${zoomPercent}%`}
+                title="选择缩放比例"
+              >
+                <span>{zoomPercent}%</span>
+                <ChevronDown size={11} aria-hidden="true" />
+              </button>
+              {zoomMenuOpen && (
+                <div className="lightbox-zoom-menu" role="menu" aria-label="缩放比例">
+                  {zoomPresets.map((value) => {
+                    const selected = value === zoomPercent;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        className={`lightbox-zoom-option ${selected ? "is-selected" : ""}`}
+                        onClick={() => {
+                          setZoom(value);
+                          setZoomMenuOpen(false);
+                          zoomTriggerRef.current?.focus();
+                        }}
+                      >
+                        <span>{value}%</span>
+                        {selected && <Check size={12} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               className="lightbox-zoom-fit"
