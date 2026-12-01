@@ -29,6 +29,8 @@
   --olive: #6e7a63;
   --success: #2f7658;
   --success-soft: #e6f0e9;
+  --warning: #c98a12;
+  --warning-soft: #f8efd8;
   --danger: #b04432;
   --danger-soft: #f7e3dd;
 
@@ -1849,53 +1851,139 @@ figure {
 
 /* ── Grouped batch results ──────────────────────────────────── */
 
-.batch-result-grid {
-  width: 100%;
-  max-width: 960px;
+.batch-carousel {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 16px 14px;
-}
-
-.batch-result-grid > .result-card {
-  flex: 0 0 auto;
-  max-width: 100%;
-}
-
-.batch-result-grid.is-single {
-  display: block;
-  max-width: 100%;
-}
-
-.batch-result-grid.is-single .batch-result-cell {
+  align-items: stretch;
+  gap: 14px;
   width: 100%;
+  max-width: 100%;
+}
+
+.batch-carousel.is-single {
+  display: block;
+}
+
+.batch-carousel-frame {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+}
+
+/* Vertical rail: arrows above and below a column of status dots. */
+.batch-rail {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.batch-rail-arrow {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface-raised);
+  color: var(--muted);
+  transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.batch-rail-arrow:hover {
+  border-color: rgba(228, 84, 43, 0.42);
+  background: var(--accent-wash);
+  color: var(--accent-deep);
+}
+
+.batch-rail-dots {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 0;
+}
+
+.batch-dot {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--muted-light);
+  transition: transform 0.16s var(--ease-out), box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.batch-dot.is-generating {
+  background: var(--warning);
+}
+
+.batch-dot.is-done {
+  background: var(--success);
+}
+
+.batch-dot.is-error {
+  background: var(--danger);
+}
+
+/* The selected dot gets a ring so the current card is obvious at a glance. */
+.batch-dot.is-active {
+  transform: scale(1.05);
+  box-shadow:
+    0 0 0 2px var(--surface-raised),
+    0 0 0 4px var(--ink-soft),
+    0 0 0 7px rgba(26, 24, 20, 0.06);
+}
+
+.batch-dot:hover {
+  transform: scale(1.18);
+}
+
+.batch-dot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 .batch-result-cell {
   min-width: 0;
   max-width: 100%;
-  flex: 0 0 auto;
-  width: fit-content;
+  flex: none;
   display: flex;
   flex-direction: column;
-}
-
-.batch-result-cell-error {
-  width: 300px;
 }
 
 .batch-generation-placeholder {
   width: 100%;
 }
 
+/* The failed card reuses the picture's aspect box so switching never jumps. */
+.batch-error-frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(176, 68, 50, 0.16);
+  background: rgba(250, 240, 236, 0.8);
+}
+
 .batch-result-error {
   width: 100%;
-  max-width: none;
+  max-width: 340px;
+  max-height: 100%;
+  overflow-y: auto;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
   padding: 13px 14px;
+  border: 0;
   border-radius: 14px;
+  background: transparent;
 }
 
 .batch-result-error .retry-button {
@@ -5776,8 +5864,16 @@ figure {
     border-radius: 15px;
   }
 
-  .batch-result-grid {
-    max-width: 100%;
+  .batch-carousel {
+    gap: 10px;
+  }
+
+  .batch-rail {
+    gap: 6px;
+  }
+
+  .batch-rail-dots {
+    gap: 7px;
   }
 
   .result-error {

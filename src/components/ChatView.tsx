@@ -125,6 +125,13 @@ function getBatchPositionLabel(message: ChatAssistantMessage): string | null {
   return `第 ${message.batchIndex ?? 1}/${message.batchSize} 张`;
 }
 
+/** Accessible names for the batch status dots; the colours alone are not enough. */
+const BATCH_STATUS_LABELS: Record<ChatResultItem["status"], string> = {
+  generating: "生成中",
+  done: "已完成",
+  error: "生成失败",
+};
+
 /**
  * Resolves the references a result was generated from. Records normally carry
  * their own snapshot; the conversation's user message is the fallback for older
@@ -396,6 +403,17 @@ function GeneratingMessage({
   );
 }
 
+/** Shared frame size so generating, failed and finished cards never differ in shape. */
+function batchFrameStyle(message: ChatAssistantMessage): CSSProperties {
+  const { width, height } = computeSize(message.request.ratio, message.request.resolution);
+  return {
+    width: `min(calc(var(--result-media-height) * ${width / height}), var(--result-media-max-width))`,
+    height: "auto",
+    maxWidth: "100%",
+    aspectRatio: `${width} / ${height}`,
+  };
+}
+
 function BatchGeneratingCell({
   message,
   item,
@@ -407,21 +425,14 @@ function BatchGeneratingCell({
   // Item timestamps survive session switches and remounts; old records fall back
   // to the assistant message time.
   const seconds = useElapsedSeconds(item.startedAt ?? message.createdAt);
-  const aspect = width / height;
   const caption =
     message.request.ratio === "auto"
       ? "自动 · 由模型决定"
       : `${getRatio(message.request.ratio).label} · ${width} × ${height}`;
-  const style: CSSProperties = {
-    width: `min(calc(var(--result-media-height) * ${aspect}), var(--result-media-max-width))`,
-    height: "auto",
-    maxWidth: "100%",
-    aspectRatio: `${width} / ${height}`,
-  };
 
   return (
     <div className="batch-result-cell">
-      <div className="generation-placeholder batch-generation-placeholder" style={style}>
+      <div className="generation-placeholder batch-generation-placeholder" style={batchFrameStyle(message)}>
         <span className="generation-glow" />
         <div className="generation-status" role="status" aria-label="正在生成图像">
           <Loader2 size={17} className="spin" />
@@ -439,36 +450,40 @@ function BatchGeneratingCell({
 }
 
 function BatchErrorCell({
+  message,
   error,
   onRetry,
 }: {
+  message: ChatAssistantMessage;
   error?: { message: string; detail?: string };
   onRetry: () => void;
 }) {
   return (
-    <div className="batch-result-cell batch-result-cell-error">
-      <div className="result-error batch-result-error">
-        <span className="result-error-icon">
-          <AlertCircle size={18} strokeWidth={1.8} />
-        </span>
-        <div className="result-error-copy">
-          <strong>这张画面没有生成成功</strong>
-          <p>{error?.message ?? "发生未知错误，请重新尝试。"}</p>
-          {error?.detail && (
-            <details className="error-details">
-              <summary>查看服务详情</summary>
-              <p>{error.detail}</p>
-            </details>
-          )}
+    <div className="batch-result-cell">
+      <div className="batch-error-frame" style={batchFrameStyle(message)}>
+        <div className="result-error batch-result-error">
+          <span className="result-error-icon">
+            <AlertCircle size={18} strokeWidth={1.8} />
+          </span>
+          <div className="result-error-copy">
+            <strong>这张画面没有生成成功</strong>
+            <p>{error?.message ?? "发生未知错误，请重新尝试。"}</p>
+            {error?.detail && (
+              <details className="error-details">
+                <summary>查看服务详情</summary>
+                <p>{error.detail}</p>
+              </details>
+            )}
+          </div>
+          <button
+            type="button"
+            className="button button-secondary retry-button"
+            onClick={onRetry}
+          >
+            <RefreshCw size={14} />
+            重新生成
+          </button>
         </div>
-        <button
-          type="button"
-          className="button button-secondary retry-button"
-          onClick={onRetry}
-        >
-          <RefreshCw size={14} />
-          重新生成
-        </button>
       </div>
     </div>
   );
@@ -631,6 +646,47 @@ function GroupedAssistantMessage({
   const single = items.length === 1;
   const messageReferences = compareReferencesOf(message);
 
+  // Batch results show one card at a time so every card shares a single frame.
+  const [activeIndex, setActiveIndex] = useState(0);
+  // Items can shrink as retries settle; keep the index inside the current list.
+  const safeIndex = Math.min(activeIndex, items.length - 1);
+  const activeItem = items[safeIndex];
+
+  const goTo = (index: number) => {
+    // Wrap around so repeated arrow presses cycle through the batch.
+    setActiveIndex(((index % items.length) + items.length) % items.length);
+  };
+
+  const renderItem = (item: ChatResultItem) => {
+    if (item.status === "generating") {
+      return <BatchGeneratingCell message={message} item={item} />;
+    }
+    if (item.status === "done" && item.image) {
+      return (
+        <ResultCard
+          image={item.image}
+          prompt={message.request.prompt}
+          messageReferences={messageReferences}
+          onToggleFavorite={onToggleFavorite}
+          onUseAsReference={onUseAsReference}
+          onPreview={onPreview}
+          onCompare={(image, _siblings, references) =>
+            onCompare(
+              image,
+              items.flatMap((entry) =>
+                entry.status === "done" && entry.image && entry.image.id !== image.id ? [entry.image] : [],
+              ),
+              references,
+            )
+          }
+          notify={notify}
+          onMediaLoad={onMediaLoad}
+        />
+      );
+    }
+    return <BatchErrorCell message={message} error={item.error} onRetry={() => onRetry(item.id)} />;
+  };
+
   return (
     <div className="message message-assistant">
       <div className="assistant-message-head">
@@ -645,49 +701,42 @@ function GroupedAssistantMessage({
         <span className="assistant-time">{formatRelativeTime(message.createdAt)}</span>
       </div>
 
-      <div className={`batch-result-grid ${single ? "is-single" : ""}`}>
-        {items.map((item) => {
-          if (item.status === "generating") {
-            return (
-              <BatchGeneratingCell
-                key={item.id}
-                message={message}
-                item={item}
-              />
-            );
-          }
-          if (item.status === "done" && item.image) {
-            return (
-              <ResultCard
-                key={item.id}
-                image={item.image}
-                prompt={message.request.prompt}
-                messageReferences={messageReferences}
-                onToggleFavorite={onToggleFavorite}
-                onUseAsReference={onUseAsReference}
-                onPreview={onPreview}
-                onCompare={(image, _siblings, references) =>
-                  onCompare(
-                    image,
-                    items.flatMap((entry) =>
-                      entry.status === "done" && entry.image && entry.image.id !== image.id ? [entry.image] : [],
-                    ),
-                    references,
-                  )
-                }
-                notify={notify}
-                onMediaLoad={onMediaLoad}
-              />
-            );
-          }
-          return (
-            <BatchErrorCell
-              key={item.id}
-              error={item.error}
-              onRetry={() => onRetry(item.id)}
-            />
-          );
-        })}
+      <div className={`batch-carousel ${single ? "is-single" : ""}`}>
+        {!single && (
+          <div className="batch-rail" role="group" aria-label="批次图片切换">
+            <button
+              type="button"
+              className="batch-rail-arrow"
+              onClick={() => goTo(safeIndex - 1)}
+              aria-label="上一张"
+            >
+              <ChevronUp size={14} />
+            </button>
+            <div className="batch-rail-dots" role="tablist" aria-orientation="vertical" aria-label="批次图片">
+              {items.map((item, index) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  className={`batch-dot is-${item.status} ${index === safeIndex ? "is-active" : ""}`}
+                  onClick={() => goTo(index)}
+                  aria-selected={index === safeIndex}
+                  aria-label={`第 ${index + 1} 张，${BATCH_STATUS_LABELS[item.status]}`}
+                  title={`第 ${index + 1} 张 · ${BATCH_STATUS_LABELS[item.status]}`}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              className="batch-rail-arrow"
+              onClick={() => goTo(safeIndex + 1)}
+              aria-label="下一张"
+            >
+              <ChevronDown size={14} />
+            </button>
+          </div>
+        )}
+        <div className="batch-carousel-frame">{renderItem(activeItem)}</div>
       </div>
     </div>
   );
