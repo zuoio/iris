@@ -29,10 +29,14 @@
   --olive: #6e7a63;
   --success: #2f7658;
   --success-soft: #e6f0e9;
-  --warning: #c98a12;
-  --warning-soft: #f8efd8;
   --danger: #b04432;
   --danger-soft: #f7e3dd;
+
+  /* Macaron tints for the batch status dots: soft, low-saturation, warm-adjacent. */
+  --macaron-mint: #9ed8b8;
+  --macaron-butter: #f2d98a;
+  --macaron-rose: #f2a9ab;
+  --macaron-muted: #d9d2c6;
 
   --sidebar-width: 266px;
   --topbar-height: 72px;
@@ -1869,14 +1873,16 @@ figure {
   align-items: flex-start;
 }
 
-/* Vertical rail: arrows above and below a column of status dots. */
+/* Vertical rail on the right: arrows above and below a column of status dots. */
 .batch-rail {
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  align-self: stretch;
   gap: 8px;
-  padding-top: 2px;
+  padding: 2px 0;
 }
 
 .batch-rail-arrow {
@@ -1902,50 +1908,64 @@ figure {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   padding: 4px 0;
 }
 
+/*
+ * Dots use a macaron palette. They stay small, so the fill carries the state and
+ * the selected one borrows the page's selected treatment: a warm paper halo with
+ * a hairline ink ring, as used by nav items and option pills, instead of a hard
+ * accent outline that reads as a bullseye at this size.
+ */
 .batch-dot {
   position: relative;
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   flex: none;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--muted-light);
-  transition: transform 0.16s var(--ease-out), box-shadow 0.16s ease, background-color 0.16s ease;
+  background: var(--macaron-muted);
+  box-shadow: inset 0 0 0 1px rgba(26, 24, 20, 0.06);
+  transition:
+    transform 0.18s var(--ease-out),
+    box-shadow 0.18s ease,
+    background-color 0.18s ease;
 }
 
 .batch-dot.is-generating {
-  background: var(--warning);
+  background: var(--macaron-butter);
 }
 
 .batch-dot.is-done {
-  background: var(--success);
+  background: var(--macaron-mint);
 }
 
 .batch-dot.is-error {
-  background: var(--danger);
+  background: var(--macaron-rose);
 }
 
-/* The selected dot gets a ring so the current card is obvious at a glance. */
+/* Selected: a slightly larger dot inside a soft paper halo ringed by the ink hairline. */
 .batch-dot.is-active {
-  transform: scale(1.05);
+  transform: scale(1.12);
   box-shadow:
-    0 0 0 2px var(--surface-raised),
-    0 0 0 4px var(--ink-soft),
-    0 0 0 7px rgba(26, 24, 20, 0.06);
+    inset 0 0 0 1px rgba(26, 24, 20, 0.1),
+    0 0 0 2.5px var(--surface-raised),
+    0 0 0 3px rgba(26, 24, 20, 0.26),
+    0 2px 6px -2px rgba(41, 32, 20, 0.24);
 }
 
-.batch-dot:hover {
-  transform: scale(1.18);
+.batch-dot:hover:not(.is-active) {
+  transform: scale(1.15);
+  box-shadow:
+    inset 0 0 0 1px rgba(26, 24, 20, 0.08),
+    0 0 0 2.5px rgba(255, 253, 248, 0.85);
 }
 
 .batch-dot:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 4px;
 }
 
 .batch-result-cell {

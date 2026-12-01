@@ -702,6 +702,7 @@ function GroupedAssistantMessage({
       </div>
 
       <div className={`batch-carousel ${single ? "is-single" : ""}`}>
+        <div className="batch-carousel-frame">{renderItem(activeItem)}</div>
         {!single && (
           <div className="batch-rail" role="group" aria-label="批次图片切换">
             <button
@@ -736,7 +737,6 @@ function GroupedAssistantMessage({
             </button>
           </div>
         )}
-        <div className="batch-carousel-frame">{renderItem(activeItem)}</div>
       </div>
     </div>
   );
