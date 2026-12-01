@@ -13,6 +13,7 @@ import {
   ChevronUp,
   Copy,
   Download,
+  GitCompare,
   ImagePlus,
   Loader2,
   RefreshCw,
@@ -34,6 +35,7 @@ import {
 import { createLocalId } from "../lib/storage";
 import type {
   ChatAssistantMessage,
+  ChatMessage,
   ChatResultItem,
   ChatSession,
   ChatUserMessage,
@@ -45,6 +47,7 @@ import { uploadReferences } from "../api";
 import { BrandMark } from "./BrandMark";
 import { Composer } from "./Composer";
 import { ImageLightbox } from "./ImageLightbox";
+import { CompareDialog, type CompareImageSource } from "./CompareDialog";
 
 interface ChatViewProps {
   session: ChatSession;
@@ -120,6 +123,34 @@ function useElapsedSeconds(iso: string): number {
 function getBatchPositionLabel(message: ChatAssistantMessage): string | null {
   if (!message.batchSize || message.batchSize <= 1) return null;
   return `第 ${message.batchIndex ?? 1}/${message.batchSize} 张`;
+}
+
+/**
+ * Resolves the references a result was generated from. Records normally carry
+ * their own snapshot; the conversation's user message is the fallback for older
+ * records and for in-flight result items that are not persisted yet.
+ */
+function compareReferencesOf(
+  message: ChatAssistantMessage,
+  messages?: ChatMessage[],
+): ImageReference[] {
+  const record = message.image ?? message.items?.find((item) => item.image)?.image;
+  if (record && record.references.length > 0) return record.references;
+  const index = messages?.indexOf(message) ?? -1;
+  if (index > 0) {
+    const previous = messages?.[index - 1];
+    if (previous?.role === "user" && previous.references.length > 0) return previous.references;
+  }
+  if (message.request.referenceIds.length === 0) return [];
+  const byId = new Map<string, ImageReference>();
+  for (const entry of messages ?? []) {
+    if (entry.role !== "user") continue;
+    for (const reference of entry.references) byId.set(reference.id, reference);
+  }
+  return message.request.referenceIds.flatMap((id) => {
+    const reference = byId.get(id);
+    return reference ? [reference] : [];
+  });
 }
 
 function buildAssistantModelLabel(
@@ -446,22 +477,31 @@ function BatchErrorCell({
 function ResultCard({
   image,
   prompt,
+  messageReferences,
   onToggleFavorite,
   onUseAsReference,
   onPreview,
+  onCompare,
   notify,
   onMediaLoad,
 }: {
   image: ImageRecord;
   prompt: string;
+  /** References the request was generated from, used when the record has none. */
+  messageReferences: ImageReference[];
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onUseAsReference: (image: ImageRecord) => Promise<void>;
   onPreview: (image: ImageRecord) => void;
+  onCompare: (image: ImageRecord, siblings: ImageRecord[], references: ImageReference[]) => void;
   notify: (message: string, tone?: ToastTone) => void;
   onMediaLoad: () => void;
 }) {
   const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [referenceBusy, setReferenceBusy] = useState(false);
+
+  // Records are the source of truth; older records without references fall back
+  // to the ones the conversation stored for this request.
+  const compareReferences = image.references.length > 0 ? image.references : messageReferences;
 
   const handleFavorite = async () => {
     if (favoriteBusy) return;
@@ -545,6 +585,15 @@ function ResultCard({
         <button
           type="button"
           className="image-action"
+          onClick={() => onCompare(image, [], compareReferences)}
+          aria-label="对比图片"
+          title="对比图片"
+        >
+          <GitCompare size={16} />
+        </button>
+        <button
+          type="button"
+          className="image-action"
           onClick={() => void handleCopyPrompt()}
           aria-label="复制提示词"
           title="复制提示词"
@@ -564,6 +613,7 @@ function GroupedAssistantMessage({
   onToggleFavorite,
   onUseAsReference,
   onPreview,
+  onCompare,
   notify,
   onMediaLoad,
 }: {
@@ -574,10 +624,12 @@ function GroupedAssistantMessage({
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onUseAsReference: (image: ImageRecord) => Promise<void>;
   onPreview: (image: ImageRecord) => void;
+  onCompare: (image: ImageRecord, siblings: ImageRecord[], references: ImageReference[]) => void;
   notify: (message: string, tone?: ToastTone) => void;
   onMediaLoad: () => void;
 }) {
   const single = items.length === 1;
+  const messageReferences = compareReferencesOf(message);
 
   return (
     <div className="message message-assistant">
@@ -610,9 +662,19 @@ function GroupedAssistantMessage({
                 key={item.id}
                 image={item.image}
                 prompt={message.request.prompt}
+                messageReferences={messageReferences}
                 onToggleFavorite={onToggleFavorite}
                 onUseAsReference={onUseAsReference}
                 onPreview={onPreview}
+                onCompare={(image, _siblings, references) =>
+                  onCompare(
+                    image,
+                    items.flatMap((entry) =>
+                      entry.status === "done" && entry.image && entry.image.id !== image.id ? [entry.image] : [],
+                    ),
+                    references,
+                  )
+                }
                 notify={notify}
                 onMediaLoad={onMediaLoad}
               />
@@ -634,19 +696,23 @@ function GroupedAssistantMessage({
 function AssistantMessage({
   message,
   modelLabel,
+  messages,
   onRetry,
   onToggleFavorite,
   onUseAsReference,
   onPreview,
+  onCompare,
   notify,
   onMediaLoad,
 }: {
   message: ChatAssistantMessage;
   modelLabel: string;
+  messages: ChatMessage[];
   onRetry: (itemId?: string) => void;
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onUseAsReference: (image: ImageRecord) => Promise<void>;
   onPreview: (image: ImageRecord) => void;
+  onCompare: (image: ImageRecord, siblings: ImageRecord[], references: ImageReference[]) => void;
   notify: (message: string, tone?: ToastTone) => void;
   onMediaLoad: () => void;
 }) {
@@ -662,6 +728,7 @@ function AssistantMessage({
         onToggleFavorite={onToggleFavorite}
         onUseAsReference={onUseAsReference}
         onPreview={onPreview}
+        onCompare={onCompare}
         notify={notify}
         onMediaLoad={onMediaLoad}
       />
@@ -712,9 +779,11 @@ function AssistantMessage({
         <ResultCard
           image={resultImage}
           prompt={message.request.prompt}
+          messageReferences={compareReferencesOf(message, messages)}
           onToggleFavorite={onToggleFavorite}
           onUseAsReference={onUseAsReference}
           onPreview={onPreview}
+          onCompare={onCompare}
           notify={notify}
           onMediaLoad={onMediaLoad}
         />
@@ -738,6 +807,11 @@ export function ChatView({
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [viewerImageId, setViewerImageId] = useState<string | null>(null);
+  const [compareRequest, setCompareRequest] = useState<{
+    base: ImageRecord;
+    siblings: ImageRecord[];
+    references: ImageReference[];
+  } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -753,6 +827,18 @@ export function ChatView({
     }
     return null;
   }, [session.messages, viewerImageId]);
+  const compareBase = useMemo(() => {
+    // The action closes over the image it was fired from, but sessions can be
+    // rehydrated while a dialog is open, so resolve the freshest record.
+    if (!compareRequest) return null;
+    for (const message of session.messages) {
+      if (message.role !== "assistant") continue;
+      if (message.image?.id === compareRequest.base.id) return message.image;
+      const item = message.items?.find((entry) => entry.image?.id === compareRequest.base.id);
+      if (item?.image) return item.image;
+    }
+    return compareRequest.base;
+  }, [compareRequest, session.messages]);
   const hasMessages = session.messages.length > 0;
   const lastMessage = session.messages[session.messages.length - 1];
   const lastAssistantStatus =
@@ -1031,10 +1117,14 @@ export function ChatView({
                   key={message.id}
                   message={message}
                   modelLabel={buildAssistantModelLabel(config, message)}
+                  messages={session.messages}
                   onRetry={(itemId) => onRetry(session.id, message.id, itemId)}
                   onToggleFavorite={onToggleFavorite}
                   onUseAsReference={handleUseAsReference}
                   onPreview={(image) => setViewerImageId(image.id)}
+                  onCompare={(image, siblings, references) =>
+                    setCompareRequest({ base: image, siblings, references })
+                  }
                   notify={notify}
                   onMediaLoad={scrollToBottomIfNeeded}
                 />
@@ -1077,6 +1167,39 @@ export function ChatView({
           onClose={() => setViewerImageId(null)}
           onFavorite={onToggleFavorite}
           notify={notify}
+        />
+      )}
+      {compareBase && compareRequest && (
+        <CompareDialog
+          base={{
+            id: compareBase.id,
+            url: compareBase.url,
+            width: compareBase.width,
+            height: compareBase.height,
+            label: "当前生图",
+            kind: "result",
+          }}
+          references={compareRequest.references.map(
+            (reference, index): CompareImageSource => ({
+              id: reference.id,
+              url: reference.url,
+              width: reference.width,
+              height: reference.height,
+              label: reference.originalName ?? `参考图 ${index + 1}`,
+              kind: "reference",
+            }),
+          )}
+          siblings={compareRequest.siblings.map(
+            (image, index): CompareImageSource => ({
+              id: image.id,
+              url: image.url,
+              width: image.width,
+              height: image.height,
+              label: `同批 ${index + 1}`,
+              kind: "batch",
+            }),
+          )}
+          onClose={() => setCompareRequest(null)}
         />
       )}
     </section>
