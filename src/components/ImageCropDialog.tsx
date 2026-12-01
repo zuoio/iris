@@ -264,8 +264,7 @@ export function ImageCropDialog({ image, targetRatio, onCancel, onConfirm }: Ima
       <div className="compare-dialog-head">
         <div>
           <span className="compare-eyebrow">调整比例</span>
-          <h2>裁剪图片后进行对比</h2>
-          <p>需要裁剪为 {formatRatio(ratio)} 才能与基准图对比，拖动图片调整取景范围。</p>
+          <h2>裁剪为 {formatRatio(ratio)}</h2>
         </div>
         <button type="button" className="modal-close" onClick={onCancel} disabled={busy} aria-label="取消裁剪">
           <X size={18} />
@@ -353,7 +352,7 @@ export function ImageCropDialog({ image, targetRatio, onCancel, onConfirm }: Ima
             </button>
           </div>
           <p className="compare-crop-meta">
-            输出 {output.width} × {output.height} px · 点击画面另一处可直接把取景框移过去
+            {output.width} × {output.height} px
           </p>
         </>
       )}

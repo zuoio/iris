@@ -17,7 +17,6 @@ import {
   Crosshair,
   ImagePlus,
   Layers2,
-  Loader2,
   Maximize2,
   MoveHorizontal,
   MoveVertical,
@@ -26,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { ImageCropDialog, formatRatio, type CroppedImageResult } from "./ImageCropDialog";
-import { clamp, getBaseCrop, sameRatio, type CropRect } from "../lib/imageCrop";
+import { clamp, sameRatio } from "../lib/imageCrop";
 
 export type CompareImageKind = "result" | "reference" | "batch" | "local";
 
@@ -55,31 +54,11 @@ interface Point {
   y: number;
 }
 
-const MODES: Array<{ id: CompareMode; label: string; hint: string; icon: typeof Columns2 }> = [
-  {
-    id: "side-by-side",
-    label: "左右对比",
-    hint: "两张图缩放到相同高度并排显示，缩放与平移同步。",
-    icon: Columns2,
-  },
-  {
-    id: "before-after",
-    label: "前后对比",
-    hint: "两张图完全重叠，按住下方按钮查看底部图片。",
-    icon: Layers2,
-  },
-  {
-    id: "horizontal",
-    label: "横向对比",
-    hint: "竖直分割线左右两侧分别展示两张图，可左右拖动。",
-    icon: MoveHorizontal,
-  },
-  {
-    id: "vertical",
-    label: "纵向对比",
-    hint: "水平分割线上下两侧分别展示两张图，可上下拖动。",
-    icon: MoveVertical,
-  },
+const MODES: Array<{ id: CompareMode; label: string; icon: typeof Columns2 }> = [
+  { id: "side-by-side", label: "左右对比", icon: Columns2 },
+  { id: "before-after", label: "前后对比", icon: Layers2 },
+  { id: "horizontal", label: "横向对比", icon: MoveHorizontal },
+  { id: "vertical", label: "纵向对比", icon: MoveVertical },
 ];
 
 const BASE_LABEL = "当前生图";
@@ -93,10 +72,6 @@ function splitBounds(mode: CompareMode): { min: number; max: number } {
     min: mode === "horizontal" ? SPLIT_MIN : 4,
     max: mode === "horizontal" ? SPLIT_MAX : 96,
   };
-}
-
-function sizeKey(image: CompareImageSource): string {
-  return `${image.width}×${image.height}`;
 }
 
 /** Local shim so the stage style stays typed without importing CSS types. */
@@ -121,11 +96,10 @@ function halfWidthFor(base: CompareImageSource): string {
 export function CompareDialog({ base, references, siblings, onClose }: CompareDialogProps) {
   const [source, setSource] = useState<CompareImageSource | null>(null);
   const [pending, setPending] = useState<CompareImageSource | null>(null);
-  const [localImages, setLocalImages] = useState<CompareImageSource[]>([]);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const transientUrlsRef = useRef<Set<string>>(new Set());
-  const localSeqRef = useRef(0);
 
   useEffect(() => {
     const urls = transientUrlsRef.current;
@@ -163,10 +137,6 @@ export function CompareDialog({ base, references, siblings, onClose }: CompareDi
       height: result.height,
       cropped: true,
     };
-    if (candidate.kind === "local") {
-      // Keep the selection list pointing at the cropped pixels so re-picking works.
-      setLocalImages((current) => current.map((item) => (item.id === candidate.id ? cropped : item)));
-    }
     setPending(null);
     setSource(cropped);
   };
@@ -181,9 +151,8 @@ export function CompareDialog({ base, references, siblings, onClose }: CompareDi
     setPending(image);
   };
 
-  const handleLocalFile = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
+  /** Validates a picked or dropped file and takes it straight to crop or compare. */
+  const acceptLocalFile = (file: File | undefined) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
       setLocalError("请选择 PNG、JPG、WebP 或 GIF 图片。");
@@ -198,18 +167,17 @@ export function CompareDialog({ base, references, siblings, onClose }: CompareDi
         return;
       }
       transientUrlsRef.current.add(url);
-      localSeqRef.current += 1;
-      const local: CompareImageSource = {
-        id: `local-${Date.now()}-${localSeqRef.current}`,
+      setLocalError(null);
+      // Local files are deliberately not kept in the list: re-selecting asks for a
+      // fresh upload instead of reusing a stale object URL.
+      chooseImage({
+        id: `local-${Date.now()}`,
         url,
         width: probe.naturalWidth,
         height: probe.naturalHeight,
         label: file.name,
         kind: "local",
-      };
-      setLocalImages((current) => [...current, local]);
-      setLocalError(null);
-      chooseImage(local);
+      });
     };
     probe.onerror = () => {
       URL.revokeObjectURL(url);
@@ -218,14 +186,24 @@ export function CompareDialog({ base, references, siblings, onClose }: CompareDi
     probe.src = url;
   };
 
-  const groups = useMemo(
-    () => [
-      { id: "reference", label: "参考图", hint: "本次生成使用的参考图", icon: ImagePlus, items: references },
-      { id: "batch", label: "同一批图片", hint: "同一批生成的其他结果", icon: Columns2, items: siblings },
-      { id: "local", label: "本地图片", hint: "从设备中选择任意图片", icon: Upload, items: localImages },
-    ],
-    [localImages, references, siblings],
-  );
+  const handleLocalFile = (event: ChangeEvent<HTMLInputElement>) => {
+    acceptLocalFile(event.target.files?.[0]);
+    event.target.value = "";
+  };
+
+  const listImages = useMemo(() => [...references, ...siblings], [references, siblings]);
+
+  const handleDrop = (event: React.DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setDropping(false);
+    acceptLocalFile(event.dataTransfer.files?.[0]);
+  };
+
+  const handleDragOver = (event: React.DragEvent<HTMLElement>) => {
+    // Claim the drop so the browser does not navigate to the file.
+    event.preventDefault();
+    if (!dropping) setDropping(true);
+  };
 
   const handleBackdrop = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose();
@@ -243,82 +221,79 @@ export function CompareDialog({ base, references, siblings, onClose }: CompareDi
       />
     </div>
   ) : (
-    <div className="compare-dialog-card" role="dialog" aria-modal="true" aria-labelledby="compare-select-title">
+    <div
+      className="compare-dialog-card compare-dialog-card-select"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="compare-select-title"
+    >
       <header className="compare-dialog-head">
         <div>
           <span className="compare-eyebrow">图片对比</span>
           <h2 id="compare-select-title">选择一张图片进行对比</h2>
-          <p>
-            对比基准为 {BASE_LABEL} {formatRatio(base.width / base.height)} · {sizeKey(base)}，比例不同时会先裁剪。
-          </p>
         </div>
         <button type="button" className="modal-close" onClick={onClose} aria-label="关闭图片对比">
           <X size={18} />
         </button>
       </header>
 
-      <div className="compare-source-groups">
-        <section className="compare-base-card" aria-label="对比基准">
-          <img src={base.url} alt="" />
-          <div>
-            <strong>{BASE_LABEL}</strong>
-            <span>
-              {formatRatio(base.width / base.height)} · {sizeKey(base)} px
-            </span>
+      <div className="compare-select-body">
+        <section className="compare-select-list" aria-labelledby="compare-list-title">
+          <div className="compare-source-heading">
+            <ImagePlus size={15} />
+            <h3 id="compare-list-title">图片列表</h3>
+            <span>{listImages.length}</span>
           </div>
+          {listImages.length > 0 ? (
+            <div className="compare-source-grid">
+              {listImages.map((image) => {
+                const matched = sameRatio(base, image);
+                return (
+                  <button
+                    type="button"
+                    className="compare-source-card"
+                    key={image.id}
+                    onClick={() => chooseImage(image)}
+                    title={matched ? `${image.label}，可直接对比` : `${image.label}，需要先裁剪为 ${formatRatio(base.width / base.height)}`}
+                  >
+                    <span className="compare-source-thumb">
+                      <img src={image.url} alt="" loading="lazy" />
+                      <span className={`compare-ratio-tag ${matched ? "is-match" : "is-crop"}`}>
+                        {matched ? formatRatio(image.width / image.height) : `裁剪为 ${formatRatio(base.width / base.height)}`}
+                      </span>
+                    </span>
+                    <span className="compare-source-name">{image.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="compare-source-empty">暂无可选图片</p>
+          )}
         </section>
 
-        {groups.map(({ id, label, hint, icon: Icon, items }) => (
-          <section className="compare-source-group" key={id}>
-            <div className="compare-source-heading">
-              <Icon size={16} />
-              <h3>{label}</h3>
-              <span>{items.length}</span>
-              <em>{hint}</em>
-            </div>
-            {items.length > 0 ? (
-              <div className="compare-source-grid">
-                {items.map((image) => {
-                  const matched = sameRatio(base, image);
-                  return (
-                    <button
-                      type="button"
-                      className="compare-source-card"
-                      key={image.id}
-                      onClick={() => chooseImage(image)}
-                      title={matched ? `${image.label}，可直接对比` : `${image.label}，需要先裁剪为 ${formatRatio(base.width / base.height)}`}
-                    >
-                      <span className="compare-source-thumb">
-                        <img src={image.url} alt="" loading="lazy" />
-                        <span className={`compare-ratio-tag ${matched ? "is-match" : "is-crop"}`}>
-                          {matched ? formatRatio(image.width / image.height) : `裁剪为 ${formatRatio(base.width / base.height)}`}
-                        </span>
-                        {image.cropped && <span className="compare-cropped-tag">已裁剪</span>}
-                      </span>
-                      <span className="compare-source-name">{image.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="compare-source-empty">
-                {id === "local" ? "还没有选择本地图片" : "暂无可选图片"}
-              </p>
-            )}
-            {id === "local" && (
-              <button type="button" className="compare-upload-button" onClick={() => inputRef.current?.click()}>
-                <Upload size={15} />
-                选择图片
-              </button>
-            )}
-          </section>
-        ))}
-        {localError && <p className="compare-form-error">{localError}</p>}
+        <div className="compare-select-upload">
+          <button
+            type="button"
+            className={`compare-dropzone ${dropping ? "is-dropping" : ""}`}
+            onClick={() => inputRef.current?.click()}
+            onDragEnter={handleDragOver}
+            onDragOver={handleDragOver}
+            onDragLeave={() => setDropping(false)}
+            onDrop={handleDrop}
+          >
+            <span className="compare-dropzone-icon">
+              <Upload size={20} />
+            </span>
+            <strong>上传本地图片</strong>
+            <span>点击选择文件，或拖到这里</span>
+          </button>
+          {localError && <p className="compare-form-error">{localError}</p>}
+        </div>
       </div>
 
       <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={handleLocalFile} />
       <footer className="compare-dialog-foot">
-        <span className="compare-source-note">比例一致时直接进入对比，否则先裁剪</span>
         <button type="button" className="button button-secondary" onClick={onClose}>
           取消
         </button>
@@ -359,7 +334,7 @@ function CompareViewer({
   zoomRef.current = zoom;
 
   const ratio = base.width / base.height;
-  const activeMode = MODES.find((entry) => entry.id === mode) ?? MODES[0];
+  const clipping = mode === "horizontal" || mode === "vertical";
 
   useLayoutEffect(() => {
     setZoom(MIN_ZOOM);
@@ -380,30 +355,14 @@ function CompareViewer({
     if (value === MIN_ZOOM) setPan({ x: 0, y: 0 });
   }, []);
 
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const handleWheel = (event: WheelEvent) => {
-      if (!event.deltaY) return;
-      event.preventDefault();
-      // The stage never scrolls, so the wheel is free to drive the shared zoom.
-      setZoomLevel(zoomRef.current * Math.exp(-event.deltaY * 0.0012));
-    };
-    stage.addEventListener("wheel", handleWheel, { passive: false });
-    return () => stage.removeEventListener("wheel", handleWheel);
-  }, [setZoomLevel]);
-
-  const updatePan = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    const drag = panDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    setPan({
-      x: drag.pan.x + (event.clientX - drag.startX),
-      y: drag.pan.y + (event.clientY - drag.startY),
-    });
-  }, []);
-
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
+    // The split modes compare position by position, so the pictures stay put:
+    // a drag anywhere on the stage moves the divider instead of the images.
+    if (clipping) {
+      moveSplitFromStageDrag(event);
+      return;
+    }
     const target = event.target as HTMLElement;
     // Divider handles own their drag gestures.
     if (target.closest(".compare-divider")) return;
@@ -412,7 +371,19 @@ function CompareViewer({
     panDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, pan };
   };
 
+  /** Starts a divider drag from anywhere on the stage in the split modes. */
+  const moveSplitFromStageDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch" && !event.isPrimary) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    splitDragRef.current = event.pointerId;
+    updateSplitFromPointer(event.clientX, event.clientY);
+  };
+
   const endPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (splitDragRef.current === event.pointerId) {
+      endSplitDrag(event);
+      return;
+    }
     if (panDragRef.current?.pointerId !== event.pointerId) return;
     panDragRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -458,6 +429,34 @@ function CompareViewer({
     }
   };
 
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      // Split modes pin the pictures so positions line up across the divider.
+      if (clipping) return;
+      event.preventDefault();
+      // The stage never scrolls, so the wheel is free to drive the shared zoom.
+      setZoomLevel(zoomRef.current * Math.exp(-event.deltaY * 0.0012));
+    };
+    stage.addEventListener("wheel", handleWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", handleWheel);
+  }, [setZoomLevel, clipping]);
+
+  const updatePan = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (splitDragRef.current === event.pointerId) {
+      updateSplitFromPointer(event.clientX, event.clientY);
+      return;
+    }
+    const drag = panDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    setPan({
+      x: drag.pan.x + (event.clientX - drag.startX),
+      y: drag.pan.y + (event.clientY - drag.startY),
+    });
+  }, [updateSplitFromPointer]);
+
   const handleSplitKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const bounds = splitBounds(mode);
     const step = event.shiftKey ? 10 : 1;
@@ -495,7 +494,6 @@ function CompareViewer({
   const imageStyle = (extra?: Record<string, string>) => ({ transform, ...extra });
   const overlayLabel = selected.label.length > 18 ? `${selected.label.slice(0, 17)}…` : selected.label;
   const halfWidth = halfWidthFor(base);
-  const clipping = mode === "horizontal" || mode === "vertical";
 
   return (
     <div
@@ -508,10 +506,6 @@ function CompareViewer({
         <div>
           <span className="compare-eyebrow">图片对比</span>
           <h2 id="compare-view-title">观察两张画面的差异</h2>
-          <p>
-            {BASE_LABEL} · {formatRatio(ratio)} · {sizeKey(base)} px <span className="compare-head-sep">/</span>{" "}
-            {overlayLabel} · {sizeKey(selected)} px
-          </p>
         </div>
         <button type="button" className="modal-close" onClick={onClose} aria-label="关闭图片对比">
           <X size={18} />
@@ -643,7 +637,6 @@ function CompareViewer({
               onClick={() => setMode(id)}
               role="tab"
               aria-selected={mode === id}
-              title={MODES.find((entry) => entry.id === id)?.hint}
             >
               <Icon size={15} />
               {label}
@@ -716,16 +709,8 @@ function CompareViewer({
           </button>
         </div>
       </div>
-      <p className="compare-mode-hint">
-        {fullscreen ? "已放大显示 · " : ""}
-        {activeMode.hint}
-        {mode === "before-after" ? "" : " 拖动画面同步平移，滚轮可缩放。"}
-      </p>
 
       <footer className="compare-dialog-foot">
-        <span className="compare-source-note">
-          {BASE_LABEL} 与 {selected.cropped ? "裁剪后的" : ""}{overlayLabel}
-        </span>
         <button type="button" className="button button-secondary" onClick={onBack}>
           重新选择
         </button>

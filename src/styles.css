@@ -3954,6 +3954,86 @@ figure {
   width: min(1180px, 100%);
 }
 
+/* The picker is a small, focused dialog: it never needs the viewer's width. */
+.compare-dialog-card-select {
+  width: min(720px, 100%);
+  --compare-stage-max: min(54dvh, 480px);
+}
+
+.compare-select-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 232px;
+  gap: 18px;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.compare-select-list {
+  min-width: 0;
+}
+
+.compare-select-upload {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compare-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 168px;
+  height: 100%;
+  padding: 18px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: var(--paper-tint);
+  color: var(--ink-soft);
+  text-align: center;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.compare-dropzone:hover,
+.compare-dropzone:focus-visible {
+  border-color: rgba(228, 84, 43, 0.45);
+  background: var(--accent-wash);
+}
+
+.compare-dropzone.is-dropping {
+  border-color: var(--accent-deep);
+  border-style: solid;
+  background: var(--accent-wash);
+  box-shadow: 0 0 0 3px rgba(228, 84, 43, 0.14);
+}
+
+.compare-dropzone-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  color: var(--accent-deep);
+}
+
+.compare-dropzone strong {
+  font-size: 13px;
+  font-weight: 660;
+}
+
+.compare-dropzone > span:last-child {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 .compare-dialog-card-viewer.is-fullscreen {
   width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
@@ -3996,61 +4076,7 @@ figure {
   overflow-wrap: anywhere;
 }
 
-.compare-head-sep {
-  color: var(--muted-light);
-}
-
 /* Source picker */
-
-.compare-source-groups {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 18px 24px 6px;
-}
-
-.compare-base-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px;
-  border: 1px solid rgba(228, 84, 43, 0.22);
-  border-radius: 13px;
-  background: var(--accent-wash);
-}
-
-.compare-base-card img {
-  width: 72px;
-  height: 72px;
-  flex: none;
-  border-radius: 9px;
-  border: 1px solid rgba(26, 24, 20, 0.1);
-  background: var(--paper-deep);
-  object-fit: contain;
-}
-
-.compare-base-card div {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.compare-base-card strong {
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 680;
-}
-
-.compare-base-card span {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.compare-source-group + .compare-source-group {
-  margin-top: 18px;
-}
 
 .compare-source-heading {
   display: flex;
@@ -4092,7 +4118,7 @@ figure {
 
 .compare-source-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 10px;
   margin-top: 10px;
 }
@@ -4131,7 +4157,7 @@ figure {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
 }
 
 .compare-ratio-tag {
@@ -4160,17 +4186,6 @@ figure {
   color: #fffaf3;
 }
 
-.compare-cropped-tag {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  padding: 3px 6px;
-  border-radius: 6px;
-  background: rgba(20, 18, 14, 0.62);
-  color: rgba(255, 250, 242, 0.92);
-  font-size: 9.5px;
-}
-
 .compare-source-name {
   display: block;
   overflow: hidden;
@@ -4192,25 +4207,6 @@ figure {
   text-align: center;
 }
 
-.compare-upload-button {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 10px;
-  padding: 9px 12px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 9px;
-  color: var(--ink-soft);
-  font-size: 12px;
-  transition: background-color 0.16s ease, border-color 0.16s ease;
-}
-
-.compare-upload-button:hover {
-  border-color: rgba(228, 84, 43, 0.4);
-  background: var(--accent-wash);
-}
-
 .compare-form-error {
   margin: 12px 0 8px;
   color: var(--danger);
@@ -4227,12 +4223,6 @@ figure {
   padding: 12px 24px max(14px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--surface-raised);
-}
-
-.compare-source-note {
-  margin-right: auto;
-  color: var(--muted);
-  font-size: 11.5px;
 }
 
 /* Viewer */
@@ -4578,14 +4568,6 @@ figure {
 .compare-icon-button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.compare-mode-hint {
-  flex: none;
-  padding: 8px 24px 14px;
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.5;
 }
 
 /* Crop */
@@ -6407,18 +6389,19 @@ figure {
     font-size: 11.5px;
   }
 
-  .compare-source-groups {
-    padding: 14px 16px 6px;
+  .compare-select-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 14px 16px;
+  }
+
+  .compare-dropzone {
+    min-height: 120px;
   }
 
   .compare-source-grid {
     grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
     gap: 8px;
-  }
-
-  .compare-base-card img {
-    width: 58px;
-    height: 58px;
   }
 
   .compare-viewport {
@@ -6449,10 +6432,6 @@ figure {
   .compare-zoom-control input {
     flex: 1;
     width: auto;
-  }
-
-  .compare-mode-hint {
-    padding: 7px 16px 12px;
   }
 
   .compare-crop-controls {
@@ -6486,10 +6465,6 @@ figure {
 
   .compare-dialog-foot .button {
     flex: 1;
-  }
-
-  .compare-source-note {
-    display: none;
   }
 
   .compare-corner-label {
