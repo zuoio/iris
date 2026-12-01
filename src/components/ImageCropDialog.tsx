@@ -45,6 +45,8 @@ export function ImageCropDialog({ image, targetRatio, onCancel, onConfirm }: Ima
     scaleX: number;
     scaleY: number;
   } | null>(null);
+  /** True once the current gesture has moved, so the trailing click is ignored. */
+  const dragMovedRef = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [zoom, setZoom] = useState(MIN_ZOOM);
@@ -85,6 +87,7 @@ export function ImageCropDialog({ image, targetRatio, onCancel, onConfirm }: Ima
     const stage = stageRef.current;
     if (!stage) return;
     event.preventDefault();
+    dragMovedRef.current = false;
     // A fast drag can end outside the stage; capturing keeps the gesture alive.
     try {
       stage.setPointerCapture(event.pointerId);
@@ -110,14 +113,18 @@ export function ImageCropDialog({ image, targetRatio, onCancel, onConfirm }: Ima
     const deltaX = event.clientX - drag.lastX;
     const deltaY = event.clientY - drag.lastY;
     if (deltaX === 0 && deltaY === 0) return;
+    dragMovedRef.current = true;
     drag.lastX = event.clientX;
     drag.lastY = event.clientY;
     const clampToStage = (value: number, half: number) =>
       half >= 0.5 ? 0.5 : Math.min(1 - half + 1e-9, Math.max(half - 1e-9, value));
+    // `center` is the point of the source the crop window shows, so it moves
+    // opposite to the picture: dragging left must raise the window's center to
+    // keep the image under the pointer.
     setCenter((current) => {
       return {
-        x: clampToStage(current.x + (deltaX * drag.scaleX) / image.width, crop.width / 2 / image.width),
-        y: clampToStage(current.y + (deltaY * drag.scaleY) / image.height, crop.height / 2 / image.height),
+        x: clampToStage(current.x - (deltaX * drag.scaleX) / image.width, crop.width / 2 / image.width),
+        y: clampToStage(current.y - (deltaY * drag.scaleY) / image.height, crop.height / 2 / image.height),
       };
     });
   };
@@ -137,19 +144,59 @@ export function ImageCropDialog({ image, targetRatio, onCancel, onConfirm }: Ima
     }
   };
 
-  const handleZoomChange = (nextZoom: number) => {
+  /**
+   * Applies a zoom level, optionally keeping the source point under `anchor`
+   * (a 0..1 fraction of the stage) fixed instead of the crop center.
+   */
+  const applyZoom = (nextZoom: number, anchor?: CropPoint) => {
     const safeZoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
     setZoom(safeZoom);
-    // Keep the crop centered on the same spot while the window grows or shrinks.
-    setCenter((current) =>
-      clampCropCenter(
-        image.width,
-        image.height,
-        getCropRect(image.width, image.height, ratio, safeZoom, current),
-        current,
-      ),
-    );
+    setCenter((current) => {
+      const next = getCropRect(image.width, image.height, ratio, safeZoom, current);
+      if (!anchor) return clampCropCenter(image.width, image.height, next, current);
+      // Work out which source point sits under the anchor before zooming, then
+      // move the window so that same point stays under it afterwards.
+      const sourceX = current.x + (anchor.x - 0.5) * (crop.width / image.width);
+      const sourceY = current.y + (anchor.y - 0.5) * (crop.height / image.height);
+      return clampCropCenter(image.width, image.height, next, {
+        x: sourceX - (anchor.x - 0.5) * (next.width / image.width),
+        y: sourceY - (anchor.y - 0.5) * (next.height / image.height),
+      });
+    });
   };
+
+  const handleZoomChange = (nextZoom: number) => {
+    // Keep the crop centered on the same spot while the window grows or shrinks.
+    applyZoom(nextZoom);
+  };
+
+  // The wheel listener is attached once, so it reads the latest zoom through a ref
+  // instead of being torn down and rebuilt on every zoom step.
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const applyZoomRef = useRef(applyZoom);
+  applyZoomRef.current = applyZoom;
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !loaded || busy) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      // The dialog owns the gesture: the page behind the modal must not scroll.
+      event.preventDefault();
+      const rect = stage.getBoundingClientRect();
+      const anchor =
+        rect.width > 0 && rect.height > 0
+          ? {
+              x: clamp((event.clientX - rect.left) / rect.width, 0, 1),
+              y: clamp((event.clientY - rect.top) / rect.height, 0, 1),
+            }
+          : undefined;
+      applyZoomRef.current(zoomRef.current * Math.exp(-event.deltaY * 0.0015), anchor);
+    };
+    stage.addEventListener("wheel", handleWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", handleWheel);
+  }, [loaded, busy]);
 
   const reset = () => {
     setZoom(MIN_ZOOM);
@@ -160,6 +207,11 @@ export function ImageCropDialog({ image, targetRatio, onCancel, onConfirm }: Ima
   /** Re-centers the crop on a point picked by clicking the stage. */
   const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!loaded || busy) return;
+    // A drag also ends in a click; only treat it as a pick when the pointer stayed put.
+    if (dragMovedRef.current) {
+      dragMovedRef.current = false;
+      return;
+    }
     const stage = stageRef.current;
     if (!stage) return;
     const rect = stage.getBoundingClientRect();
@@ -256,7 +308,7 @@ export function ImageCropDialog({ image, targetRatio, onCancel, onConfirm }: Ima
                 onError={() => setFailed(true)}
               />
             </div>
-            {loaded && !busy && <span className="compare-crop-hint">拖动调整取景</span>}
+            {loaded && !busy && <span className="compare-crop-hint">拖动取景 · 滚轮缩放</span>}
           </div>
           <div className="compare-crop-controls">
             <label htmlFor="compare-crop-zoom">缩放</label>
