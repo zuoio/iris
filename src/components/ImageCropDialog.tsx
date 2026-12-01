@@ -65,6 +65,16 @@ export function ImageCropDialog({ image, targetRatio, onCancel, onConfirm }: Ima
     setError(null);
   }, [image.id]);
 
+  // A blob that the file picker already probed is cached by the browser, so the
+  // <img> can be `complete` the moment React inserts it. Such an element never
+  // dispatches `load`, which would otherwise leave the stage spinning forever.
+  useEffect(() => {
+    const source = imageRef.current;
+    if (!source || !source.complete) return;
+    if (source.naturalWidth > 0) setLoaded(true);
+    else setFailed(true);
+  }, [image.id, image.url]);
+
   const applyCenter = (next: CropPoint) => {
     setCenter(clampCropCenter(image.width, image.height, crop, next));
   };
