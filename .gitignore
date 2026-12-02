@@ -1,18 +1,21 @@
-node_modules/
-dist/
-dist-server/
-data/
+# Local data, configuration, and signing material
+/data/
 .env
-.env.local
+.env.*
+!.env.example
+key.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.mobileprovision
 *.log
+
+# Editor and local tooling
 .DS_Store
-.tmp/
-.taste-skill/
-shots/
+Thumbs.db
+.idea/
+.vscode/
 .agents/
 .zcode/
 skills-lock.json
-.idea/
-.vscode/
-*.tsbuildinfo
-Thumbs.db
