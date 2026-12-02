@@ -414,6 +414,31 @@ function batchFrameStyle(message: ChatAssistantMessage): CSSProperties {
   };
 }
 
+/**
+ * In-flight and failed cards reserve the same action column a finished card has,
+ * so the carousel never changes width when switching between states.
+ */
+function BatchCardShell({
+  message,
+  className,
+  children,
+}: {
+  message: ChatAssistantMessage;
+  className: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="batch-result-cell">
+      <div className={`batch-card-shell ${className}`}>
+        <div className="batch-card-frame" style={batchFrameStyle(message)}>
+          {children}
+        </div>
+        <div className="batch-card-actions-reserve" aria-hidden="true" />
+      </div>
+    </div>
+  );
+}
+
 function BatchGeneratingCell({
   message,
   item,
@@ -431,8 +456,8 @@ function BatchGeneratingCell({
       : `${getRatio(message.request.ratio).label} · ${width} × ${height}`;
 
   return (
-    <div className="batch-result-cell">
-      <div className="generation-placeholder batch-generation-placeholder" style={batchFrameStyle(message)}>
+    <BatchCardShell message={message} className="batch-card-shell-generating">
+      <div className="generation-placeholder batch-generation-placeholder">
         <span className="generation-glow" />
         <div className="generation-status" role="status" aria-label="正在生成图像">
           <Loader2 size={17} className="spin" />
@@ -445,7 +470,7 @@ function BatchGeneratingCell({
           {caption}
         </span>
       </div>
-    </div>
+    </BatchCardShell>
   );
 }
 
@@ -459,8 +484,8 @@ function BatchErrorCell({
   onRetry: () => void;
 }) {
   return (
-    <div className="batch-result-cell">
-      <div className="batch-error-frame" style={batchFrameStyle(message)}>
+    <BatchCardShell message={message} className="batch-card-shell-error">
+      <div className="batch-error-frame">
         <div className="result-error batch-result-error">
           <span className="result-error-icon">
             <AlertCircle size={18} strokeWidth={1.8} />
@@ -485,7 +510,7 @@ function BatchErrorCell({
           </button>
         </div>
       </div>
-    </div>
+    </BatchCardShell>
   );
 }
 
