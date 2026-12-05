@@ -1,53 +1,114 @@
 # Iris · 图像工作室
 
-Iris 有两个可独立运行和发布的图像创作应用。同一个 `main` 分支管理它们，不再按平台切换分支。
+<p align="center">
+  <img src="apps/web/public/favicon.svg" width="108" height="108" alt="Iris Logo">
+</p>
 
-| 应用 | 目录 | 运行方式 |
+<p align="center">
+  <strong>Iris</strong> —— 一个简单的图片生成客户端。
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/React-Web-087EA4?logo=react" alt="React">
+  <img src="https://img.shields.io/badge/Express-Server-303030?logo=express" alt="Express">
+  <img src="https://img.shields.io/badge/Flutter-Android-02569B?logo=flutter" alt="Flutter">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-E8562D" alt="MIT License"></a>
+</p>
+
+---
+
+## ✨ 核心特性
+
+- **对话式创作**：输入提示词生成画面，也可以添加最多 4 张参考图。同一条提示词可生成 1–4 张图片，结果汇集在同一条回复中。
+- **多供应商与模型**：接入自选的 OpenAI Images 兼容服务，按供应商切换模型。可以拉取供应商的模型列表，也可以手动填写模型 ID。
+- **画布控制**：自选画幅比例、1K / 2K / 4K 分辨率和质量；可用参数以供应商和模型实际支持为准。
+- **本地作品库**：生成结果自动保存，可搜索、收藏、排序、批量删除或导出；也可以把已有作品用作下一次创作的参考图。
+- **Web 工作室**：支持拖入和粘贴参考图，提供图片对比，并可在对比前裁剪画幅不一致的图片。
+- **Android 应用**：无需运行 Web 服务，直接连接自己的 HTTPS 供应商；离线也能整理已保存的作品，可将原图保存到相册或分享。
+
+## 🛠️ 技术栈
+
+| 应用 | 技术 | 存储 |
 | --- | --- | --- |
-| Web | [apps/web](apps/web/README.md) | React + Express；Express 保存供应商 Key、代理生成请求并托管作品库。 |
-| Flutter | [apps/flutter](apps/flutter/README.md) | Android 独立运行，直连用户配置的 HTTPS 供应商；保留 iOS 工程，尚未验收。 |
+| Web | React、TypeScript、Vite、Express、Sharp | 服务端本地文件与 JSON；会话存于浏览器 `localStorage` |
+| Android | Flutter、Dart、Riverpod、Dio、Drift | 应用私有文件、SQLite；API Key 存于系统安全存储 |
 
-如果将来做独立 Windows 应用，先评估在现有 Flutter 工程中添加 Windows 目标，不另开长期平台分支。现阶段未添加桌面目标。
+Web 与 Android 独立运行，**不会同步作品、会话或供应商配置**。仓库保留 iOS 工程，尚未完成 iPhone 构建与验收。
 
-## 开发与验证
+## 🖼️ 界面截图
 
-在仓库根目录选择应用。两个应用各有自己的锁文件和构建流程；GitHub Actions 分别检查 Web 构建和 Flutter 静态分析、测试。
+### Web 工作室
 
-**Web**（建议 Node.js 22）：
+![Iris Web 工作室](docs/screenshots/web.png)
 
-```sh
+### Android 手机端
+
+![Iris Android 创作台|700](docs/screenshots/mobile.png)
+
+## 🚀 快速开始
+
+从仓库根目录选择一个版本即可，无需安装另一端的工具链。Iris 不提供公共 API Key，请准备自己的图像供应商接口地址和所需凭据。
+
+### Web
+
+使用 Node.js 22（与 CI 一致）和 npm：
+
+```bash
 cd apps/web
 npm ci
 npm run dev
 ```
 
-开发页面是 `http://127.0.0.1:5173`；`npm run build` 后，在同一目录运行 `npm start`，默认地址是 `http://127.0.0.1:8790`。现有部署只需把安装、构建和启动的工作目录改为 `apps/web`。
+1. 打开 [http://127.0.0.1:5173](http://127.0.0.1:5173)，在「模型供应商」中添加供应商。首次使用不需要创建 `.env`。
+2. 填写供应商给出的 Base URL（例如 `https://example.com/v1`，不要附加 `/images/generations`）；如果服务需要鉴权，再填入 API Key。获取并选择图像模型，或手动填写模型 ID，然后保存。
+3. 回到创作台，选中模型并输入提示词，或添加参考图后生成。
 
-**Flutter**（SDK 版本见 `apps/flutter/.fvmrc`）：
+### Android
 
-```sh
+安装 [`.fvmrc`](apps/flutter/.fvmrc) 指定的 Flutter SDK，连接 Android 设备或启动模拟器。使用 FVM 时，将下列 `flutter` 替换为 `fvm flutter`。
+
+```bash
 cd apps/flutter
 flutter pub get --enforce-lockfile
-flutter analyze
-flutter test
 flutter run
 ```
 
-Android APK 打包、签名和更新说明见 [Flutter README](apps/flutter/README.md)。不要更换已安装应用的包名或签名；保留原签名才能覆盖更新并保留手机上的数据。
+在 App 内打开「设置 → 模型供应商」，添加 HTTPS Base URL 和 API Key，保存图像模型后即可在「创作」中生成。
 
-## 从旧目录切换
+## 🏗️ 构建与验证
 
-- **Web 运行时数据不随 Git 迁移。** 停止旧服务并备份数据后，选择将旧 `data/` 完整复制到 `apps/web/data/`，或在新的 `apps/web/.env` 里把 `DATA_DIR` 指向原数据目录的绝对路径。不要同时运行两个写入同一数据目录的服务。仍需保留的 `.env` 设置可在新目录本地重新配置；如果旧值是相对路径，要以新目录为基准检查。浏览器会话仍由原浏览器及原访问源（协议、主机、端口一致）管理。
-- **Flutter 源码换目录，不迁移设备数据。** 保留原有签名材料；自定义签名如用 `android/key.properties`，请在新工程的 `apps/flutter/android/` 本地配置，并重新检查其中的 keystore 路径。不要把密钥、签名材料、作品或 `.env` 提交到 Git。
-- Web 的 `feature/image2prompt` 和 Flutter 的 `codex/mobile-personal` 已分别包含在迁移前的应用历史中；它们的分支头也单独备份了，不需要重复合入。
+**Web**：在 `apps/web` 运行 `npm run build`（包含 TypeScript 检查），然后运行 `npm start`，访问 [http://127.0.0.1:8790](http://127.0.0.1:8790)。配置项、接口和部署说明见 [Web 文档](apps/web/README.md)。
 
-### 迁移前的回退点
+**Android**：在 `apps/flutter` 运行 `flutter analyze` 和 `flutter test`。APK 构建、签名和覆盖更新见 [移动端文档](apps/flutter/README.md)；保留相同包名和签名，才能覆盖安装并保留设备数据。
 
-| 远端分支 | 保留的状态 |
+[GitHub Actions](.github/workflows/ci.yml) 分别执行 Web 构建、Flutter 静态分析与测试。
+
+## 🔒 数据与隐私
+
+**本地优先指的是存储，不是推理。** 生成时，提示词和选用的参考图会发送给你配置的供应商，生成可能产生费用。
+
+- **Web**：浏览器通过 Iris 的 Express 服务请求供应商。作品、参考图和供应商配置默认保存在 `apps/web/data/`；完整 API Key 不会由服务端回传浏览器。Web 服务默认只监听本机，不要将它直接暴露到公网。
+- **Android**：手机直接请求 HTTPS 供应商。卸载或清除应用数据可能丢失本地作品和历史，重要原图请先导出。
+
+<details>
+<summary>从旧目录升级</summary>
+
+- **Web**：先停掉旧服务并备份。将旧 `data/` 完整复制到 `apps/web/data/`，或在 `apps/web/.env` 中用 `DATA_DIR` 指向原目录的绝对路径。不要让两个服务同时写入同一个数据目录。浏览器会话仍与原访问地址（协议、主机、端口）绑定。
+- **Android**：把构建工作目录改为 `apps/flutter`。设备数据无需迁移；如果使用自定义签名，在 `apps/flutter/android/` 重新配置本地 `key.properties`，并检查 keystore 路径。
+
+</details>
+
+## 📂 仓库导航
+
+| 路径 | 职责 |
 | --- | --- |
-| `codex/backup/pre-monorepo-web` | 合并前的独立 Web，含未推送的本地提交 |
-| `codex/backup/pre-monorepo-mobile` | 合并前的独立 Flutter，含本地提交及锁文件更新 |
-| `codex/backup/pre-monorepo-image2prompt` | 原 Web 功能分支 |
-| `codex/backup/pre-monorepo-mobile-personal` | 原 Flutter 个人版功能分支 |
+| [`apps/web/src/`](apps/web/src/) | Web 创作台、供应商设置与作品库 |
+| [`apps/web/server/`](apps/web/server/) · [`apps/web/shared/`](apps/web/shared/) | Express 路由、供应商接入、文件存储与共享类型 |
+| [`apps/flutter/lib/`](apps/flutter/lib/) | Android 创作流程、作品库、供应商配置与本地存储 |
+| [`apps/flutter/test/`](apps/flutter/test/) | 移动端的自动化测试 |
 
-需要暂时恢复旧布局时，从相应备份分支另行检出并运行，不要重置或强推共享 `main`。原远端 `mobile` 分支也保留为原始历史。本次没有移动旧工作目录里的数据或签名。
+贡献前请阅读 [项目开发与验证规范](AGENTS.md)。请勿提交 API Key、运行时数据、`.env` 或 Android 签名材料。
+
+## ⚖️ 开源协议
+
+Iris 项目源码采用 [MIT License](LICENSE)。第三方依赖和字体保留各自的许可证，移动端字体授权见 [字体目录](apps/flutter/assets/type/)。

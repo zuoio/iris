@@ -18,4 +18,5 @@ Thumbs.db
 .vscode/
 .agents/
 .zcode/
+AGENTS.md
 skills-lock.json
