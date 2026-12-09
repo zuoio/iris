@@ -20,74 +20,55 @@ class _Batch extends StatelessWidget {
         children: [
           _PromptTurn(page: page, batch: batch),
           const SizedBox(height: 16),
-          _ReplyHeader(page: page, batch: batch),
+          _ReplyHeader(page: page, batch: batch, itemCount: rows.length),
           const SizedBox(height: 10),
-          LayoutBuilder(
-            builder: (ctx, box) {
-              Widget result(StudioRow row) {
-                final state = c.visibleStatus(row), id = row['id'] as String;
-                final image = c.store.get('images', id);
-                if (state == 'success' && image != null) {
-                  return _ResultCard(
-                    page: page,
-                    batch: batch,
-                    image: image,
-                    ids: ids,
-                    viewportWidth: box.maxWidth,
-                  );
-                }
-                if (const {
-                  'queued',
-                  'sending',
-                  'downloading',
-                  'saving',
-                }.contains(state)) {
-                  return _GenerationPreview(
-                    key: ValueKey('generation-preview-$id'),
-                    batch: batch,
-                    state: state,
-                    startedAt: row['startedAt'] as int?,
-                    availableWidth: box.maxWidth,
-                    batchMode: rows.length > 1,
-                  );
-                }
-                return _statusTile(ctx, page, row, state, box.maxWidth);
-              }
-
-              if (rows.length == 1) {
-                return Align(
-                  alignment: Alignment.centerLeft,
-                  child: result(rows.single),
-                );
-              }
-              final unfinished = rows.where((r) => !ids.contains(r['id']));
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (ids.isNotEmpty)
-                    _BatchPager(
+          if (rows.isNotEmpty)
+            LayoutBuilder(
+              builder: (ctx, box) {
+                Widget result(StudioRow row, double width) {
+                  final state = c.visibleStatus(row), id = row['id'] as String;
+                  final image = c.store.get('images', id);
+                  if (state == 'success' && image != null) {
+                    return _ResultCard(
+                      key: ValueKey('result-$id'),
                       page: page,
                       batch: batch,
-                      images: [
-                        for (final id in ids) c.store.get('images', id)!,
-                      ],
-                      width: box.maxWidth,
-                    ),
-                  if (ids.isNotEmpty && unfinished.isNotEmpty)
-                    const SizedBox(height: 10),
-                  if (unfinished.isNotEmpty)
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 10,
-                        children: [for (final row in unfinished) result(row)],
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
+                      image: image,
+                      ids: ids,
+                      viewportWidth: width,
+                    );
+                  }
+                  if (const {
+                    'queued',
+                    'sending',
+                    'downloading',
+                    'saving',
+                  }.contains(state)) {
+                    return _GenerationPreview(
+                      key: ValueKey('generation-preview-$id'),
+                      batch: batch,
+                      state: state,
+                      startedAt: row['startedAt'] as int?,
+                      availableWidth: width,
+                    );
+                  }
+                  return _statusTile(ctx, page, row, state, width);
+                }
+
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: rows.length == 1
+                      ? result(rows.single, box.maxWidth)
+                      : _BatchPager(
+                          page: page,
+                          batch: batch,
+                          items: rows,
+                          width: box.maxWidth,
+                          renderItem: result,
+                        ),
+                );
+              },
+            ),
         ],
       ),
     );

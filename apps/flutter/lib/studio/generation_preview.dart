@@ -7,14 +7,12 @@ class _GenerationPreview extends StatelessWidget {
     required this.state,
     required this.startedAt,
     required this.availableWidth,
-    required this.batchMode,
   });
 
   final StudioRow batch;
   final String state;
   final int? startedAt;
   final double availableWidth;
-  final bool batchMode;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +33,7 @@ class _GenerationPreview extends StatelessWidget {
     ].join(' · ');
     final height = (availableWidth.clamp(0.0, 476.0) / aspect).clamp(
       0.0,
-      batchMode ? 180.0 : 320.0,
+      320.0,
     );
     final width = height * aspect;
     final stateLabel = switch (state) {

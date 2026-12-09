@@ -187,7 +187,13 @@ class _PromptTurnState extends State<_PromptTurn> {
 }
 
 class _ReplyHeader extends StatelessWidget {
-  const _ReplyHeader({required this.page, required this.batch});
+  const _ReplyHeader({
+    required this.page,
+    required this.batch,
+    required this.itemCount,
+  });
+
+  final int itemCount;
 
   final _StudioPageState page;
   final StudioRow batch;
@@ -246,6 +252,8 @@ class _ReplyHeader extends StatelessWidget {
                 ),
               ),
             ),
+          if (itemCount > 1)
+            Text(page.l('共 $itemCount 张', '$itemCount images'), style: meta),
           if (time != null) Text(time, style: meta),
         ],
       ),

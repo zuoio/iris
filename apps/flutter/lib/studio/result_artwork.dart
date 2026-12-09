@@ -14,6 +14,7 @@ Size _resultDisplaySize(StudioRow image, double viewportWidth) {
 
 class _ResultCard extends StatelessWidget {
   const _ResultCard({
+    super.key,
     required this.page,
     required this.batch,
     required this.image,
@@ -27,46 +28,94 @@ class _ResultCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = _resultDisplaySize(image, viewportWidth);
+    final size = _resultDisplaySize(image, viewportWidth - _actionRailWidth);
+    final cardHeight = size.height.clamp(184.0, 360.0);
     final id = image['id'] as String, index = ids.indexOf(id);
     final label = page.l(
       '打开第 ${index + 1} 张原图',
       'Open full image ${index + 1}',
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          button: true,
-          child: Material(
-            borderRadius: BorderRadius.circular(14),
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: ValueKey('result-image-$id'),
-              onTap: () => page.guard(
-                () => showArtwork(context, page.c.library, ids, index),
-              ),
-              child: _thumb(
-                page,
-                image,
-                label,
-                width: size.width,
-                height: size.height,
-                fit: BoxFit.contain,
+    final theme = Theme.of(context), colors = theme.colorScheme;
+    return Material(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(15),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      color: colors.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        height: cardHeight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              button: true,
+              child: InkWell(
+                key: ValueKey('result-image-$id'),
+                onTap: () => page.guard(
+                  () => showArtwork(context, page.c.library, ids, index),
+                ),
+                child: Stack(
+                  children: [
+                    _thumb(
+                      page,
+                      image,
+                      label,
+                      width: size.width,
+                      height: size.height,
+                      fit: BoxFit.contain,
+                    ),
+                    if (size.width > 50 && size.height > 28)
+                      Positioned(
+                        left: 6,
+                        right: 6,
+                        bottom: 6,
+                        child: Align(
+                          alignment: Alignment.bottomLeft,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xc4211d17),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  [
+                                    ?(batch['ratio'] ?? image['ratio'])
+                                        as String?,
+                                    "${image['width']} × ${image['height']} px",
+                                  ].join(' · '),
+                                  key: ValueKey('result-meta-$id'),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
+            _ResultActions(page: page, batch: batch, image: image),
+          ],
         ),
-        const SizedBox(height: 4),
-        _ResultFooter(page: page, batch: batch, image: image),
-      ],
+      ),
     );
   }
 }
 
-class _ResultFooter extends StatefulWidget {
-  const _ResultFooter({
+const _actionRailWidth = 48.0;
+
+class _ResultActions extends StatefulWidget {
+  const _ResultActions({
     required this.page,
     required this.batch,
     required this.image,
@@ -74,10 +123,10 @@ class _ResultFooter extends StatefulWidget {
   final _StudioPageState page;
   final StudioRow batch, image;
   @override
-  State<_ResultFooter> createState() => _ResultFooterState();
+  State<_ResultActions> createState() => _ResultActionsState();
 }
 
-class _ResultFooterState extends State<_ResultFooter> {
+class _ResultActionsState extends State<_ResultActions> {
   bool _busy = false;
 
   Future<void> _run(Future<void> Function() action) async {
@@ -97,12 +146,6 @@ class _ResultFooterState extends State<_ResultFooter> {
     final theme = Theme.of(context), colors = theme.colorScheme;
     final favorite = image['favorite'] == true;
     final prompt = (widget.batch['prompt'] ?? image['prompt']) as String? ?? '';
-    final ratio = widget.batch['ratio'] ?? image['ratio'];
-    final quality = _quality(
-      context,
-      widget.batch['quality'] ?? image['quality'] ?? 'auto',
-    );
-
     Widget button(
       String name,
       String label,
@@ -115,95 +158,80 @@ class _ResultFooterState extends State<_ResultFooter> {
       onPressed: _busy || action == null ? null : () => _run(action),
       icon: Icon(icon, size: 19),
       color: color ?? colors.onSurfaceVariant,
-      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-      padding: EdgeInsets.zero,
-    );
-
-    final actions = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        button(
-          'favorite',
-          favorite
-              ? page.l('取消收藏', 'Remove favorite')
-              : page.l('收藏', 'Favorite'),
-          favorite ? Icons.star_rounded : Icons.star_border_rounded,
-          () => c.library.favorite(id, !favorite),
-          color: favorite ? colors.tertiary : null,
-        ),
-        button(
-          'save',
-          page.l('保存原图到相册', 'Save original to gallery'),
-          Icons.save_alt_outlined,
-          () async {
-            final saved = await c.library.saveToGallery(id);
-            if (saved && context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    page.l('原图已保存到相册。', 'Original saved to gallery.'),
-                  ),
-                ),
-              );
-            }
-          },
-        ),
-        button(
-          'reference',
-          page.l('用作参考图', 'Use as reference'),
-          Icons.add_photo_alternate_outlined,
-          c.hasRecovery || widget.page.submitting
-              ? null
-              : () async {
-                  final session = c.activeId;
-                  final ref = await c.library.artworkReference(id);
-                  // useReference takes ownership of the pin only after the handoff.
-                  if (!mounted || c.activeId != session) {
-                    c.library.releaseReference(ref['path']);
-                    throw const StudioError('draftChanged');
-                  }
-                  await c.useReference(ref);
-                  if (mounted) page._toEditor();
-                },
-        ),
-        button(
-          'copy',
-          page.l('复制完整提示词', 'Copy full prompt'),
-          Icons.copy_outlined,
-          () async {
-            await Clipboard.setData(ClipboardData(text: prompt));
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(page.l('已复制完整提示词', 'Full prompt copied')),
-                ),
-              );
-            }
-          },
-        ),
-      ],
-    );
-
-    final meta = Text(
-      [
-        ?ratio,
-        if (image['width'] != null && image['height'] != null)
-          "${image['width']} × ${image['height']} px",
-        quality,
-      ].join(' · '),
-      key: ValueKey('result-meta-$id'),
-      style: theme.textTheme.labelSmall?.copyWith(
-        color: colors.onSurfaceVariant,
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(44),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
       ),
     );
+
     return SizedBox(
-      width: double.infinity,
-      key: ValueKey('result-footer-$id'),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 6,
-        children: [meta, actions],
+      width: _actionRailWidth,
+      key: ValueKey('result-actions-$id'),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.start,
+        children: [
+          const SizedBox(height: 4),
+          button(
+            'favorite',
+            favorite
+                ? page.l('取消收藏', 'Remove favorite')
+                : page.l('收藏', 'Favorite'),
+            favorite ? Icons.star_rounded : Icons.star_border_rounded,
+            () => c.library.favorite(id, !favorite),
+            color: favorite ? colors.tertiary : null,
+          ),
+          button(
+            'save',
+            page.l('保存原图到相册', 'Save original to gallery'),
+            Icons.save_alt_outlined,
+            () async {
+              final saved = await c.library.saveToGallery(id);
+              if (saved && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      page.l('原图已保存到相册。', 'Original saved to gallery.'),
+                    ),
+                  ),
+                );
+              }
+            },
+          ),
+          button(
+            'reference',
+            page.l('用作参考图', 'Use as reference'),
+            Icons.add_photo_alternate_outlined,
+            c.hasRecovery || widget.page.submitting
+                ? null
+                : () async {
+                    final session = c.activeId;
+                    final ref = await c.library.artworkReference(id);
+                    // useReference takes ownership of the pin only after the handoff.
+                    if (!mounted || c.activeId != session) {
+                      c.library.releaseReference(ref['path']);
+                      throw const StudioError('draftChanged');
+                    }
+                    await c.useReference(ref);
+                    if (mounted) page._toEditor();
+                  },
+          ),
+          button(
+            'copy',
+            page.l('复制完整提示词', 'Copy full prompt'),
+            Icons.copy_outlined,
+            () async {
+              await Clipboard.setData(ClipboardData(text: prompt));
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(page.l('已复制完整提示词', 'Full prompt copied')),
+                  ),
+                );
+              }
+            },
+          ),
+        ],
       ),
     );
   }
