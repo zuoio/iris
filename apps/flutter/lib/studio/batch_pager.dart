@@ -126,27 +126,39 @@ class _BatchPagerState extends State<_BatchPager> {
       );
     }
 
-    return Row(
-      children: [
-        Expanded(
-          child: LayoutBuilder(
-            builder: (_, box) => widget.renderItem(items[index], box.maxWidth),
-          ),
-        ),
-        const SizedBox(width: 6),
-        SizedBox(
-          key: ValueKey('batch-rail-$batchId'),
-          width: 44,
-          child: Column(
+    const gap = 6.0, railWidth = 44.0;
+    return LayoutBuilder(
+      builder: (_, box) {
+        final imageLane = (box.maxWidth - gap - railWidth).clamp(
+          0.0,
+          box.maxWidth,
+        );
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              arrow(up: true),
-              for (var i = 0; i < items.length; i++) indicator(i),
-              arrow(up: false),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: imageLane),
+                child: widget.renderItem(items[index], imageLane),
+              ),
+              const SizedBox(width: gap),
+              SizedBox(
+                key: ValueKey('batch-rail-$batchId'),
+                width: railWidth,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    arrow(up: true),
+                    for (var i = 0; i < items.length; i++) indicator(i),
+                    arrow(up: false),
+                  ],
+                ),
+              ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 

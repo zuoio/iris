@@ -3,39 +3,20 @@ part of 'page.dart';
 class _GenerationPreview extends StatelessWidget {
   const _GenerationPreview({
     super.key,
-    required this.batch,
+    required this.caption,
     required this.state,
     required this.startedAt,
-    required this.availableWidth,
+    required this.size,
   });
 
-  final StudioRow batch;
+  final String caption;
   final String state;
   final int? startedAt;
-  final double availableWidth;
+  final Size size;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), colors = theme.colorScheme;
-    final ratio = batch['ratio'];
-    final pixels = RegExp(r'^(\d+)x(\d+)$').firstMatch('${batch['size']}');
-    final sides =
-        (pixels == null ? '$ratio'.split(':') : [pixels[1]!, pixels[2]!])
-            .map(int.tryParse)
-            .toList();
-    final aspect =
-        sides.length == 2 && (sides[0] ?? 0) > 0 && (sides[1] ?? 0) > 0
-        ? sides[0]! / sides[1]!
-        : 1.0;
-    final caption = [
-      if (ratio is String && ratio.isNotEmpty) ratio,
-      if (pixels != null) '${pixels[1]} × ${pixels[2]}',
-    ].join(' · ');
-    final size = _replyImageLayout(
-      availableWidth,
-      aspect,
-      MediaQuery.sizeOf(context).height,
-    ).size;
     final width = size.width, height = size.height;
     final stateLabel = switch (state) {
       'sending' => tr(context, '正在显影', 'Developing'),

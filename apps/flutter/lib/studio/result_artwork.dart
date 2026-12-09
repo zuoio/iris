@@ -1,41 +1,5 @@
 part of 'page.dart';
 
-const _replyActionExtent = 44.0;
-const _replyActionRailWidth = _replyActionExtent + 4;
-const _replyActionInset = 2.0;
-
-({Size size, bool actionsBeside}) _replyImageLayout(
-  double width,
-  double aspect,
-  double windowHeight,
-) {
-  if (aspect >= 1) {
-    return (size: Size(width, width / aspect), actionsBeside: false);
-  }
-
-  // A portrait leaves room for the conversation; use window height so opening
-  // the keyboard doesn't resize artwork. Keep four full targets in the rail.
-  final heightCap = (windowHeight * .46).clamp(160.0, 400.0);
-  final sideWidth = (width - _replyActionRailWidth).clamp(
-    0.0,
-    heightCap * aspect,
-  );
-  final actionsBeside =
-      sideWidth / aspect >= 4 * _replyActionExtent + 2 * _replyActionInset;
-  final imageWidth = actionsBeside
-      ? sideWidth
-      : width.clamp(0.0, heightCap * aspect);
-  return (
-    size: Size(imageWidth, imageWidth / aspect),
-    actionsBeside: actionsBeside,
-  );
-}
-
-double _artAspect(StudioRow image) {
-  final w = image['width'], h = image['height'];
-  return w is num && h is num && w > 0 && h > 0 ? w / h : 1;
-}
-
 String? _artRatioLabel(int width, int height) {
   final scale = width.gcd(height);
   final x = width ~/ scale, y = height ~/ scale;
@@ -59,9 +23,9 @@ class _ResultCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (size: size, actionsBeside: actionsBeside) = _replyImageLayout(
+    final (imageSize: size, :cardSize, :actionsBeside) = _replyImageLayout(
       viewportWidth,
-      _artAspect(image),
+      _artAspect(image) ?? _requestedReplyImage(batch).aspect,
       MediaQuery.sizeOf(context).height,
     );
     final id = image['id'] as String, index = ids.indexOf(id);
@@ -131,36 +95,31 @@ class _ResultCard extends StatelessWidget {
       image: image,
       vertical: actionsBeside,
     );
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: SizedBox(
-        width: actionsBeside
-            ? size.width + _replyActionRailWidth
-            : viewportWidth,
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: actionsBeside
-              ? Row(
-                  children: [
-                    picture,
-                    SizedBox(
-                      width: _replyActionRailWidth,
-                      height: size.height,
-                      child: actions,
-                    ),
-                  ],
-                )
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(child: picture),
-                    actions,
-                  ],
-                ),
-        ),
+    return SizedBox.fromSize(
+      size: cardSize,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: _replyCorners,
+        clipBehavior: Clip.antiAlias,
+        child: actionsBeside
+            ? Row(
+                children: [
+                  picture,
+                  SizedBox(
+                    width: _replyActionRailWidth,
+                    height: size.height,
+                    child: actions,
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(child: picture),
+                  actions,
+                ],
+              ),
       ),
     );
   }
@@ -296,7 +255,7 @@ class _ResultActionsState extends State<_ResultActions> {
               )
             : Wrap(
                 alignment: WrapAlignment.center,
-                spacing: 6,
+                spacing: _replyActionSpacing,
                 children: buttons,
               ),
       ),

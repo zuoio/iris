@@ -596,7 +596,7 @@ void main() {
   });
 
   testWidgets(
-    '320px dark: actual ratio moves the actions without moving the batch rail',
+    '320px dark: actual ratio moves the actions and the batch rail stays beside the card',
     (t) async {
       c.dispose();
       c = StudioController(store, ProviderService(store), _LayoutMedia(store));
@@ -698,10 +698,13 @@ void main() {
       await _frames(t);
       final nav = key('batch-rail-b');
       final navBounds = t.getRect(nav);
-      expect(navBounds.right, t.getRect(batchTurn('b')).right);
       expect(
-        t.getRect(actions('portrait')).right,
-        lessThanOrEqualTo(navBounds.left - 6),
+        navBounds.left,
+        closeTo(t.getRect(actions('portrait')).right + 6, .01),
+      );
+      expect(
+        navBounds.right,
+        lessThanOrEqualTo(t.getRect(batchTurn('b')).right),
       );
       final lane = rowWidth - navBounds.width - 6;
       for (final (id, ratio, beside) in [
@@ -716,7 +719,14 @@ void main() {
         await t.pumpAndSettle();
         final box = t.getSize(image(id));
         expect(box.aspectRatio, closeTo(ratio, .001));
-        expect(t.getRect(nav).left, navBounds.left);
+        final cardEdge = beside
+            ? t.getRect(actions(id)).right
+            : t.getRect(image(id)).right;
+        expect(t.getRect(nav).left, closeTo(cardEdge + 6, .01));
+        expect(
+          t.getRect(nav).right,
+          lessThanOrEqualTo(t.getRect(batchTurn('b')).right),
+        );
         expect(image('portrait'), findsNothing);
         if (beside) {
           expect(box.width, lessThan(lane));
@@ -791,6 +801,94 @@ void main() {
       expect(image.size.aspectRatio, closeTo(9 / 16, .001));
       expect(bar.top, image.bottom);
       expect(bar.center.dx, image.center.dx);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  for (final (width, requestedSize, resultW, resultH) in [
+    (320.0, '2160x3840', 576, 1024),
+    (390.0, '3840x2160', 1600, 900),
+    (390.0, '2160x3840', 1600, 900),
+  ]) {
+    testWidgets(
+      '$width: failure matches the request and then the returned $resultW×$resultH card',
+      (t) async {
+        await seedBatch(['card', 'peer']);
+        await store.put('batches', 'previews', {
+          ...store.get('batches', 'previews')!,
+          'size': requestedSize,
+        });
+        await mount(t, width: width);
+        final waiting = t.getSize(preview('card'));
+        final rail = find.byKey(const ValueKey('batch-rail-previews'));
+        expect(
+          t.getRect(rail).left,
+          closeTo(t.getRect(preview('card')).right + 6, .01),
+        );
+        await store.put('items', 'card', {
+          ...store.get('items', 'card')!,
+          'status': 'failed',
+        });
+        await _frames(t);
+        final failure = find.byKey(const ValueKey('generation-status-card'));
+        final before = t.getSize(failure);
+        final portrait = requestedSize == '2160x3840';
+        expect(before.width, closeTo(waiting.width + (portrait ? 48 : 0), .01));
+        expect(
+          before.height,
+          closeTo(waiting.height + (portrait ? 0 : 48), .01),
+        );
+        final beforeRail = t.getRect(rail);
+        expect(beforeRail.left, closeTo(t.getRect(failure).right + 6, .01));
+
+        await completeResult('peer', width: resultW, height: resultH);
+        await _frames(t);
+        final estimated = t.getSize(failure);
+        final failureRail = t.getRect(rail);
+        expect(failureRail.left, closeTo(t.getRect(failure).right + 6, .01));
+        if (width == 390 && portrait && resultW > resultH) {
+          expect(failureRail.left, greaterThan(beforeRail.left));
+        }
+        final peer = find.byKey(const ValueKey('batch-item-peer'));
+        await Scrollable.ensureVisible(t.element(peer), alignment: .5);
+        await t.pump();
+        await t.tap(peer.hitTestable());
+        await t.pumpAndSettle();
+        final card = find.byKey(const ValueKey('result-peer'));
+        expect(t.getSize(card), estimated);
+        expect(t.getRect(rail).left, closeTo(t.getRect(card).right + 6, .01));
+        expect(t.getRect(rail).left, failureRail.left);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'details remain reachable inside an unusually short failure card',
+    (t) async {
+      c.dispose();
+      c = _DiagnosticController(
+        store,
+        ProviderService(store),
+        _LayoutMedia(store),
+      );
+      await c.initialize();
+      await seedPreviews(['card', 'peer']);
+      await completeResult('peer', width: 1600, height: 160);
+      await store.put('items', 'card', {
+        ...store.get('items', 'card')!,
+        'status': 'failed',
+      });
+      await mount(t, width: 320);
+      final card = find.byKey(const ValueKey('generation-status-card'));
+      final details = find.widgetWithText(OutlinedButton, 'View error details');
+      expect(t.getSize(card).height, lessThan(80));
+      expect(details.hitTestable(), findsNothing);
+      await t.ensureVisible(details);
+      await t.pump();
+      await t.tap(details.hitTestable());
+      await t.pumpAndSettle();
+      expect(find.text('Provider response'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
@@ -1008,8 +1106,10 @@ void main() {
         }),
       ]);
       await mount(t, width: 1024);
-      await t.ensureVisible(find.text('Regenerate'));
-      await t.tap(find.text('Regenerate'));
+      final regenerate = find.widgetWithText(OutlinedButton, 'Regenerate');
+      await Scrollable.ensureVisible(t.element(regenerate), alignment: .5);
+      await t.pump();
+      await t.tap(regenerate.hitTestable());
       await _frames(t);
       expect(find.textContaining('second charge'), findsOneWidget);
       await t.tap(find.text('Cancel'));
@@ -1028,19 +1128,22 @@ void main() {
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
       );
       final copy = find.text('Copy');
-      await t.ensureVisible(copy);
-      await t.tap(copy);
+      await Scrollable.ensureVisible(t.element(copy), alignment: .5);
+      await t.pump();
+      await t.tap(copy.hitTestable());
       await _frames(t);
       expect(copied, prompt);
       final more = find.text('Read more');
-      await t.ensureVisible(more);
-      await t.tap(more);
+      await Scrollable.ensureVisible(t.element(more), alignment: .5);
+      await t.pump();
+      await t.tap(more.hitTestable());
       await _frames(t);
       expect(find.text('Collapse'), findsOneWidget);
       expect(c.batches.single['prompt'], prompt);
       final reuse = find.text('Reuse prompt');
-      await t.ensureVisible(reuse);
-      await t.tap(reuse);
+      await Scrollable.ensureVisible(t.element(reuse), alignment: .5);
+      await t.pump();
+      await t.tap(reuse.hitTestable());
       await t.runAsync(() => Future<void>.delayed(Duration.zero));
       await _frames(t);
       expect(c.prompt, prompt);

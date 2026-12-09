@@ -18,6 +18,7 @@ part 'conversation.dart';
 part 'conversation_header.dart';
 part 'generation_preview.dart';
 part 'generation_failure.dart';
+part 'reply_layout.dart';
 part 'result_artwork.dart';
 part 'batch_pager.dart';
 part 'options.dart';
