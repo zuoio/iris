@@ -2,7 +2,7 @@
 #   powershell -NoProfile -File .\tool\verify_interruption.ps1 -Serial emulator-5554 -RunFixture
 # Replace the serial explicitly. Requires JAVA_HOME, android/local.properties and warm
 # Flutter/Pub/Gradle/Android SDK caches (works offline; do not fetch dependencies here).
-# No pub get, normal app launch, key events, screenshots, logcat, backup or pm clear.
+# -Background sends Home/sleep/wake to the selected emulator; it never touches a personal package.
 [CmdletBinding()]
 param([Parameter(Mandatory)][ValidatePattern('^emulator-[0-9]+$')][string]$Serial, [switch]$RunFixture, [switch]$Background)
 $ErrorActionPreference = 'Stop'
@@ -50,7 +50,7 @@ function Require-Home {
     if ($resolved -notmatch '(?m)^([\w.]+)/[\w.]+$') { throw 'Cannot identify emulator launcher.' }
     $launcher = [regex]::Escape($Matches[1])
     # Filter on device; do not capture screens, activity history, or window dumps.
-    $focus = Device @('shell','dumpsys window | grep -m 1 mCurrentFocus=')
+    $focus = Device @('shell','dumpsys window | grep mCurrentFocus=')
     if ($focus -notmatch "\bu0 $launcher/") { throw 'Leave the disposable emulator unlocked at Home; no screen will be dismissed.' }
 }
 function Wait-Marker([string]$name) {
@@ -116,17 +116,19 @@ try {
         Require-Home
         Device @('shell','run-as',$pkg,'touch',"$fixture/release-1") | Out-Null
         Wait-Marker saved-1
+        Wait-Marker ready-3
         Device @('shell','input','keyevent','KEYCODE_SLEEP') | Out-Null
         $screenOff = $true
         Start-Sleep -Seconds 2
-        if ((Device @('shell','dumpsys power | grep -m 1 mWakefulness=')) -notmatch 'Asleep|Dozing') {
+        if ((Device @('shell','dumpsys power | grep mWakefulness=')) -notmatch 'Asleep|Dozing') {
             throw 'Display did not go to sleep.'
         }
         Device @('shell','run-as',$pkg,'touch',"$fixture/release-2") | Out-Null
+        Device @('shell','run-as',$pkg,'touch',"$fixture/release-3") | Out-Null
         Wait-Marker pass
         Start-Sleep -Seconds 2
         if (Foreground-Service) { throw 'Generation service left running after the queue emptied.' }
-        Write-Output 'PASS: both images saved after Home and screen-off; foreground service released.'
+        Write-Output 'PASS: queued work dispatched after Home; three images saved across Home and screen-off; service released.'
         return
     }
     Wait-Marker ready

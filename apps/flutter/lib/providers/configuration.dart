@@ -261,6 +261,7 @@ class ProviderService {
     required List<File> references,
     required File destination,
     String? editField,
+    Future<void> Function()? authorizeDispatch,
   }) async {
     forgetDownload(destination);
     _match(providerId, expectedBaseUrl, model);
@@ -279,14 +280,11 @@ class ProviderService {
       'size': size,
       if (quality != 'auto') 'quality': quality,
     };
-    return _Images(this).generate(
-      p,
-      key,
-      fields,
-      refs,
-      _checkedField(editField ?? p.editField),
-      destination,
-    );
+    final field = _checkedField(editField ?? p.editField);
+    // The studio records the dispatch only after local credentials and input
+    // checks pass, but before opening an upstream connection.
+    if (authorizeDispatch != null) await authorizeDispatch();
+    return _Images(this).generate(p, key, fields, refs, field, destination);
   }
 
   final _downloads = <String, DownloadRetry>{};

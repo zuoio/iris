@@ -5,6 +5,10 @@ String _initialSessionTitle(String prompt) {
   return line.characters.take(15).toString().trimRight();
 }
 
+class _NoDispatch implements Exception {
+  const _NoDispatch();
+}
+
 extension StudioGeneration on StudioController {
   ProviderConfig _providerFor(StudioRow snapshot) {
     final provider = providers.entries
@@ -245,62 +249,43 @@ extension StudioGeneration on StudioController {
   }
 
   Future<void> _work(String id) async {
-    var fallback = 'notSent', dequeue = true;
+    var fallback = 'notSent', dequeue = true, releasedClaim = false;
+    void releaseClaim() {
+      if (releasedClaim) return;
+      releasedClaim = true;
+      if (dequeue) _queue.remove(id);
+      _claiming = false;
+      _pump();
+    }
+
     try {
-      final (StudioRow, File)? job;
-      try {
-        job = await _atomic(() async {
-          final row = store.get('items', id);
-          if (_disposed ||
-              !_queue.contains(id) ||
-              row == null ||
-              row['status'] != 'queued') {
-            return null;
-          }
-          final batch = store.get('batches', row['batchId'])!;
-          _providerFor(batch);
-          for (final ref in studioRefs(batch)) {
-            await _validateRef(ref);
-          }
-          final file = await library.staging(id);
-          // Do not replace a returned result with another paid request.
-          if (store.get('images', id) != null) {
-            await _setState(id, 'success');
-            return null;
-          }
-          if (store.get('mediaWrites', id) != null || await file.exists()) {
-            await _setState(id, 'saveFailed', 'storage');
-            return null;
-          }
-          if (_disposed) return null;
-          final provider = _providerFor(batch), now = dispatchNow();
-          final times = _recentDispatches(provider.id, now);
-          if (_nextDispatch(provider, times) != null) {
-            // Settings may have changed during reference validation. Preserve FIFO.
-            dequeue = false;
-            return null;
-          }
-          await store.batch([
-            StoreChange.put('items', id, {
-              ...row,
-              'status': 'sending',
-              'attemptId': newId(),
-              'startedAt': now,
-            }),
-            StoreChange.put(providerDispatchBucket, provider.id, {
-              'times': [...times, now],
-            }),
-          ]);
-          return (batch, file);
-        });
-      } finally {
-        if (dequeue) _queue.remove(id);
-        _claiming = false;
-        _pump();
-      }
+      final job = await _atomic(() async {
+        final row = store.get('items', id);
+        if (_disposed ||
+            !_queue.contains(id) ||
+            row == null ||
+            row['status'] != 'queued') {
+          return null;
+        }
+        final batch = store.get('batches', row['batchId'])!;
+        _providerFor(batch);
+        for (final ref in studioRefs(batch)) {
+          await _validateRef(ref);
+        }
+        final file = await library.staging(id);
+        // Do not replace a returned result with another paid request.
+        if (store.get('images', id) != null) {
+          await _setState(id, 'success');
+          return null;
+        }
+        if (store.get('mediaWrites', id) != null || await file.exists()) {
+          await _setState(id, 'saveFailed', 'storage');
+          return null;
+        }
+        return (batch, file);
+      });
       if (job == null || _disposed) return;
       final (batch, file) = job;
-      fallback = 'uncertain';
       final staged = await providers.generate(
         providerId: batch['providerId'],
         expectedBaseUrl: batch['expectedBaseUrl'],
@@ -313,9 +298,43 @@ extension StudioGeneration on StudioController {
           for (final ref in studioRefs(batch)) library.resolve(ref['path']),
         ],
         destination: file,
+        authorizeDispatch: () async {
+          await _atomic(() async {
+            final row = store.get('items', id);
+            if (_disposed ||
+                !_queue.contains(id) ||
+                row == null ||
+                row['status'] != 'queued') {
+              throw const _NoDispatch();
+            }
+            final provider = _providerFor(batch), now = dispatchNow();
+            final times = _recentDispatches(provider.id, now);
+            if (_nextDispatch(provider, times) != null) {
+              // Settings may have changed during preflight. Preserve FIFO.
+              dequeue = false;
+              throw const _NoDispatch();
+            }
+            await store.batch([
+              StoreChange.put('items', id, {
+                ...row,
+                'status': 'sending',
+                'attemptId': newId(),
+                'startedAt': now,
+              }),
+              StoreChange.put(providerDispatchBucket, provider.id, {
+                'times': [...times, now],
+              }),
+            ]);
+          });
+          if (_disposed) throw const _NoDispatch();
+          fallback = 'uncertain';
+          releaseClaim();
+        },
       );
       fallback = 'saveFailed';
       await _saveLocal(id, batch, staged);
+    } on _NoDispatch {
+      // Nothing went to the network: this item was removed or still waiting.
     } on GenerationFailure catch (e) {
       final state = e.download != null
           ? 'downloadFailed'
@@ -325,6 +344,8 @@ extension StudioGeneration on StudioController {
       await _endSafely(id, 'failed', e.code);
     } catch (_) {
       await _endSafely(id, fallback, 'storage');
+    } finally {
+      releaseClaim();
     }
   }
 

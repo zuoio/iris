@@ -67,7 +67,7 @@ class _Provider extends ProviderService {
   _Provider(super.store);
   final calls = <_Call>[];
   int pending = 0, peak = 0, downloads = 0;
-  bool downloadAvailable = true;
+  bool downloadAvailable = true, failPreflight = false;
   @override
   bool canRetryDownload(File destination) => downloadAvailable;
   @override
@@ -87,7 +87,10 @@ class _Provider extends ProviderService {
     required List<File> references,
     required File destination,
     String? editField,
+    Future<void> Function()? authorizeDispatch,
   }) async {
+    if (failPreflight) throw const GenerationFailure('credentialUnavailable');
+    await authorizeDispatch?.call();
     final call = _Call({
       'providerId': providerId,
       'expectedBaseUrl': expectedBaseUrl,
@@ -333,6 +336,26 @@ void main() {
       c = StudioController(db, provider, media);
     },
   );
+  test(
+    'local preflight failure does not claim a slot in the RPM window',
+    () async {
+      provider.failPreflight = true;
+      await submit('missing local credential', 1);
+      await until(() => !c.busy(c.activeId));
+      final failed = db.all('items').single;
+      expect(failed['status'], 'failed');
+      expect(failed['startedAt'], isNull);
+      expect(db.get(providerDispatchBucket, 'a'), isNull);
+      expect(provider.calls, isEmpty);
+      provider.failPreflight = false;
+      await c.retry(failed['id']);
+      await until(() => provider.calls.length == 1);
+      expect(db.get(providerDispatchBucket, 'a')!['times'], hasLength(1));
+      provider.calls.single.done.complete();
+      await until(() => !c.busy(c.activeId));
+    },
+  );
+
   test('legacy RPM is 3; same-session followups skip a blocked provider and retry counts as one new dispatch', () async {
     c.dispose();
     int now = 100000;

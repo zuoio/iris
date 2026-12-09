@@ -194,6 +194,11 @@ class _EditorState extends State<_Editor> {
   Future<void> _save() async {
     if (!_canSave) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    final rpm = int.tryParse(_rpm.text.trim());
+    if (rpm == null || rpm < 1 || rpm > maxProviderRpm) {
+      _change(() => _error = providerMessage(context, 'rpmSetting'));
+      return;
+    }
     if (_modelInput.text.isNotEmpty && !_addPending(fromSave: true)) return;
     await _write(() async {
       await widget.service.save(
@@ -206,7 +211,7 @@ class _EditorState extends State<_Editor> {
         enabled: _enabled,
         editField: _field.text,
         timeoutSeconds: int.tryParse(_timeout.text) ?? -1,
-        rpm: int.tryParse(_rpm.text.trim()) ?? -1,
+        rpm: rpm,
       );
     });
   }

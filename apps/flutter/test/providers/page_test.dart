@@ -67,6 +67,59 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('390px: advanced RPM shows the default, validates and saves', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(
+      () => providers.save(
+        name: 'RPM Fixture',
+        baseUrl: 'https://mock.invalid',
+        models: ['raw'],
+        apiKey: 'fixture-key',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: ProvidersPage(providers: providers)),
+    );
+    await tester.tap(find.text('RPM Fixture'));
+    await tester.pumpAndSettle();
+    final scroll = find
+        .descendant(
+          of: find.byType(ListView).last,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final advanced = find.text('Advanced settings');
+    await tester.scrollUntilVisible(advanced, 240, scrollable: scroll);
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
+    final rpm = find.byKey(const ValueKey('provider-rpm'));
+    await tester.scrollUntilVisible(rpm, 180, scrollable: scroll);
+    expect(tester.widget<TextField>(rpm).controller!.text, '3');
+    await tester.enterText(rpm, '601');
+    final save = find.byKey(const ValueKey('provider-save'));
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Enter a whole number from 1 to 600'),
+      findsOneWidget,
+    );
+    expect(providers.entries.single.rpm, 3);
+    await tester.enterText(rpm, '18');
+    await tester.runAsync(() async {
+      await tester.tap(save);
+      for (var i = 0; i < 100 && providers.entries.single.rpm != 18; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(providers.entries.single.rpm, 18);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'editor never reveals stored credentials and delete requires confirmation',
     (tester) async {

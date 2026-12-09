@@ -184,15 +184,15 @@ Future<void> backgroundProbe(
   int posts = 0;
   server.listen((req) async {
     final index = ++posts;
-    check(index <= 2, 'unexpected extra POST');
+    check(index <= 3, 'unexpected extra POST');
     check(
       req.method == 'POST' && req.uri.path == '/images/generations',
       'unexpected request',
     );
     await req.drain<void>();
     marker('ready-$index').writeAsStringSync(run, flush: true);
-    // The host backgrounds the Activity, then turns off the display, before
-    // letting the respective request finish. It won't bring Iris back to finish.
+    // The host backgrounds the Activity before releasing the first result,
+    // waits for the queued third request, and sleeps the display for the rest.
     await waitFor(() => marker('release-$index').existsSync());
     req.response.headers.contentType = ContentType.json;
     req.response.write(
@@ -214,12 +214,12 @@ Future<void> backgroundProbe(
   );
   await studio.initialize();
   await studio.setPrompt(prompt);
-  await studio.setSettings({'count': 2});
+  await studio.setSettings({'count': 3});
   await studio.submit();
   await waitFor(() => store.all('images').isNotEmpty);
   marker('saved-1').writeAsStringSync(run, flush: true);
   await waitFor(() => !studio.busy(studio.activeId));
-  check(posts == 2 && store.all('images').length == 2, 'images not saved');
+  check(posts == 3 && store.all('images').length == 3, 'images not saved');
   marker('pass').writeAsStringSync(run, flush: true);
   await server.close(force: true);
 }
