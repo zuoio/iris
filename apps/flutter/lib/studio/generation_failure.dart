@@ -73,8 +73,7 @@ class _GenerationFailure extends StatelessWidget {
           accent.withValues(alpha: .045),
           colors.surfaceContainerLow,
         ),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: cardBorder),
+        border: Border(bottom: BorderSide(color: cardBorder)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -126,7 +125,7 @@ class _GenerationFailure extends StatelessWidget {
           if (action != null || diagnostic != null) ...[
             const SizedBox(height: 8),
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.center,
               spacing: 8,
               children: [
                 if (diagnostic case final info?)

@@ -5,13 +5,6 @@ double _artAspect(StudioRow image) {
   return w is num && h is num && w > 0 && h > 0 ? w / h : 1;
 }
 
-// Use the conversation width rather than stretching narrow originals.
-Size _resultDisplaySize(StudioRow image, double viewportWidth) {
-  final aspect = _artAspect(image);
-  final height = (viewportWidth.clamp(0.0, 476.0) / aspect).clamp(0.0, 360.0);
-  return Size(height * aspect, height);
-}
-
 class _ResultCard extends StatelessWidget {
   const _ResultCard({
     super.key,
@@ -28,25 +21,20 @@ class _ResultCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = _resultDisplaySize(image, viewportWidth - _actionRailWidth);
-    final cardHeight = size.height.clamp(184.0, 360.0);
+    final height = viewportWidth / _artAspect(image);
     final id = image['id'] as String, index = ids.indexOf(id);
     final label = page.l(
       '打开第 ${index + 1} 张原图',
       'Open full image ${index + 1}',
     );
-    final theme = Theme.of(context), colors = theme.colorScheme;
-    return Material(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(15),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      color: colors.surfaceContainerLow,
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        height: cardHeight,
-        child: Row(
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: viewportWidth,
+      child: Material(
+        color: Colors.transparent,
+        child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Semantics(
               button: true,
@@ -61,11 +49,11 @@ class _ResultCard extends StatelessWidget {
                       page,
                       image,
                       label,
-                      width: size.width,
-                      height: size.height,
+                      width: viewportWidth,
+                      height: height,
                       fit: BoxFit.contain,
                     ),
-                    if (size.width > 50 && size.height > 28)
+                    if (viewportWidth > 50 && height > 28)
                       Positioned(
                         left: 6,
                         right: 6,
@@ -111,8 +99,6 @@ class _ResultCard extends StatelessWidget {
     );
   }
 }
-
-const _actionRailWidth = 48.0;
 
 class _ResultActions extends StatefulWidget {
   const _ResultActions({
@@ -165,73 +151,79 @@ class _ResultActionsState extends State<_ResultActions> {
       ),
     );
 
-    return SizedBox(
-      width: _actionRailWidth,
+    return DecoratedBox(
       key: ValueKey('result-actions-$id'),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.start,
-        children: [
-          const SizedBox(height: 4),
-          button(
-            'favorite',
-            favorite
-                ? page.l('取消收藏', 'Remove favorite')
-                : page.l('收藏', 'Favorite'),
-            favorite ? Icons.star_rounded : Icons.star_border_rounded,
-            () => c.library.favorite(id, !favorite),
-            color: favorite ? colors.tertiary : null,
-          ),
-          button(
-            'save',
-            page.l('保存原图到相册', 'Save original to gallery'),
-            Icons.save_alt_outlined,
-            () async {
-              final saved = await c.library.saveToGallery(id);
-              if (saved && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      page.l('原图已保存到相册。', 'Original saved to gallery.'),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          children: [
+            button(
+              'favorite',
+              favorite
+                  ? page.l('取消收藏', 'Remove favorite')
+                  : page.l('收藏', 'Favorite'),
+              favorite ? Icons.star_rounded : Icons.star_border_rounded,
+              () => c.library.favorite(id, !favorite),
+              color: favorite ? colors.tertiary : null,
+            ),
+            button(
+              'save',
+              page.l('保存原图到相册', 'Save original to gallery'),
+              Icons.save_alt_outlined,
+              () async {
+                final saved = await c.library.saveToGallery(id);
+                if (saved && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        page.l('原图已保存到相册。', 'Original saved to gallery.'),
+                      ),
                     ),
-                  ),
-                );
-              }
-            },
-          ),
-          button(
-            'reference',
-            page.l('用作参考图', 'Use as reference'),
-            Icons.add_photo_alternate_outlined,
-            c.hasRecovery || widget.page.submitting
-                ? null
-                : () async {
-                    final session = c.activeId;
-                    final ref = await c.library.artworkReference(id);
-                    // useReference takes ownership of the pin only after the handoff.
-                    if (!mounted || c.activeId != session) {
-                      c.library.releaseReference(ref['path']);
-                      throw const StudioError('draftChanged');
-                    }
-                    await c.useReference(ref);
-                    if (mounted) page._toEditor();
-                  },
-          ),
-          button(
-            'copy',
-            page.l('复制完整提示词', 'Copy full prompt'),
-            Icons.copy_outlined,
-            () async {
-              await Clipboard.setData(ClipboardData(text: prompt));
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(page.l('已复制完整提示词', 'Full prompt copied')),
-                  ),
-                );
-              }
-            },
-          ),
-        ],
+                  );
+                }
+              },
+            ),
+            button(
+              'reference',
+              page.l('用作参考图', 'Use as reference'),
+              Icons.add_photo_alternate_outlined,
+              c.hasRecovery || widget.page.submitting
+                  ? null
+                  : () async {
+                      final session = c.activeId;
+                      final ref = await c.library.artworkReference(id);
+                      // useReference takes ownership of the pin only after the handoff.
+                      if (!mounted || c.activeId != session) {
+                        c.library.releaseReference(ref['path']);
+                        throw const StudioError('draftChanged');
+                      }
+                      await c.useReference(ref);
+                      if (mounted) page._toEditor();
+                    },
+            ),
+            button(
+              'copy',
+              page.l('复制完整提示词', 'Copy full prompt'),
+              Icons.copy_outlined,
+              () async {
+                await Clipboard.setData(ClipboardData(text: prompt));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(page.l('已复制完整提示词', 'Full prompt copied')),
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

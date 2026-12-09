@@ -5,13 +5,11 @@ class _BatchPager extends StatefulWidget {
     required this.page,
     required this.batch,
     required this.items,
-    required this.width,
     required this.renderItem,
   });
   final _StudioPageState page;
   final StudioRow batch;
   final List<StudioRow> items;
-  final double width;
   final Widget Function(StudioRow row, double width) renderItem;
 
   @override
@@ -42,100 +40,120 @@ class _BatchPagerState extends State<_BatchPager> {
     final batchId = widget.batch['id'];
     final theme = Theme.of(context), colors = theme.colorScheme;
     void show(int i) => setState(() => _shownId = items[i]['id'] as String);
-    Widget indicator(int i) {
-      final row = items[i];
-      final state = page.c.visibleStatus(row);
-      final (label, icon, color) = switch (state) {
-        'queued' => (
-          page.l('排队中', 'Queued'),
-          Icons.circle_outlined,
-          colors.onSurfaceVariant,
-        ),
-        'sending' || 'downloading' || 'saving' => (
-          page.l('处理中', 'In progress'),
-          Icons.timelapse_rounded,
-          colors.tertiary,
-        ),
-        'success' when page.c.store.get('images', row['id']) != null => (
-          page.l('已完成', 'Complete'),
-          Icons.circle,
-          colors.primary,
-        ),
-        'success' => (
-          page.l('已移除', 'Removed'),
-          Icons.remove_circle_outline,
-          colors.onSurfaceVariant,
-        ),
-        _ => (
-          page.l('未完成', 'Needs attention'),
-          Icons.error_outline_rounded,
-          colors.error,
-        ),
-      };
-      return Semantics(
-        selected: i == index,
-        child: IconButton(
-          key: ValueKey('batch-item-${row['id']}'),
-          tooltip: '${i + 1} / ${items.length} · $label',
-          onPressed: () => show(i),
-          icon: Container(
-            width: 27,
-            height: 27,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: i == index ? colors.surfaceContainerHighest : null,
-              border: i == index ? Border.all(color: colors.outline) : null,
+
+    Widget arrow({required bool up}) {
+      final target = index + (up ? -1 : 1);
+      final enabled = target >= 0 && target < items.length;
+      return IconButton(
+        key: ValueKey(up ? 'batch-prev-$batchId' : 'batch-next-$batchId'),
+        tooltip: up
+            ? page.l('上一张', 'Previous image')
+            : page.l('下一张', 'Next image'),
+        onPressed: enabled ? () => show(target) : null,
+        style: _railButtonStyle(44),
+        icon: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: colors.surfaceContainerLowest,
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: SizedBox.square(
+            dimension: 24,
+            child: Icon(
+              up
+                  ? Icons.keyboard_arrow_up_rounded
+                  : Icons.keyboard_arrow_down_rounded,
+              size: 17,
+              color: enabled ? colors.onSurfaceVariant : theme.disabledColor,
             ),
-            alignment: Alignment.center,
-            child: Icon(icon, color: color, size: 14),
           ),
         ),
       );
     }
 
-    const railWidth = 44.0, gap = 4.0;
-    final width = widget.width.clamp(
-      0.0,
-      476 + _actionRailWidth + railWidth + gap,
-    );
-    final bodyWidth = (width - railWidth - gap).clamp(0.0, width);
-    return SizedBox(
-      width: width,
-      child: Row(
-        children: [
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: widget.renderItem(items[index], bodyWidth),
+    Widget indicator(int i) {
+      final row = items[i];
+      final state = page.c.visibleStatus(row);
+      // Match Web's macaron state colors; the tooltip names the state as well.
+      final (label, fill) = switch (state) {
+        'queued' => (page.l('排队中', 'Queued'), const Color(0xffd9d2c6)),
+        'sending' ||
+        'downloading' ||
+        'saving' => (page.l('处理中', 'In progress'), const Color(0xfff2d98a)),
+        'success' when page.c.store.get('images', row['id']) != null => (
+          page.l('已完成', 'Complete'),
+          const Color(0xff9ed8b8),
+        ),
+        'success' => (page.l('已移除', 'Removed'), const Color(0xffd9d2c6)),
+        _ => (page.l('未完成', 'Needs attention'), const Color(0xfff2a9ab)),
+      };
+      final selected = i == index;
+      return Semantics(
+        selected: selected,
+        child: IconButton(
+          key: ValueKey('batch-item-${row['id']}'),
+          tooltip: '${i + 1} / ${items.length} · $label',
+          onPressed: () => show(i),
+          style: _railButtonStyle(36),
+          icon: Container(
+            width: 18,
+            height: 18,
+            alignment: Alignment.center,
+            decoration: selected
+                ? BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.surfaceContainerLowest,
+                    border: Border.all(
+                      color: colors.onSurface.withValues(alpha: .26),
+                    ),
+                  )
+                : null,
+            child: SizedBox.square(
+              dimension: selected ? 11.2 : 10,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: fill,
+                  border: Border.all(
+                    color: const Color(0xff1a1814)
+                        .withValues(alpha: selected ? .10 : .06),
+                  ),
+                ),
+              ),
             ),
           ),
-          const SizedBox(width: gap),
-          SizedBox(
-            key: ValueKey('batch-rail-$batchId'),
-            width: railWidth,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton.outlined(
-                  key: ValueKey('batch-prev-$batchId'),
-                  tooltip: page.l('上一张', 'Previous image'),
-                  onPressed: index > 0 ? () => show(index - 1) : null,
-                  icon: const Icon(Icons.keyboard_arrow_up_rounded),
-                ),
-                for (var i = 0; i < items.length; i++) indicator(i),
-                IconButton.outlined(
-                  key: ValueKey('batch-next-$batchId'),
-                  tooltip: page.l('下一张', 'Next image'),
-                  onPressed: index + 1 < items.length
-                      ? () => show(index + 1)
-                      : null,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                ),
-              ],
-            ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (_, box) => widget.renderItem(items[index], box.maxWidth),
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 6),
+        SizedBox(
+          key: ValueKey('batch-rail-$batchId'),
+          width: 44,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              arrow(up: true),
+              for (var i = 0; i < items.length; i++) indicator(i),
+              arrow(up: false),
+            ],
+          ),
+        ),
+      ],
     );
   }
+
+  ButtonStyle _railButtonStyle(double height) => IconButton.styleFrom(
+    minimumSize: Size(44, height),
+    fixedSize: Size(44, height),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    padding: EdgeInsets.zero,
+  );
 }

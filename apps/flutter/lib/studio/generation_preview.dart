@@ -31,11 +31,7 @@ class _GenerationPreview extends StatelessWidget {
       if (ratio is String && ratio.isNotEmpty) ratio,
       if (pixels != null) '${pixels[1]} × ${pixels[2]}',
     ].join(' · ');
-    final height = (availableWidth.clamp(0.0, 476.0) / aspect).clamp(
-      0.0,
-      320.0,
-    );
-    final width = height * aspect;
+    final width = availableWidth, height = width / aspect;
     final stateLabel = switch (state) {
       'sending' => tr(context, '正在显影', 'Developing'),
       'saving' => tr(context, '正在保存', 'Saving'),
@@ -48,8 +44,7 @@ class _GenerationPreview extends StatelessWidget {
       height: height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: colors.outlineVariant),
+        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
         gradient: RadialGradient(
           radius: .95,
           colors: [colors.surfaceContainerLow, colors.surfaceContainerHighest],

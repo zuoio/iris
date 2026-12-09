@@ -55,18 +55,14 @@ class _Batch extends StatelessWidget {
                   return _statusTile(ctx, page, row, state, width);
                 }
 
-                return Align(
-                  alignment: Alignment.centerLeft,
-                  child: rows.length == 1
-                      ? result(rows.single, box.maxWidth)
-                      : _BatchPager(
-                          page: page,
-                          batch: batch,
-                          items: rows,
-                          width: box.maxWidth,
-                          renderItem: result,
-                        ),
-                );
+                return rows.length == 1
+                    ? result(rows.single, box.maxWidth)
+                    : _BatchPager(
+                        page: page,
+                        batch: batch,
+                        items: rows,
+                        renderItem: result,
+                      );
               },
             ),
         ],
@@ -120,7 +116,7 @@ class _Batch extends StatelessWidget {
     };
     return _GenerationFailure(
       key: ValueKey('generation-status-$id'),
-      width: availableWidth.clamp(0.0, 340.0),
+      width: availableWidth,
       title: title,
       detail: detail,
       diagnostic: removed ? null : c.diagnosticFor(id),
