@@ -1,10 +1,13 @@
+import type { ActiveGeneration } from "../../shared/types";
+import { GenerationQueue } from "./GenerationQueue";
 import { Images, Menu, Plus, Settings2 } from "lucide-react";
 import type { View } from "../types";
 
 interface TopbarProps {
   view: View;
   title: string;
-  isGenerating: boolean;
+  activeJobs: ActiveGeneration[];
+  onSelectSession: (id: string) => void;
   imageCount: number;
   onOpenSidebar: () => void;
   onOpenLibrary: () => void;
@@ -15,7 +18,8 @@ interface TopbarProps {
 export function Topbar({
   view,
   title,
-  isGenerating,
+  activeJobs,
+  onSelectSession,
   imageCount,
   onOpenSidebar,
   onOpenLibrary,
@@ -40,12 +44,7 @@ export function Topbar({
       </div>
 
       <div className="topbar-actions">
-        {isGenerating && (
-          <span className="generation-chip" role="status">
-            <span className="live-dot" />
-            生成中
-          </span>
-        )}
+        <GenerationQueue jobs={activeJobs} onSelectSession={onSelectSession} />
         {view === "create" ? (
           <button
             type="button"

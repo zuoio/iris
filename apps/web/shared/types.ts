@@ -13,6 +13,7 @@ export interface ProviderSummary {
   baseUrl: string;
   apiFormat: ApiFormat;
   enabled: boolean;
+  rpm: number;
   hasApiKey: boolean;
   keyHint?: string;
   models: ProviderModel[];
@@ -25,6 +26,7 @@ export interface ProviderInput {
   baseUrl: string;
   apiFormat?: ApiFormat;
   enabled?: boolean;
+  rpm?: number;
   apiKey?: string;
   clearApiKey?: boolean;
   models: ProviderModel[];
@@ -131,9 +133,30 @@ export interface GenerateRequest {
   referenceIds: string[];
 }
 
-export interface GenerateResponse {
-  image: ImageRecord;
+export type JobStatus = "queued" | "generating" | "done" | "error";
+
+export interface SubmitGeneration extends GenerateRequest {
+  sessionId: string;
+  submissionId: string;
+  batchSize: 1 | 2 | 3 | 4;
 }
+
+export interface GenerateResponse {
+  sessionId: string;
+  submissionId: string;
+}
+
+export interface ActiveGeneration {
+  id: number;
+  sessionId?: string;
+  title: string;
+  prompt: string;
+  providerName: string;
+  status: "queued" | "generating";
+}
+
+export const DEFAULT_PROVIDER_RPM = 3;
+export const MAX_PROVIDER_RPM = 600;
 
 export interface UploadReferencesResponse {
   references: ImageReference[];
@@ -145,4 +168,61 @@ export interface ApiErrorPayload {
     message: string;
     detail?: string;
   };
+}
+
+export interface ChatUserMessage {
+  id: string;
+  role: "user";
+  text: string;
+  references: ImageReference[];
+  createdAt: string;
+}
+
+export interface ChatResultItem {
+  id: string;
+  status: JobStatus;
+  /** Set for new generations/retries so the elapsed timer survives remounts. */
+  startedAt?: string;
+  image?: ImageRecord;
+  error?: {
+    message: string;
+    detail?: string;
+  };
+}
+
+export interface ChatAssistantMessage {
+  id: string;
+  role: "assistant";
+  status: JobStatus;
+  providerName?: string;
+  /** Grouped results for a single assistant response. Legacy messages use image/status. */
+  items?: ChatResultItem[];
+  /** Legacy per-image assistant messages created before grouped batch results. */
+  batchIndex?: number;
+  batchSize?: number;
+  /** Legacy single result; new generations store results in items. */
+  image?: ImageRecord;
+  error?: {
+    message: string;
+    detail?: string;
+  };
+  request: GenerateRequest;
+  createdAt: string;
+}
+
+export type ChatMessage = ChatUserMessage | ChatAssistantMessage;
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudioSnapshot {
+  revision: number;
+  libraryRevision: number;
+  sessions: ChatSession[];
+  active: ActiveGeneration[];
 }

@@ -15,6 +15,7 @@ import {
   Download,
   GitCompare,
   ImagePlus,
+  Clock3,
   Loader2,
   RefreshCw,
   RotateCcw,
@@ -53,13 +54,12 @@ interface ChatViewProps {
   session: ChatSession;
   config: AppConfig;
   settings: GenerationSettings;
-  isGenerating: boolean;
   onSettingsChange: (settings: GenerationSettings) => void;
   onGenerate: (
     prompt: string,
     references: ImageReference[],
     settings: GenerationSettings,
-  ) => void;
+  ) => Promise<boolean>;
   onRetry: (sessionId: string, assistantId: string, itemId?: string) => void;
   onToggleFavorite: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onOpenProviders: () => void;
@@ -107,17 +107,15 @@ const ALLOWED_TYPES = new Set([
   "image/gif",
 ]);
 
-function useElapsedSeconds(iso: string): number {
-  const [elapsed, setElapsed] = useState(() =>
-    Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000)),
-  );
+function useElapsedSeconds(iso?: string): number {
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setElapsed(Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000)));
-    }, 1000);
+    if (!iso) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [iso]);
-  return elapsed;
+  return iso ? Math.max(0, Math.floor((now - Date.parse(iso)) / 1000)) : 0;
 }
 
 function getBatchPositionLabel(message: ChatAssistantMessage): string | null {
@@ -127,6 +125,7 @@ function getBatchPositionLabel(message: ChatAssistantMessage): string | null {
 
 /** Accessible names for the batch status dots; the colours alone are not enough. */
 const BATCH_STATUS_LABELS: Record<ChatResultItem["status"], string> = {
+  queued: "排队中",
   generating: "生成中",
   done: "已完成",
   error: "生成失败",
@@ -449,7 +448,8 @@ function BatchGeneratingCell({
   const { width, height } = computeSize(message.request.ratio, message.request.resolution);
   // Item timestamps survive session switches and remounts; old records fall back
   // to the assistant message time.
-  const seconds = useElapsedSeconds(item.startedAt ?? message.createdAt);
+  const queued = item.status === "queued";
+  const seconds = useElapsedSeconds(queued ? undefined : (item.startedAt ?? message.createdAt));
   const caption =
     message.request.ratio === "auto"
       ? "自动 · 由模型决定"
@@ -458,13 +458,11 @@ function BatchGeneratingCell({
   return (
     <BatchCardShell message={message} className="batch-card-shell-generating">
       <div className="generation-placeholder batch-generation-placeholder">
-        <span className="generation-glow" />
-        <div className="generation-status" role="status" aria-label="正在生成图像">
-          <Loader2 size={17} className="spin" />
-          <span>正在显影</span>
-          <span className="generation-seconds" aria-hidden="true">
-            {seconds}s
-          </span>
+        {!queued && <span className="generation-glow" />}
+        <div className="generation-status" role="status" aria-label={queued ? "等待生成" : "正在生成图像"}>
+          {queued ? <Clock3 size={17} /> : <Loader2 size={17} className="spin" />}
+          <span>{queued ? "等待生成" : "正在显影"}</span>
+          {!queued && <span className="generation-seconds" aria-hidden="true">{seconds}s</span>}
         </div>
         <span className="generation-caption" aria-hidden="true">
           {caption}
@@ -683,7 +681,7 @@ function GroupedAssistantMessage({
   };
 
   const renderItem = (item: ChatResultItem) => {
-    if (item.status === "generating") {
+    if (item.status === "generating" || item.status === "queued") {
       return <BatchGeneratingCell message={message} item={item} />;
     }
     if (item.status === "done" && item.image) {
@@ -870,7 +868,6 @@ export function ChatView({
   session,
   config,
   settings,
-  isGenerating,
   onSettingsChange,
   onGenerate,
   onRetry,
@@ -879,6 +876,8 @@ export function ChatView({
   notify,
 }: ChatViewProps) {
   const [value, setValue] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [viewerImageId, setViewerImageId] = useState<string | null>(null);
   const [compareRequest, setCompareRequest] = useState<{
@@ -928,7 +927,7 @@ export function ChatView({
 
   useEffect(() => {
     if (!nearBottomRef.current) return;
-    const behavior = lastAssistantStatus === "generating" ? "smooth" : "auto";
+    const behavior = lastAssistantStatus === "generating" || lastAssistantStatus === "queued" ? "smooth" : "auto";
     bottomRef.current?.scrollIntoView({ behavior, block: "end" });
   }, [session.messages.length, lastAssistantStatus, lastMessage?.role]);
 
@@ -939,6 +938,7 @@ export function ChatView({
   };
 
   const removeAttachment = (localId: string) => {
+    if (submittingRef.current) return;
     setAttachments((current) => {
       const target = current.find((attachment) => attachment.localId === localId);
       if (target?.previewUrl.startsWith("blob:")) {
@@ -950,6 +950,7 @@ export function ChatView({
   };
 
   const addFiles = async (files: File[]): Promise<boolean> => {
+    if (submittingRef.current) return false;
     const remaining = config.maxReferences - attachments.length;
     if (remaining <= 0) {
       notify(`最多添加 ${config.maxReferences} 张参考图。`, "error");
@@ -1046,6 +1047,7 @@ export function ChatView({
   };
 
   const handleReuseUserMessage = (message: ChatUserMessage) => {
+    if (submittingRef.current) return;
     // Replace the current draft with the historical prompt and its already
     // uploaded references, so the composer can resend the exact same request.
     for (const attachment of attachments) {
@@ -1074,8 +1076,8 @@ export function ChatView({
     window.setTimeout(() => inputRef.current?.focus(), 30);
   };
 
-  const handleSubmit = () => {
-    if (!value.trim() || uploading || isGenerating || !config.configured) return;
+  const handleSubmit = async () => {
+    if (!value.trim() || uploading || submittingRef.current || !config.configured) return;
     if (attachments.some((attachment) => attachment.status === "error")) {
       notify("请先移除上传失败的参考图。", "error");
       return;
@@ -1083,12 +1085,19 @@ export function ChatView({
     const references = attachments
       .filter((attachment) => attachment.status === "ready" && attachment.reference)
       .map((attachment) => attachment.reference as ImageReference);
-    onGenerate(value.trim(), references, settings);
-    clearDraft();
-    window.setTimeout(() => inputRef.current?.focus(), 30);
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      if (await onGenerate(value.trim(), references, settings)) clearDraft();
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+      inputRef.current?.focus();
+    }
   };
 
   const handleUseAsReference = async (image: ImageRecord) => {
+    if (submittingRef.current) return;
     if (attachments.length >= config.maxReferences) {
       notify(`最多添加 ${config.maxReferences} 张参考图。`, "error");
       return;
@@ -1217,7 +1226,7 @@ export function ChatView({
             value={value}
             attachments={attachments}
             inputRef={inputRef}
-            isGenerating={isGenerating}
+            submitting={submitting}
             onValueChange={setValue}
             onSettingsChange={onSettingsChange}
             onAddFiles={(files) => void addFiles(files)}

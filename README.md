@@ -30,7 +30,7 @@
 
 | 应用 | 技术 | 存储 |
 | --- | --- | --- |
-| Web | React、TypeScript、Vite、Express、Sharp | 服务端本地文件与 JSON；会话存于浏览器 `localStorage` |
+| Web | React、TypeScript、Vite、Express、Sharp | 服务端 SQLite 与本地图片文件 |
 | Android | Flutter、Dart、Riverpod、Dio、Drift | 应用私有文件、SQLite；API Key 存于系统安全存储 |
 
 Web 与 Android 独立运行，**不会同步作品、会话或供应商配置**。仓库保留 iOS 工程，尚未完成 iPhone 构建与验收。
@@ -81,19 +81,19 @@ flutter run
 
 **Android**：在 `apps/flutter` 运行 `flutter analyze` 和 `flutter test`。APK 构建、签名和覆盖更新见 [移动端文档](apps/flutter/README.md)；保留相同包名和签名，才能覆盖安装并保留设备数据。
 
-[GitHub Actions](.github/workflows/ci.yml) 分别执行 Web 构建、Flutter 静态分析与测试。
+[GitHub Actions](.github/workflows/ci.yml) 分别执行 Web 构建和集成测试，以及 Flutter 静态分析与测试。
 
 ## 🔒 数据与隐私
 
 **本地优先指的是存储，不是推理。** 生成时，提示词和选用的参考图会发送给你配置的供应商，生成可能产生费用。
 
-- **Web**：浏览器通过 Iris 的 Express 服务请求供应商。作品、参考图和供应商配置默认保存在 `apps/web/data/`；完整 API Key 不会由服务端回传浏览器。Web 服务默认只监听本机，不要将它直接暴露到公网。
+- **Web**：浏览器通过 Iris 的 Express 服务请求供应商。对话、任务、作品元数据和供应商配置默认保存在 `apps/web/data/iris.sqlite`，图片文件保存在同一数据目录下；完整 API Key 不会由服务端回传浏览器。Web 服务默认只监听本机，不要将它直接暴露到公网。
 - **Android**：手机直接请求 HTTPS 供应商。卸载或清除应用数据可能丢失本地作品和历史，重要原图请先导出。
 
 <details>
 <summary>从旧目录升级</summary>
 
-- **Web**：先停掉旧服务并备份。将旧 `data/` 完整复制到 `apps/web/data/`，或在 `apps/web/.env` 中用 `DATA_DIR` 指向原目录的绝对路径。不要让两个服务同时写入同一个数据目录。浏览器会话仍与原访问地址（协议、主机、端口）绑定。
+- **Web**：先停掉旧服务并备份。将旧 `data/` 完整复制到 `apps/web/data/`，或在 `apps/web/.env` 中用 `DATA_DIR` 指向原目录的绝对路径。不要让两个服务同时写入同一个数据目录。首次启动会导入旧 JSON；然后用保存过旧对话的浏览器打开原访问地址（相同协议、主机和端口），自动把对话导入服务端。
 - **Android**：把构建工作目录改为 `apps/flutter`。设备数据无需迁移；如果使用自定义签名，在 `apps/flutter/android/` 重新配置本地 `key.properties`，并检查 keystore 路径。
 
 </details>

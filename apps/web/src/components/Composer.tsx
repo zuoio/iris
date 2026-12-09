@@ -38,7 +38,7 @@ interface ComposerProps {
   value: string;
   attachments: DraftAttachment[];
   inputRef: RefObject<HTMLTextAreaElement | null>;
-  isGenerating: boolean;
+  submitting: boolean;
   onValueChange: (value: string) => void;
   onSettingsChange: (settings: GenerationSettings) => void;
   onAddFiles: (files: File[]) => void;
@@ -62,7 +62,7 @@ export function Composer({
   value,
   attachments,
   inputRef,
-  isGenerating,
+  submitting,
   onValueChange,
   onSettingsChange,
   onAddFiles,
@@ -102,7 +102,7 @@ export function Composer({
   const failedAttachment = attachments.some((attachment) => attachment.status === "error");
   const canSubmit =
     value.trim().length > 0 &&
-    !isGenerating &&
+    !submitting &&
     !uploading &&
     !failedAttachment &&
     Boolean(config.configured) &&
@@ -243,6 +243,7 @@ export function Composer({
           ref={inputRef}
           className="prompt-input"
           value={value}
+          readOnly={submitting}
           rows={1}
           maxLength={config.maxPromptChars}
           placeholder="描述画面、光线、构图与质感…"
@@ -627,20 +628,20 @@ export function Composer({
                     ? "参考图上传中…"
                     : failedAttachment
                       ? "请移除上传失败的参考图"
-                      : isGenerating
-                        ? "正在生成画面…"
+                      : submitting
+                        ? "正在提交任务…"
                         : settings.batchSize > 1
-                          ? `将同时生成 ${settings.batchSize} 张 · Enter 发送`
+                          ? `将提交 ${settings.batchSize} 张 · Enter 发送`
                           : "Enter 发送 · Shift + Enter 换行"}
             </span>
             <button
               type="submit"
-              className={`send-button ${isGenerating ? "is-loading" : ""}`}
+              className={`send-button ${submitting ? "is-loading" : ""}`}
               disabled={!canSubmit}
-              aria-label={isGenerating ? "正在生成" : "开始生成"}
-              title={isGenerating ? "正在生成" : "开始生成"}
+              aria-label={submitting ? "正在提交" : "开始生成"}
+              title={submitting ? "正在提交" : "开始生成"}
             >
-              {isGenerating ? (
+              {submitting ? (
                 <Loader2 size={18} className="spin" />
               ) : (
                 <ArrowUp size={19} strokeWidth={2.2} />

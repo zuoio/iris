@@ -1,7 +1,9 @@
 import type {
   ApiErrorPayload,
   AppConfig,
-  GenerateRequest,
+  ChatSession,
+  StudioSnapshot,
+  SubmitGeneration,
   GenerateResponse,
   ImageListResponse,
   ImageRecord,
@@ -116,16 +118,45 @@ export function uploadReferences(files: File[]): Promise<UploadReferencesRespons
   });
 }
 
-export function generateImage(
-  payload: GenerateRequest,
-  signal?: AbortSignal,
-): Promise<GenerateResponse> {
+export function submitGeneration(payload: SubmitGeneration): Promise<GenerateResponse> {
   return requestJson<GenerateResponse>("/api/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+  });
+}
+
+export function fetchStudio(revision: number, signal?: AbortSignal): Promise<StudioSnapshot | undefined> {
+  return requestJson<StudioSnapshot | undefined>(`/api/studio?revision=${revision}`, { cache: "no-store", signal });
+}
+
+export function importSession(session: ChatSession, signal: AbortSignal): Promise<void> {
+  // The server resolves existing image metadata from IDs instead of importing browser copies.
+  const imageId = (image?: ImageRecord) => image && { id: image.id, providerName: image.providerName };
+  return requestJson<void>("/api/studio/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...session, messages: session.messages.map((message) => message.role === "user"
+      ? { ...message, references: (message.references ?? []).map(({ id }) => ({ id })) }
+      : { ...message, image: imageId(message.image), items: message.items?.map((item) => ({ ...item, image: imageId(item.image) })) }),
+    }),
     signal,
   });
+}
+
+export function renameSession(id: string, title: string): Promise<void> {
+  return requestJson<void>(`/api/sessions/${encodeURIComponent(id)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }),
+  });
+}
+
+export function deleteSession(id: string): Promise<void> {
+  return requestJson<void>(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function retryGeneration(sessionId: string, messageId: string, itemId: string): Promise<{ accepted: true }> {
+  const url = [sessionId, messageId, itemId].map(encodeURIComponent);
+  return requestJson<{ accepted: true }>(`/api/sessions/${url[0]}/messages/${url[1]}/jobs/${url[2]}/retry`, { method: "POST" });
 }
 
 export function fetchImages(params: {

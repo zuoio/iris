@@ -6,22 +6,27 @@ import {
   QUALITY_OPTIONS,
   RATIO_OPTIONS,
   RESOLUTION_OPTIONS,
-  computeSize,
   type QualityId,
   type RatioId,
   type ResolutionId,
 } from "../shared/constants";
-import type { AppConfig, GenerateRequest, ProviderInput } from "../shared/types";
+import type { AppConfig, GenerateRequest, ProviderInput, SubmitGeneration } from "../shared/types";
 import { serverConfig } from "./config";
 import { AppError, isAppError } from "./errors";
 import { normalizeProviderBaseUrl, ProviderStore } from "./providerStore";
 import { probeProviderModels } from "./providerProbe";
 import { LibraryStore } from "./store";
-import { requestImage } from "./upstream";
+import { IrisDatabase } from "./database";
+import { GenerationWorker } from "./generationWorker";
+import { StudioStore } from "./studioStore";
+import { parseLegacySession, parseLocalId } from "./legacyHistory";
 
 const app = express();
-const store = new LibraryStore(serverConfig.dataDir);
-const providerStore = new ProviderStore(serverConfig.dataDir);
+const db = new IrisDatabase(serverConfig.dataDir);
+const store = new LibraryStore(serverConfig.dataDir, db);
+const providerStore = new ProviderStore(serverConfig.dataDir, db);
+const studio = new StudioStore(db, store);
+const worker = new GenerationWorker(studio, providerStore, store);
 
 function buildPublicConfig(): AppConfig {
   const models = providerStore.listAvailableModels();
@@ -75,6 +80,7 @@ function asyncRoute(
 }
 
 app.disable("x-powered-by");
+app.use("/api/studio/import", express.json({ limit: "12mb" }));
 app.use(express.json({ limit: "1mb" }));
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -174,7 +180,7 @@ app.post("/api/references", (req, res, next) => {
   });
 });
 
-function parseGenerationRequest(body: unknown): GenerateRequest {
+function parseGenerationRequest(body: unknown, legacy = false): GenerateRequest {
   if (!body || typeof body !== "object") {
     throw new AppError(400, "INVALID_REQUEST", "请求格式不正确。");
   }
@@ -187,7 +193,7 @@ function parseGenerationRequest(body: unknown): GenerateRequest {
   }
 
   const providerId = typeof source.providerId === "string" ? source.providerId.trim() : "";
-  if (!providerId) {
+  if (!providerId && !legacy) {
     throw new AppError(400, "PROVIDER_REQUIRED", "请选择模型供应商。");
   }
   const model = typeof source.model === "string" ? source.model.trim() : "";
@@ -231,50 +237,64 @@ function parseGenerationRequest(body: unknown): GenerateRequest {
   };
 }
 
-app.post(
-  "/api/generate",
-  asyncRoute(async (req, res) => {
+app.get("/api/studio", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const snapshot = studio.snapshot(Number(req.query.revision ?? -1));
+  if (snapshot) res.json(snapshot);
+  else res.sendStatus(204);
+});
+
+app.post("/api/studio/import", asyncRoute(async (req, res) => {
+  studio.importHistory([parseLegacySession(req.body, (value) => parseGenerationRequest(value, true))]);
+  res.sendStatus(204);
+}));
+
+app.patch("/api/sessions/:id", asyncRoute(async (req, res) => {
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+  if (!title || Array.from(title).length > 60) throw new AppError(400, "INVALID_TITLE", "对话名称须为 1–60 个字符。");
+  studio.rename(parseLocalId(req.params.id), title);
+  res.sendStatus(204);
+}));
+
+app.delete("/api/sessions/:id", asyncRoute(async (req, res) => {
+  studio.delete(parseLocalId(req.params.id));
+  res.sendStatus(204);
+}));
+
+app.post("/api/generate", asyncRoute(async (req, res) => {
+  const sessionId = parseLocalId(req.body?.sessionId);
+  const submissionId = parseLocalId(req.body?.submissionId);
+  if (!studio.hasSubmission(sessionId, submissionId)) {
     const input = parseGenerationRequest(req.body);
+    const batchSize: unknown = req.body?.batchSize ?? 1;
+    if (batchSize !== 1 && batchSize !== 2 && batchSize !== 3 && batchSize !== 4) {
+      throw new AppError(400, "INVALID_BATCH_SIZE", "每次可提交 1–4 张图片。");
+    }
     const provider = providerStore.findForGeneration(input.providerId, input.model);
-    const { size } = computeSize(input.ratio, input.resolution);
-    const references = await store.getReferencesForGeneration(input.referenceIds);
-    const startedAt = Date.now();
+    store.validateReferences(input.referenceIds);
+    const submission: SubmitGeneration = { ...input, sessionId, submissionId, batchSize };
+    studio.submit(submission, provider.provider.name);
+  }
+  res.status(202).json({ sessionId, submissionId });
+  worker.kick();
+}));
 
-    console.info(
-      `[generate] start provider="${provider.provider.name}" model=${input.model} size=${size} refs=${references.length} quality=${input.quality}`,
-    );
-
-    const result = await requestImage(
-      {
-        prompt: input.prompt,
-        model: input.model,
-        size,
-        quality: input.quality,
-        references,
-      },
-      provider,
-    );
-
-    const image = await store.saveGeneratedImage({
-      prompt: input.prompt,
-      providerId: provider.provider.id,
-      providerName: provider.provider.name,
-      model: input.model,
-      ratio: input.ratio,
-      resolution: input.resolution,
-      quality: input.quality,
-      buffer: result.buffer,
-      references: references.map((reference) => reference.publicReference),
-      revisedPrompt: result.revisedPrompt,
-    });
-
-    console.info(
-      `[generate] done id=${image.id} ${image.width}x${image.height} ${Date.now() - startedAt}ms`,
-    );
-
-    res.status(201).json({ image });
-  }),
-);
+app.post("/api/sessions/:sessionId/messages/:messageId/jobs/:itemId/retry", asyncRoute(async (req, res) => {
+  const { job, request } = studio.retryRequest(parseLocalId(req.params.sessionId),
+    parseLocalId(req.params.messageId, true), parseLocalId(req.params.itemId));
+  // Pre-provider history can select an existing model; modern retries retain the original request.
+  if (!request.providerId) {
+    const available = providerStore.listAvailableModels();
+    const model = available.find((candidate) => candidate.id === request.model) ?? available[0];
+    request.providerId = model?.providerId ?? "";
+    request.model = model?.id ?? request.model;
+  }
+  const provider = providerStore.findForGeneration(request.providerId, request.model);
+  store.validateReferences(request.referenceIds);
+  studio.retry(job, request, provider.provider.name);
+  res.status(202).json({ accepted: true });
+  worker.kick();
+}));
 
 app.get(
   "/api/images",
@@ -410,7 +430,7 @@ app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
 
   if (isAppError(error)) {
     if (error.status >= 500) {
-      console.error(`[error] ${error.code}: ${error.message}`, error.detail ?? error);
+      console.error(`[error] ${error.code}: ${error.message}`);
     }
     res.status(error.status).json({
       error: {
@@ -419,6 +439,11 @@ app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
         ...(error.detail ? { detail: error.detail } : {}),
       },
     });
+    return;
+  }
+
+  if (error && typeof error === "object" && "type" in error && error.type === "entity.too.large") {
+    res.status(413).json({ error: { code: "BODY_TOO_LARGE", message: "请求内容超过大小限制。" } });
     return;
   }
 
@@ -438,6 +463,7 @@ app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
 async function main(): Promise<void> {
   await Promise.all([store.init(), providerStore.init()]);
   const server = app.listen(serverConfig.port, serverConfig.host, () => {
+    worker.start();
     const hostForUrl = serverConfig.host === "0.0.0.0" ? "127.0.0.1" : serverConfig.host;
     console.log("");
     console.log("  Iris · 图像工作室");

@@ -15,3 +15,9 @@ export class AppError extends Error {
 export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }
+
+/** Upstreams can echo Authorization values in otherwise useful diagnostics. */
+export function redactApiKey(value: string, apiKey: string): string {
+  const token = apiKey.replace(/^bearer\s+/i, "");
+  return token ? value.split(token).join("[redacted]") : value;
+}

@@ -913,30 +913,6 @@ figure {
   flex: none;
 }
 
-.generation-chip {
-  height: 31px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(228, 84, 43, 0.14);
-  background: var(--accent-wash);
-  color: var(--accent-deep);
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-}
-
-.live-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: live-pulse 1.5s ease-in-out infinite;
-}
-
 .topbar-action {
   height: 35px;
   display: inline-flex;
@@ -5329,10 +5305,6 @@ figure {
   font-size: 11px;
 }
 
-.generation-chip {
-  font-size: 12px;
-}
-
 .empty-kicker {
   font-size: 10.8px;
 }
@@ -5791,19 +5763,6 @@ figure {
 
   .topbar-title {
     max-width: 34vw;
-  }
-
-  .generation-chip {
-    width: 29px;
-    padding: 0;
-    justify-content: center;
-    font-size: 0;
-    gap: 0;
-  }
-
-  .live-dot {
-    width: 6px;
-    height: 6px;
   }
 
   .topbar-action {
@@ -6677,4 +6636,74 @@ figure {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+/* The panel touches its trigger so crossing into it does not dismiss hover. */
+.generation-queue { position: relative; }
+.queue-trigger { position: relative; }
+.queue-trigger.is-active, .queue-trigger[aria-expanded="true"] {
+  background: var(--accent-wash);
+  color: var(--accent-deep);
+}
+.queue-badge {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  padding: 0 4px;
+  min-width: 15px;
+  border-radius: 999px;
+  background: var(--accent-deep);
+  color: white;
+  font: 650 10px/15px var(--font-mono);
+}
+.queue-panel {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  right: 0;
+  width: min(340px, calc(100vw - 32px));
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--paper-tint);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+}
+.queue-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.queue-heading span, .queue-empty { color: var(--muted); font-size: 12px; }
+.queue-empty { margin: 0; padding: 15px 14px; }
+.queue-jobs { margin: 0; padding: 5px; list-style: none; max-height: min(48vh, 360px); overflow-y: auto; }
+.queue-job {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+}
+button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper-deep); }
+.queue-job > svg { flex: none; color: var(--muted); }
+.queue-job-copy { min-width: 0; flex: 1; }
+.queue-job-copy > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-job-copy strong { font-size: 12px; }
+.queue-job-copy small, .queue-job-status { color: var(--muted); font-size: 11px; }
+.queue-job-status { flex: none; }
+.queue-job-status.is-generating { color: var(--accent-deep); }
+.batch-dot.is-queued { background: var(--paper-deep); }
+
+@media (max-width: 760px) {
+  .generation-queue { position: static; }
+  .queue-panel { top: calc(50% + 18px); right: 16px; }
 }

@@ -5,11 +5,14 @@ import { imageSize } from "image-size";
 import sharp from "sharp";
 import type { QualityId, RatioId, ResolutionId } from "../shared/constants";
 import type { ImageRecord, ImageReference } from "../shared/types";
+import { IrisDatabase, readLegacyArray } from "./database";
 import { AppError } from "./errors";
 
 type StoredImage = Omit<ImageRecord, "url" | "thumbnailUrl"> & {
   thumbnailFilename?: string;
 };
+
+type ImageRow = Omit<StoredImage, "references" | "favorite"> & { favorite: number };
 
 interface StoredReference extends Omit<ImageReference, "url"> {
   filename: string;
@@ -80,24 +83,6 @@ async function writeAtomic(targetPath: string, data: Buffer | string): Promise<v
   await fs.rename(tempPath, targetPath);
 }
 
-async function readJsonArray<T>(filePath: string): Promise<T[]> {
-  try {
-    const raw = await fs.readFile(filePath, "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return [];
-    if (error instanceof SyntaxError) {
-      const backup = `${filePath}.corrupt-${Date.now()}`;
-      await fs.rename(filePath, backup).catch(() => undefined);
-      console.warn(`[store] ${path.basename(filePath)} was invalid; moved to ${path.basename(backup)}`);
-      return [];
-    }
-    throw error;
-  }
-}
-
 function toPublicReference(reference: StoredReference): ImageReference {
   return {
     id: reference.id,
@@ -135,51 +120,49 @@ async function createThumbnail(buffer: Buffer): Promise<Buffer | null> {
 }
 
 export class LibraryStore {
-  private images: StoredImage[] = [];
-  private references: StoredReference[] = [];
-  private imagesWrite: Promise<void> = Promise.resolve();
-  private referencesWrite: Promise<void> = Promise.resolve();
-
   readonly imagesDir: string;
   readonly referencesDir: string;
   readonly thumbnailsDir: string;
 
-  constructor(readonly dataDir: string) {
+  constructor(readonly dataDir: string, private readonly db: IrisDatabase) {
     this.imagesDir = path.join(dataDir, "images");
     this.referencesDir = path.join(dataDir, "references");
     this.thumbnailsDir = path.join(dataDir, "thumbnails");
   }
 
-  private get imagesFile(): string {
-    return path.join(this.dataDir, "images.json");
-  }
-
-  private get referencesFile(): string {
-    return path.join(this.dataDir, "references.json");
-  }
-
   async init(): Promise<void> {
-    await fs.mkdir(this.imagesDir, { recursive: true });
-    await fs.mkdir(this.referencesDir, { recursive: true });
-    await fs.mkdir(this.thumbnailsDir, { recursive: true });
-    this.images = await readJsonArray<StoredImage>(this.imagesFile);
-    this.references = await readJsonArray<StoredReference>(this.referencesFile);
+    await Promise.all([this.imagesDir, this.referencesDir, this.thumbnailsDir].map((dir) => fs.mkdir(dir, { recursive: true })));
+    await this.db.importLegacy("references.json", () => readLegacyArray(path.join(this.dataDir, "references.json")), (records) => {
+      for (const reference of (records ?? []) as StoredReference[]) this.writeReference(reference);
+    });
+    await this.db.importLegacy("images.json", () => readLegacyArray(path.join(this.dataDir, "images.json")), (records) => {
+      for (const image of (records ?? []) as StoredImage[]) this.writeImage(image);
+    });
   }
 
-  private persistImages(): Promise<void> {
-    const snapshot = JSON.stringify(this.images, null, 2);
-    this.imagesWrite = this.imagesWrite
-      .catch(() => undefined)
-      .then(() => writeAtomic(this.imagesFile, snapshot));
-    return this.imagesWrite;
+  private writeReference(reference: StoredReference): void {
+    this.db.run("INSERT INTO image_references VALUES (?, ?, ?, ?, ?, ?, ?)", reference.id, reference.filename,
+      reference.mimeType, reference.width, reference.height, reference.originalName ?? null, reference.createdAt);
   }
 
-  private persistReferences(): Promise<void> {
-    const snapshot = JSON.stringify(this.references, null, 2);
-    this.referencesWrite = this.referencesWrite
-      .catch(() => undefined)
-      .then(() => writeAtomic(this.referencesFile, snapshot));
-    return this.referencesWrite;
+  private writeImage(image: StoredImage): void {
+    this.db.run("INSERT INTO images VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      image.id, image.prompt, image.filename, image.thumbnailFilename ?? null, image.mimeType, image.bytes,
+      image.width, image.height, image.size, image.ratio, image.resolution, image.quality, image.model,
+      image.providerId ?? null, image.providerName ?? null, Number(image.favorite), image.createdAt, image.revisedPrompt ?? null);
+    image.references?.forEach((reference, position) => this.db.run(`INSERT INTO image_reference_links
+      SELECT ?, id, ? FROM image_references WHERE id = ?`, image.id, position, reference.id));
+  }
+
+  getReference(id: string): ImageReference | undefined {
+    const row = this.db.get<StoredReference>("SELECT * FROM image_references WHERE id = ?", id);
+    return row && toPublicReference(row);
+  }
+
+  validateReferences(ids: string[]): void {
+    for (const id of ids) {
+      if (!this.getReference(id)) throw new AppError(400, "REFERENCE_NOT_FOUND", "参考图不存在或已失效，请重新上传。");
+    }
   }
 
   async addReferences(files: ReferenceFile[]): Promise<ImageReference[]> {
@@ -215,12 +198,8 @@ export class LibraryStore {
         });
       }
 
-      this.references.push(...newRecords);
-      await this.persistReferences();
+      this.db.transaction(() => newRecords.forEach((record) => this.writeReference(record)));
     } catch (error) {
-      this.references = this.references.filter(
-        (reference) => !newRecords.some((record) => record.id === reference.id),
-      );
       await Promise.all(writtenPaths.map((file) => fs.unlink(file).catch(() => undefined)));
       throw error;
     }
@@ -234,7 +213,7 @@ export class LibraryStore {
     const result: ReferenceForGeneration[] = [];
 
     for (const id of uniqueIds) {
-      const reference = this.references.find((entry) => entry.id === id);
+      const reference = this.db.get<StoredReference>("SELECT * FROM image_references WHERE id = ?", id);
       if (!reference) {
         throw new AppError(400, "REFERENCE_NOT_FOUND", "参考图不存在或已失效，请重新上传。");
       }
@@ -255,7 +234,7 @@ export class LibraryStore {
     return result;
   }
 
-  async saveGeneratedImage(input: SaveGeneratedInput): Promise<ImageRecord> {
+  async saveGeneratedImage(input: SaveGeneratedInput, completeJob: (imageId: string) => void): Promise<ImageRecord> {
     const detected = detectImage(input.buffer);
     if (!detected) {
       throw new AppError(502, "INVALID_UPSTREAM_IMAGE", "图像服务返回了无法识别的图片格式。");
@@ -303,11 +282,13 @@ export class LibraryStore {
       thumbnailFilename,
     };
 
-    this.images.push(stored);
     try {
-      await this.persistImages();
+      // The library row and its job result must become visible together.
+      this.db.transaction(() => {
+        this.writeImage(stored);
+        completeJob(id);
+      });
     } catch (error) {
-      this.images = this.images.filter((image) => image.id !== id);
       await fs.unlink(targetPath).catch(() => undefined);
       if (thumbnailPath) await fs.unlink(thumbnailPath).catch(() => undefined);
       throw error;
@@ -323,61 +304,44 @@ export class LibraryStore {
     offset: number;
     limit: number;
   }): Promise<{ items: ImageRecord[]; total: number }> {
-    const query = options.query?.trim().toLowerCase();
-    let filtered = this.images.filter((image) => {
-      if (options.favorite && !image.favorite) return false;
-      if (query) {
-        const haystack =
-          `${image.prompt} ${image.model} ${image.providerName ?? ""} ${image.ratio}`.toLowerCase();
-        if (!haystack.includes(query)) return false;
-      }
-      return true;
-    });
-
-    filtered = filtered.sort((a, b) => {
-      const delta = Date.parse(a.createdAt) - Date.parse(b.createdAt);
-      return options.sort === "oldest" ? delta : -delta;
-    });
-
-    const items = filtered.slice(options.offset, options.offset + options.limit).map(toPublicImage);
-    return { items, total: filtered.length };
+    const query = options.query?.trim().toLowerCase() ?? "";
+    const where = `WHERE (? = 0 OR favorite = 1) AND instr(iris_lower(prompt || ' ' || model || ' ' ||
+      coalesce(providerName, '') || ' ' || ratio), ?) > 0`;
+    const filter = [Number(Boolean(options.favorite)), query] as const;
+    const total = this.db.get<{ total: number }>(`SELECT count(*) AS total FROM images ${where}`, ...filter)?.total ?? 0;
+    const direction = options.sort === "oldest" ? "ASC" : "DESC";
+    const items = this.db.all<ImageRow>(`SELECT * FROM images ${where} ORDER BY createdAt ${direction}, rowid ${direction}
+      LIMIT ? OFFSET ?`, ...filter, options.limit, options.offset).map((row) => this.publicRow(row));
+    return { items, total };
   }
 
-  async getImage(id: string): Promise<ImageRecord | null> {
-    const image = this.images.find((entry) => entry.id === id);
-    return image ? toPublicImage(image) : null;
+  private publicRow(row: ImageRow): ImageRecord {
+    const references = this.db.all<StoredReference>(`SELECT r.* FROM image_reference_links l
+      JOIN image_references r ON r.id = l.referenceId WHERE l.imageId = ? ORDER BY l.position`, row.id).map(toPublicReference);
+    return toPublicImage({ ...row, references, favorite: Boolean(row.favorite),
+      providerId: row.providerId ?? undefined, providerName: row.providerName ?? undefined,
+      revisedPrompt: row.revisedPrompt ?? undefined });
+  }
+
+  getImage(id: string): ImageRecord | undefined {
+    const row = this.db.get<ImageRow>("SELECT * FROM images WHERE id = ?", id);
+    return row && this.publicRow(row);
   }
 
   async setFavorite(id: string, favorite: boolean): Promise<ImageRecord> {
-    const image = this.images.find((entry) => entry.id === id);
+    this.db.run("UPDATE images SET favorite = ? WHERE id = ?", Number(favorite), id);
+    const image = this.getImage(id);
     if (!image) throw new AppError(404, "IMAGE_NOT_FOUND", "作品不存在或已被删除。");
-
-    const previous = image.favorite;
-    image.favorite = favorite;
-    try {
-      await this.persistImages();
-    } catch (error) {
-      image.favorite = previous;
-      throw error;
-    }
-    return toPublicImage(image);
+    return image;
   }
 
   async deleteImages(ids: string[]): Promise<string[]> {
     const uniqueIds = [...new Set(ids)];
-    const found = this.images.filter((image) => uniqueIds.includes(image.id));
-    if (found.length === 0) {
-      throw new AppError(404, "IMAGE_NOT_FOUND", "作品不存在或已被删除。");
-    }
-
-    const foundIds = new Set(found.map((image) => image.id));
-    this.images = this.images.filter((image) => !foundIds.has(image.id));
-    try {
-      await this.persistImages();
-    } catch (error) {
-      this.images.push(...found);
-      throw error;
-    }
+    const parameters = uniqueIds.map(() => "?").join(",");
+    const found = this.db.transaction(() => this.db.all<StoredImage>(
+      `DELETE FROM images WHERE id IN (${parameters}) RETURNING id, filename, thumbnailFilename`, ...uniqueIds,
+    ));
+    if (found.length === 0) throw new AppError(404, "IMAGE_NOT_FOUND", "作品不存在或已被删除。");
 
     await Promise.all(
       found.flatMap((image) => {

@@ -1,6 +1,6 @@
 import type { ProviderProbeModel, ProviderProbeResult } from "../shared/types";
 import { serverConfig } from "./config";
-import { AppError } from "./errors";
+import { AppError, redactApiKey } from "./errors";
 
 const MODEL_LIST_LIMIT = 1000;
 const PROBE_TIMEOUT_MS = Math.min(serverConfig.apiTimeoutMs, 20_000);
@@ -40,20 +40,20 @@ interface RawModel {
   endpointTypes: Set<string>;
 }
 
-function cleanDetail(value: unknown): string | undefined {
+function cleanDetail(value: unknown, key: string): string | undefined {
   if (typeof value !== "string" || !value.trim()) return undefined;
-  return value.replace(/\s+/g, " ").trim().slice(0, 700);
+  return redactApiKey(value, key).replace(/\s+/g, " ").trim().slice(0, 700);
 }
 
-function readErrorPayload(text: string): string | undefined {
+function readErrorPayload(text: string, key: string): string | undefined {
   try {
     const parsed = JSON.parse(text) as {
       error?: { message?: string };
       message?: string;
     };
-    return cleanDetail(parsed.error?.message ?? parsed.message);
+    return cleanDetail(parsed.error?.message ?? parsed.message, key);
   } catch {
-    return cleanDetail(text);
+    return cleanDetail(text, key);
   }
 }
 
@@ -177,7 +177,7 @@ export async function probeProviderModels(options: ProbeOptions): Promise<Provid
       502,
       "PROBE_UNREACHABLE",
       "无法连接供应商，请检查 Base URL、网络或代理设置。",
-      error instanceof Error ? cleanDetail(error.message) : undefined,
+      error instanceof Error ? cleanDetail(error.message, options.apiKey) : undefined,
     );
   }
 
@@ -185,7 +185,7 @@ export async function probeProviderModels(options: ProbeOptions): Promise<Provid
   const latencyMs = Date.now() - startedAt;
 
   if (!response.ok) {
-    throw mapHttpError(response.status, readErrorPayload(responseText));
+    throw mapHttpError(response.status, readErrorPayload(responseText, options.apiKey));
   }
 
   let payload: unknown;
@@ -196,7 +196,7 @@ export async function probeProviderModels(options: ProbeOptions): Promise<Provid
       502,
       "PROBE_INVALID_RESPONSE",
       "供应商返回的内容不是有效的 JSON 模型列表。",
-      cleanDetail(responseText),
+      cleanDetail(responseText, options.apiKey),
     );
   }
 
@@ -207,7 +207,7 @@ export async function probeProviderModels(options: ProbeOptions): Promise<Provid
         502,
         "PROBE_REJECTED",
         "供应商拒绝返回模型列表。",
-        cleanDetail(record.message),
+        cleanDetail(record.message, options.apiKey),
       );
     }
   }

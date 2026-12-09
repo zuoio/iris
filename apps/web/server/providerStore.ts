@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
 import path from "node:path";
+import { DEFAULT_PROVIDER_RPM, MAX_PROVIDER_RPM } from "../shared/types";
+import { IrisDatabase, readLegacyArray } from "./database";
 import { serverConfig } from "./config";
 import { AppError } from "./errors";
 import { DEFAULT_IMAGE_QUALITIES, humanizeModelId } from "./models";
@@ -18,6 +19,7 @@ interface StoredProvider {
   baseUrl: string;
   apiFormat: ApiFormat;
   enabled: boolean;
+  rpm: number;
   apiKey: string;
   models: ProviderModel[];
   createdAt: string;
@@ -141,6 +143,7 @@ function toSummary(provider: StoredProvider): ProviderSummary {
     baseUrl: provider.baseUrl,
     apiFormat: provider.apiFormat,
     enabled: provider.enabled,
+    rpm: provider.rpm,
     hasApiKey: Boolean(provider.apiKey),
     keyHint: keyHint(provider.apiKey),
     models: provider.models.map((model) => ({ ...model })),
@@ -149,15 +152,14 @@ function toSummary(provider: StoredProvider): ProviderSummary {
   };
 }
 
-async function writeAtomic(targetPath: string, data: string): Promise<void> {
-  const tempPath = `${targetPath}.tmp-${randomUUID()}`;
-  await fs.writeFile(tempPath, data);
-  await fs.rename(tempPath, targetPath);
+function normalizeRpm(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_PROVIDER_RPM) {
+    throw new AppError(400, "INVALID_RPM", `每分钟请求数须为 1–${MAX_PROVIDER_RPM} 的整数。`);
+  }
+  return value;
 }
 
-function parseStoredProviders(raw: string): StoredProvider[] {
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) return [];
+function parseStoredProviders(parsed: unknown[]): StoredProvider[] {
   const providers: StoredProvider[] = [];
   for (const value of parsed) {
     if (!isRecord(value)) continue;
@@ -185,6 +187,7 @@ function parseStoredProviders(raw: string): StoredProvider[] {
       baseUrl: value.baseUrl,
       apiFormat: "openai-images",
       enabled: value.enabled !== false,
+      rpm: value.rpm === undefined ? DEFAULT_PROVIDER_RPM : normalizeRpm(value.rpm),
       apiKey: typeof value.apiKey === "string" ? value.apiKey : "",
       models,
       createdAt: value.createdAt,
@@ -195,62 +198,47 @@ function parseStoredProviders(raw: string): StoredProvider[] {
 }
 
 export class ProviderStore {
-  private providers: StoredProvider[] = [];
-  private write: Promise<void> = Promise.resolve();
+  constructor(private readonly dataDir: string, private readonly db: IrisDatabase) {}
 
-  constructor(private readonly dataDir: string) {}
-
-  private get filePath(): string {
-    return path.join(this.dataDir, "providers.json");
+  private get providers(): StoredProvider[] {
+    return this.db.all<Omit<StoredProvider, "models" | "enabled"> & { enabled: number }>(
+      "SELECT * FROM providers ORDER BY rowid",
+    ).map((provider) => ({
+      ...provider,
+      enabled: Boolean(provider.enabled),
+      models: this.db.all<ProviderModel>(
+        "SELECT id, label FROM provider_models WHERE providerId = ? ORDER BY position", provider.id,
+      ),
+    }));
   }
 
-  private persist(): Promise<void> {
-    const snapshot = JSON.stringify(this.providers, null, 2);
-    this.write = this.write
-      .catch(() => undefined)
-      .then(() => writeAtomic(this.filePath, snapshot));
-    return this.write;
+  private writeProvider(provider: StoredProvider): void {
+    this.db.run(`INSERT INTO providers (id, name, baseUrl, apiFormat, enabled, apiKey, rpm, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,
+      baseUrl=excluded.baseUrl, apiFormat=excluded.apiFormat, enabled=excluded.enabled,
+      apiKey=excluded.apiKey, rpm=excluded.rpm, updatedAt=excluded.updatedAt`,
+    provider.id, provider.name, provider.baseUrl, provider.apiFormat, Number(provider.enabled),
+    provider.apiKey, provider.rpm, provider.createdAt, provider.updatedAt);
+    this.db.run("DELETE FROM provider_models WHERE providerId = ?", provider.id);
+    provider.models.forEach((model, position) => this.db.run(
+      "INSERT INTO provider_models VALUES (?, ?, ?, ?)", provider.id, model.id, model.label ?? null, position,
+    ));
   }
 
   async init(): Promise<void> {
-    await fs.mkdir(this.dataDir, { recursive: true });
-    let existed = true;
-    try {
-      const raw = await fs.readFile(this.filePath, "utf8");
-      this.providers = parseStoredProviders(raw);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") {
-        existed = false;
-        this.providers = [];
-      } else if (error instanceof SyntaxError) {
-        const backup = `${this.filePath}.corrupt-${Date.now()}`;
-        await fs.rename(this.filePath, backup).catch(() => undefined);
-        console.warn(
-          `[providers] providers.json was invalid; moved to ${path.basename(backup)}`,
-        );
-        this.providers = [];
-      } else {
-        throw error;
+    await this.db.importLegacy("providers.json", () => readLegacyArray(path.join(this.dataDir, "providers.json")), (legacy) => {
+      if (legacy) {
+        for (const provider of parseStoredProviders(legacy)) this.writeProvider(provider);
+      } else if (serverConfig.seed.apiKey) {
+        const now = new Date().toISOString();
+        this.writeProvider({
+          id: randomUUID(), name: serverConfig.seed.name, baseUrl: serverConfig.seed.baseUrl,
+          apiFormat: "openai-images", enabled: true, rpm: DEFAULT_PROVIDER_RPM, apiKey: serverConfig.seed.apiKey,
+          models: serverConfig.seed.models.map((model) => ({ ...model })), createdAt: now, updatedAt: now,
+        });
+        console.info("[providers] seeded initial provider from .env");
       }
-    }
-
-    if (!existed && this.providers.length === 0 && serverConfig.seed.apiKey) {
-      const now = new Date().toISOString();
-      this.providers.push({
-        id: randomUUID(),
-        name: serverConfig.seed.name,
-        baseUrl: serverConfig.seed.baseUrl,
-        apiFormat: "openai-images",
-        enabled: true,
-        apiKey: serverConfig.seed.apiKey,
-        models: serverConfig.seed.models.map((model) => ({ ...model })),
-        createdAt: now,
-        updatedAt: now,
-      });
-      await this.persist();
-      console.info("[providers] seeded initial provider from .env");
-    }
+    });
   }
 
   listPublic(): ProviderSummary[] {
@@ -300,13 +288,7 @@ export class ProviderStore {
       createdAt: now,
       updatedAt: now,
     };
-    this.providers.push(provider);
-    try {
-      await this.persist();
-    } catch (error) {
-      this.providers = this.providers.filter((item) => item.id !== provider.id);
-      throw error;
-    }
+    this.db.transaction(() => this.writeProvider(provider));
     return toSummary(provider);
   }
 
@@ -315,33 +297,19 @@ export class ProviderStore {
     if (!provider) throw new AppError(404, "PROVIDER_NOT_FOUND", "供应商不存在。");
     const normalized = this.normalizeInput(input, provider);
     this.ensureUniqueName(normalized.name, id);
-    const previous = { ...provider, models: provider.models.map((model) => ({ ...model })) };
-    provider.name = normalized.name;
-    provider.baseUrl = normalized.baseUrl;
-    provider.apiFormat = normalized.apiFormat;
-    provider.enabled = normalized.enabled;
-    provider.models = normalized.models;
-    if (normalized.apiKey !== undefined) provider.apiKey = normalized.apiKey;
-    provider.updatedAt = new Date().toISOString();
-
-    try {
-      await this.persist();
-    } catch (error) {
-      Object.assign(provider, previous);
-      throw error;
-    }
-    return toSummary(provider);
+    const updated = {
+      ...provider,
+      ...normalized,
+      apiKey: normalized.apiKey ?? provider.apiKey,
+      updatedAt: new Date().toISOString(),
+    };
+    this.db.transaction(() => this.writeProvider(updated));
+    return toSummary(updated);
   }
 
   async delete(id: string): Promise<void> {
-    const index = this.providers.findIndex((item) => item.id === id);
-    if (index < 0) throw new AppError(404, "PROVIDER_NOT_FOUND", "供应商不存在。");
-    const [removed] = this.providers.splice(index, 1);
-    try {
-      await this.persist();
-    } catch (error) {
-      this.providers.splice(index, 0, removed);
-      throw error;
+    if (!this.db.run("DELETE FROM providers WHERE id = ?", id).changes) {
+      throw new AppError(404, "PROVIDER_NOT_FOUND", "供应商不存在。");
     }
   }
 
@@ -405,6 +373,7 @@ export class ProviderStore {
       apiKey = "";
     }
 
-    return { name, baseUrl, apiFormat, enabled, models, apiKey };
+    const rpm = input.rpm === undefined ? (existing?.rpm ?? DEFAULT_PROVIDER_RPM) : normalizeRpm(input.rpm);
+    return { name, baseUrl, apiFormat, enabled, models, apiKey, rpm };
   }
 }

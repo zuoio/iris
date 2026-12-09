@@ -38,13 +38,6 @@ export function createLocalId(): string {
   return createId();
 }
 
-export function titleFromPrompt(prompt: string): string {
-  const oneLine = prompt.replace(/\s+/g, " ").trim();
-  if (!oneLine) return "新的创作";
-  const chars = Array.from(oneLine);
-  return chars.length > 22 ? `${chars.slice(0, 22).join("")}…` : oneLine;
-}
-
 function normalizeGeneratingMessages(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((message): ChatMessage => {
     if (message.role !== "assistant") return message;
@@ -207,14 +200,6 @@ export function loadSessions(): ChatSession[] {
     return withMessages.length > 0 ? withMessages : sessions.slice(0, 1);
   } catch {
     return [];
-  }
-}
-
-export function saveSessions(sessions: ChatSession[]): void {
-  try {
-    localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
-  } catch {
-    // localStorage can be unavailable or full. The image library remains intact server-side.
   }
 }
 

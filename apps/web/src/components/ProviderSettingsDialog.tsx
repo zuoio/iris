@@ -18,6 +18,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { DEFAULT_PROVIDER_RPM, MAX_PROVIDER_RPM } from "../../shared/types";
 import type {
   ProviderInput,
   ProviderModel,
@@ -50,6 +51,7 @@ interface DraftProvider {
   baseUrl: string;
   apiKey: string;
   enabled: boolean;
+  rpm: string;
   models: ProviderModel[];
   hasApiKey: boolean;
   keyHint?: string;
@@ -72,6 +74,7 @@ function providerFromSummary(provider: ProviderSummary): DraftProvider {
     baseUrl: provider.baseUrl,
     apiKey: "",
     enabled: provider.enabled,
+    rpm: String(provider.rpm),
     models: provider.models.map((model) => ({ ...model })),
     hasApiKey: provider.hasApiKey,
     keyHint: provider.keyHint,
@@ -85,6 +88,7 @@ function emptyDraft(): DraftProvider {
     baseUrl: "",
     apiKey: "",
     enabled: true,
+    rpm: String(DEFAULT_PROVIDER_RPM),
     models: [],
     hasApiKey: false,
   };
@@ -182,13 +186,14 @@ export function ProviderSettingsDialog({
     if (!draft) return false;
     if (draft.apiKey.trim() || modelInput.trim()) return true;
     if (!draft.id) {
-      return Boolean(draft.name.trim() || draft.baseUrl.trim() || draft.models.length > 0);
+      return Boolean(draft.name.trim() || draft.baseUrl.trim() || draft.models.length > 0 || draft.rpm !== String(DEFAULT_PROVIDER_RPM));
     }
     if (!selectedProvider) return true;
     return (
       draft.name !== selectedProvider.name ||
       draft.baseUrl !== selectedProvider.baseUrl ||
       draft.enabled !== selectedProvider.enabled ||
+      draft.rpm !== String(selectedProvider.rpm) ||
       !sameModels(draft.models, selectedProvider.models)
     );
   }, [draft, modelInput, selectedProvider]);
@@ -538,11 +543,17 @@ export function ProviderSettingsDialog({
       return;
     }
 
+    const rpm = Number(draft.rpm);
+    if (!Number.isInteger(rpm) || rpm < 1 || rpm > MAX_PROVIDER_RPM) {
+      setFormError(`每分钟请求数须为 1–${MAX_PROVIDER_RPM} 的整数。`);
+      return;
+    }
     const input: ProviderInput = {
       name: draft.name.trim(),
       baseUrl: draft.baseUrl.trim(),
       apiFormat: "openai-images",
       enabled: draft.enabled,
+      rpm,
       models,
     };
     if (draft.apiKey.trim()) input.apiKey = draft.apiKey.trim();
@@ -788,6 +799,17 @@ export function ProviderSettingsDialog({
                           <span className="provider-format-tag">兼容</span>
                         </div>
                       </div>
+                    </div>
+
+                    <div className="provider-field">
+                      <label className="provider-field-label" htmlFor="provider-rpm">每分钟请求数（RPM）</label>
+                      <input id="provider-rpm" className="provider-input" type="number" inputMode="numeric"
+                        min={1} max={MAX_PROVIDER_RPM} step={1} value={draft.rpm} disabled={saving}
+                        aria-describedby="provider-rpm-hint"
+                        onChange={(event) => setDraft({ ...draft, rpm: event.target.value })} />
+                      <p className="provider-field-hint" id="provider-rpm-hint">
+                        此供应商在滚动 60 秒内可发出的生图请求数，超出的任务会自动排队，不影响其他供应商。
+                      </p>
                     </div>
 
                     <div className="provider-field">

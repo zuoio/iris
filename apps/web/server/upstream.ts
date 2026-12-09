@@ -1,6 +1,6 @@
 import type { QualityId } from "../shared/constants";
 import { serverConfig } from "./config";
-import { AppError } from "./errors";
+import { AppError, redactApiKey } from "./errors";
 import type { ReferenceForGeneration } from "./store";
 import type { ProviderForGeneration } from "./providerStore";
 
@@ -22,12 +22,12 @@ function authorizationHeader(apiKey: string): string | undefined {
   return apiKey.toLowerCase().startsWith("bearer ") ? apiKey : `Bearer ${apiKey}`;
 }
 
-function cleanDetail(value: unknown): string | undefined {
+function cleanDetail(value: unknown, key: string): string | undefined {
   if (typeof value !== "string" || !value.trim()) return undefined;
-  return value.replace(/\s+/g, " ").trim().slice(0, 700);
+  return redactApiKey(value, key).replace(/\s+/g, " ").trim().slice(0, 700);
 }
 
-function parseErrorBody(text: string): { message?: string; code?: string } {
+function parseErrorBody(text: string, key: string): { message?: string; code?: string } {
   try {
     const parsed = JSON.parse(text) as {
       error?: { message?: string; code?: string; type?: string };
@@ -35,11 +35,11 @@ function parseErrorBody(text: string): { message?: string; code?: string } {
       code?: string;
     };
     return {
-      message: cleanDetail(parsed.error?.message ?? parsed.message),
+      message: cleanDetail(parsed.error?.message ?? parsed.message, key),
       code: parsed.error?.code ?? parsed.error?.type ?? parsed.code,
     };
   } catch {
-    return { message: cleanDetail(text) };
+    return { message: cleanDetail(text, key) };
   }
 }
 
@@ -159,7 +159,7 @@ export async function requestImage(
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
       throw new AppError(504, "UPSTREAM_TIMEOUT", "图像服务响应超时，请稍后重试。");
     }
-    const reason = error instanceof Error ? cleanDetail(error.message) : undefined;
+    const reason = error instanceof Error ? cleanDetail(error.message, provider.apiKey) : undefined;
     throw new AppError(502, "UPSTREAM_UNREACHABLE", "无法连接图像服务，请检查网络与接口地址。", reason);
   }
 
@@ -167,7 +167,7 @@ export async function requestImage(
 
   if (!response.ok) {
     const text = await response.text().catch(() => "");
-    throw toUpstreamError(response.status, parseErrorBody(text));
+    throw toUpstreamError(response.status, parseErrorBody(text, provider.apiKey));
   }
 
   // Some compatible gateways return the image bytes directly instead of JSON.
@@ -191,13 +191,13 @@ export async function requestImage(
       502,
       "INVALID_UPSTREAM_RESPONSE",
       "图像服务返回了无法解析的响应。",
-      cleanDetail(responseText),
+      cleanDetail(responseText, provider.apiKey),
     );
   }
 
   if (payload.error) {
     throw toUpstreamError(502, {
-      message: cleanDetail(payload.error.message),
+      message: cleanDetail(payload.error.message, provider.apiKey),
       code: payload.error.code,
     });
   }
@@ -226,6 +226,6 @@ export async function requestImage(
 
   return {
     buffer,
-    revisedPrompt: cleanDetail(item.revised_prompt),
+    revisedPrompt: cleanDetail(item.revised_prompt, provider.apiKey),
   };
 }
