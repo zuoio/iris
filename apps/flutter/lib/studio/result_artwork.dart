@@ -32,6 +32,8 @@ class _ResultCard extends StatelessWidget {
       width: viewportWidth,
       child: Material(
         color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

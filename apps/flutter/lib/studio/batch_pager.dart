@@ -50,7 +50,7 @@ class _BatchPagerState extends State<_BatchPager> {
             ? page.l('上一张', 'Previous image')
             : page.l('下一张', 'Next image'),
         onPressed: enabled ? () => show(target) : null,
-        style: _railButtonStyle(44),
+        style: _railButtonStyle(34),
         icon: DecoratedBox(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
@@ -94,7 +94,7 @@ class _BatchPagerState extends State<_BatchPager> {
           key: ValueKey('batch-item-${row['id']}'),
           tooltip: '${i + 1} / ${items.length} · $label',
           onPressed: () => show(i),
-          style: _railButtonStyle(36),
+          style: _railButtonStyle(24),
           icon: Container(
             width: 18,
             height: 18,
@@ -150,6 +150,7 @@ class _BatchPagerState extends State<_BatchPager> {
     );
   }
 
+  // Compact the vertical gaps without narrowing the touch targets.
   ButtonStyle _railButtonStyle(double height) => IconButton.styleFrom(
     minimumSize: Size(44, height),
     fixedSize: Size(44, height),

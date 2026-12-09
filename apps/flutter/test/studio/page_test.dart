@@ -443,7 +443,12 @@ void main() {
         expect(paint.color, color);
       }
       expect(t.getCenter(firstDot).dx, t.getCenter(secondDot).dx);
-      expect(t.getCenter(firstDot).dy, lessThan(t.getCenter(secondDot).dy));
+      final up = find.byKey(const ValueKey('batch-prev-previews'));
+      final down = find.byKey(const ValueKey('batch-next-previews'));
+      expect(t.getCenter(secondDot).dy - t.getCenter(firstDot).dy, 24);
+      expect(t.getCenter(firstDot).dy - t.getCenter(up).dy, 29);
+      expect(t.getCenter(down).dy - t.getCenter(completeDot).dy, 29);
+      expect(t.getSize(firstDot).width, 44);
       expect(
         t.getTopLeft(firstDot).dx,
         greaterThanOrEqualTo(t.getTopRight(preview('first')).dx),
@@ -649,6 +654,8 @@ void main() {
       expect(border.right, BorderSide.none);
       expect(border.bottom.style, BorderStyle.solid);
       expect(material.shape, isNull);
+      expect(material.borderRadius, BorderRadius.circular(14));
+      expect(material.clipBehavior, Clip.antiAlias);
       final actions = ['favorite', 'save', 'reference', 'copy'];
       for (final (i, action) in actions.indexed) {
         final button = key('result-$action-portrait');
