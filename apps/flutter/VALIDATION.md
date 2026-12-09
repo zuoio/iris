@@ -110,6 +110,12 @@
 - Android API 37：分别打开系统选图、分享、SAF 导出并取消；另一次在新建的专用测试文件夹中实际保存 PNG，核对导出文件和原图的 SHA-256 相同。未向任何分享目标发送内容。
 - 通用 release APK（`0.1.0+1`，API 24+，arm64-v8a / armeabi-v7a / x86_64）通过 `apksigner verify`，已覆盖安装并启动到创作首页。在实际 release 界面切至简体中文、深色，强制停止后重新启动，两项设置均保留。检查最终 APK 而非仅看源码：含 Internet 权限、禁用应用备份和明文传输。此产物使用本机自用签名，不含测试网关配置。
 
+## Android 后台生图回归（2026-12-09）
+
+在专用 Android API 37 模拟器用独立 QA 包和回环 mock 验证：两个执行槽占满后，按 Home 并放行一项；第三项随后在后台发出。息屏后放行剩余两项，未回到前台也能保存三张合成原图，队列清空后前台服务退出（下方脚本加 `-Background`）。另一次在 POST 到达后强制停止 QA 包，重启显示结果未确认，两次启动合计只有一个 POST。不代表实体厂商设备、省电模式或 iOS 的验证。
+
+同一专用模拟器的 `mobile_flow_test.dart` 也通过：4 张合成 4K 原图、追加一项有参考图的编辑请求、匿名下载及离线重开；峰值同时请求数为 2。此轮不写入系统相册。
+
 ## 可重复执行
 
 ```sh
@@ -124,6 +130,7 @@ Windows 可对显式选定、解锁且位于桌面的模拟器运行进程中断
 
 ```powershell
 .\tool\verify_interruption.ps1 -Serial emulator-5554 -RunFixture
+.\tool\verify_interruption.ps1 -Serial emulator-5554 -RunFixture -Background
 .\tool\verify_system_actions.ps1 -Serial emulator-5554 -RunFixture -ManualSave
 ```
 

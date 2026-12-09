@@ -156,6 +156,7 @@ class ProviderService {
     String apiKey = '',
     String editField = 'image[]',
     int timeoutSeconds = 300,
+    int? rpm,
   }) => _write(() async {
     final old = id == null ? null : _get(id);
     final normalized = normalizeBaseUrl(baseUrl);
@@ -190,6 +191,10 @@ class ProviderService {
     if (timeoutSeconds < 1 || timeoutSeconds > 900) {
       throw const GenerationFailure('timeoutSetting');
     }
+    final limit = rpm ?? old?.rpm ?? defaultProviderRpm;
+    if (limit < 1 || limit > maxProviderRpm) {
+      throw const GenerationFailure('rpmSetting');
+    }
     final providerId = id ?? _token();
     final String ref;
     try {
@@ -213,6 +218,7 @@ class ProviderService {
         'enabled': enabled,
         'editField': field,
         'timeoutSeconds': timeoutSeconds,
+        'rpm': limit,
         'keyRef': ref,
       };
       await store.put(_bucket, providerId, row);
@@ -222,7 +228,10 @@ class ProviderService {
     }
   });
   Future<void> remove(String id) => _write(() async {
-    await store.remove(_bucket, id);
+    await store.batch([
+      StoreChange.remove(_bucket, id),
+      StoreChange.remove(providerDispatchBucket, id),
+    ]);
     await _collect();
   });
   Future<void> setEnabled(String id, bool enabled) => _write(() async {
@@ -252,6 +261,7 @@ class ProviderService {
     required List<File> references,
     required File destination,
     String? editField,
+    Future<void> Function()? authorizeDispatch,
   }) async {
     forgetDownload(destination);
     _match(providerId, expectedBaseUrl, model);
@@ -270,14 +280,11 @@ class ProviderService {
       'size': size,
       if (quality != 'auto') 'quality': quality,
     };
-    return _Images(this).generate(
-      p,
-      key,
-      fields,
-      refs,
-      _checkedField(editField ?? p.editField),
-      destination,
-    );
+    final field = _checkedField(editField ?? p.editField);
+    // The studio records the dispatch only after local credentials and input
+    // checks pass, but before opening an upstream connection.
+    if (authorizeDispatch != null) await authorizeDispatch();
+    return _Images(this).generate(p, key, fields, refs, field, destination);
   }
 
   final _downloads = <String, DownloadRetry>{};

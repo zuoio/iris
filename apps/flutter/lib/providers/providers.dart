@@ -58,6 +58,13 @@ String _token() =>
     base64Url.encode(List.generate(18, (_) => _random.nextInt(256)));
 final _random = Random.secure();
 
+const defaultProviderRpm = 3;
+const maxProviderRpm = 600;
+const providerDispatchBucket = 'providerDispatches';
+
+int _storedRpm(Object? raw) =>
+    raw is int && raw >= 1 && raw <= maxProviderRpm ? raw : defaultProviderRpm;
+
 class ProviderConfig {
   ProviderConfig._(Map<String, dynamic> row)
     : id = row['id'] as String,
@@ -70,12 +77,13 @@ class ProviderConfig {
       ),
       editField = row['editField'] as String? ?? 'image[]',
       timeoutSeconds = row['timeoutSeconds'] as int? ?? 300,
+      rpm = _storedRpm(row['rpm']),
       _keyRef = row['keyRef'] as String?;
   final String id, name, baseUrl, editField;
   final bool enabled;
   final List<String> models;
   final Map<String, String> labels;
-  final int timeoutSeconds;
+  final int timeoutSeconds, rpm;
   final String? _keyRef;
   bool get hasApiKey => _keyRef != null;
   String labelFor(String id) => labels[id] ?? id;

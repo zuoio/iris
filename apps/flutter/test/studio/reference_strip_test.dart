@@ -172,12 +172,18 @@ void main() {
   );
 
   testWidgets(
-    'locked Chinese dark composer previews the original, pinches and returns without editing',
+    'busy conversation keeps Chinese dark composer editable and preserves preview gestures',
     (t) async {
       final refs = await seed(t, 2);
       await mount(t, refs, chinese: true, locked: true);
-      expect(find.byTooltip('移除参考图 1'), findsNothing);
-      expect(find.byTooltip('追加参考图'), findsNothing);
+      expect(find.byTooltip('移除参考图 1'), findsOneWidget);
+      expect(find.byTooltip('追加参考图'), findsOneWidget);
+      expect(
+        t
+            .widget<TextField>(find.byKey(const ValueKey('studio-prompt')))
+            .enabled,
+        isTrue,
+      );
       await t.tap(find.byTooltip('预览参考图 2'));
       await t.pumpAndSettle();
       final viewer = find.byType(InteractiveViewer);

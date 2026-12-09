@@ -67,7 +67,7 @@ class _Provider extends ProviderService {
   _Provider(super.store);
   final calls = <_Call>[];
   int pending = 0, peak = 0, downloads = 0;
-  bool downloadAvailable = true;
+  bool downloadAvailable = true, failPreflight = false;
   @override
   bool canRetryDownload(File destination) => downloadAvailable;
   @override
@@ -87,7 +87,10 @@ class _Provider extends ProviderService {
     required List<File> references,
     required File destination,
     String? editField,
+    Future<void> Function()? authorizeDispatch,
   }) async {
+    if (failPreflight) throw const GenerationFailure('credentialUnavailable');
+    await authorizeDispatch?.call();
     final call = _Call({
       'providerId': providerId,
       'expectedBaseUrl': expectedBaseUrl,
@@ -186,6 +189,7 @@ void main() {
       'baseUrl': 'https://north.invalid/v1',
       'models': ['same'],
       'editField': 'input',
+      'rpm': 20,
     });
     await db.put('providers', 'b', {
       'name': 'South',
@@ -245,6 +249,30 @@ void main() {
     ]);
     return id;
   }
+
+  test(
+    'background startup failure preserves the draft without sending',
+    () async {
+      c.dispose();
+      final protection = <bool>[];
+      c = StudioController(
+        db,
+        provider,
+        media,
+        protectGeneration: (active) async {
+          protection.add(active);
+          if (active) throw StateError('simulated service launch rejection');
+        },
+      );
+      await c.initialize();
+      await c.setPrompt('keep this prompt');
+      await expectLater(c.submit(), code('backgroundUnavailable'));
+      expect(c.prompt, 'keep this prompt');
+      expect(db.all('items'), isEmpty);
+      expect(provider.calls, isEmpty);
+      expect(protection, [true, false]);
+    },
+  );
 
   test(
     'new title uses the first 15 graphemes of the single-line prompt',
@@ -308,11 +336,139 @@ void main() {
       c = StudioController(db, provider, media);
     },
   );
+  test(
+    'local preflight failure does not claim a slot in the RPM window',
+    () async {
+      provider.failPreflight = true;
+      await submit('missing local credential', 1);
+      await until(() => !c.busy(c.activeId));
+      final failed = db.all('items').single;
+      expect(failed['status'], 'failed');
+      expect(failed['startedAt'], isNull);
+      expect(db.get(providerDispatchBucket, 'a'), isNull);
+      expect(provider.calls, isEmpty);
+      provider.failPreflight = false;
+      await c.retry(failed['id']);
+      await until(() => provider.calls.length == 1);
+      expect(db.get(providerDispatchBucket, 'a')!['times'], hasLength(1));
+      provider.calls.single.done.complete();
+      await until(() => !c.busy(c.activeId));
+    },
+  );
+
+  test('legacy RPM is 3; same-session followups skip a blocked provider and retry counts as one new dispatch', () async {
+    c.dispose();
+    int now = 100000;
+    c = StudioController(db, provider, media, dispatchNow: () => now);
+    await c.initialize();
+    final a = db.get('providers', 'a')!..remove('rpm');
+    await db.put('providers', 'a', a);
+    expect(provider.entries.firstWhere((p) => p.id == 'a').rpm, 3);
+    final session = c.activeId;
+    await submit('A batch', 4);
+    final aIds = c
+        .items(c.batches.single['id'])
+        .map((r) => r['id'] as String)
+        .toList();
+    await until(() => provider.calls.length == 2);
+    provider.calls[0].done.completeError(
+      const GenerationFailure('upstreamAuth'),
+    );
+    await until(() => provider.calls.length == 3);
+    final first = db.get('items', aIds.first)!;
+    expect(first['status'], 'failed');
+    await c.retry(aIds.first);
+    await expectLater(c.retry(aIds.first), code('busy'));
+
+    await c.setSettings({'providerId': 'b', 'model': 'same'});
+    await submit('B follow-up', 1);
+    expect(c.activeId, session);
+    expect(c.history.length, 1);
+    expect(c.batches.map((b) => b['prompt']), ['A batch', 'B follow-up']);
+    expect(db.get('items', aIds.last)!['startedAt'], isNull);
+    provider.calls[1].done.complete();
+    await until(() => provider.calls.length == 4);
+    expect(provider.calls[3].metadata['providerId'], 'b');
+    provider.calls[2].done.complete();
+    provider.calls[3].done.complete();
+    await until(() => db.all('images').length == 3);
+    expect(db.get(providerDispatchBucket, 'a')!['times'], [now, now, now]);
+    expect(db.get(providerDispatchBucket, 'b')!['times'], [now]);
+
+    now += 59999;
+    await db.put('providers', 'a', {...a, 'name': 'Edited'});
+    expect(provider.calls.length, 4);
+    // The next expiry wakes the pump even with both workers idle. Move the
+    // injected clock to the exact rolling-window boundary before it fires.
+    now++;
+    await until(() => provider.calls.length == 6);
+    expect(provider.calls[4].file.path, endsWith('${aIds.last}.part'));
+    expect(provider.calls[5].file.path, endsWith('${aIds.first}.part'));
+    expect(
+      db.get('items', aIds.first)!['attemptId'],
+      isNot(first['attemptId']),
+    );
+    expect(db.get('items', aIds.first)!['startedAt'], now);
+    expect(db.get(providerDispatchBucket, 'a')!['times'], [now, now]);
+    provider.calls[4].done.complete();
+    provider.calls[5].done.complete();
+    await until(() => !c.busy(session));
+  });
+
+  test(
+    'a recently dispatched attempt still counts after a SQLite reopen',
+    () async {
+      final diskRoot = Directory('${root.path}/reopen');
+      var disk = await IrisStore.open(diskRoot);
+      c.dispose();
+      int now = 100000;
+      provider = _Provider(disk);
+      c = StudioController(
+        disk,
+        provider,
+        _Media(disk, diskRoot),
+        dispatchNow: () => now,
+      );
+      final a = {...db.get('providers', 'a')!, 'rpm': 1};
+      await disk.put('providers', 'a', a);
+      await c.initialize();
+      await submit('first', 1);
+      await until(() => provider.calls.length == 1);
+      provider.calls.single.done.complete();
+      await until(() => !c.busy(c.activeId));
+      c.dispose();
+      await disk.close();
+      disk = await IrisStore.open(diskRoot);
+      provider = _Provider(disk);
+      c = StudioController(
+        disk,
+        provider,
+        _Media(disk, diskRoot),
+        dispatchNow: () => now,
+      );
+      try {
+        await c.initialize();
+        await submit('second', 1);
+        expect(provider.calls, isEmpty);
+        expect(c.items(c.batches.single['id']).single['status'], 'queued');
+        now += 60000;
+        await disk.put('providers', 'a', a);
+        await until(() => provider.calls.length == 1);
+        provider.calls.single.done.complete();
+        await until(() => !c.busy(c.activeId));
+      } finally {
+        c.dispose();
+        await disk.close();
+        c = StudioController(db, _Provider(db), media);
+      }
+    },
+  );
+
   test('two sessions share two worker slots; samples stay in their own reply; no duplicate sends', () async {
     final first = c.activeId;
     await submit('one', 1);
     await until(() => provider.calls.length == 1);
-    await expectLater(c.submit(), code('busy'));
+    await expectLater(c.submit(), code('prompt'));
     final start = db.all('items').single['startedAt'];
     await c.openSession(null);
     final second = c.activeId;
@@ -443,7 +599,7 @@ void main() {
     await db.put('providers', 'a', {...a, 'name': 'Renamed'});
     await Future.wait(ids.map((id) => c.retry(id, confirmBilling: true)));
     await expectLater(c.retry(ids.first, confirmBilling: true), code('busy'));
-    await expectLater(c.submit(), code('busy'));
+    await expectLater(c.submit(), code('prompt'));
     await until(() => provider.calls.length == 4);
     expect(c.diagnosticFor(ids.first), isNull);
     expect(provider.calls[2].metadata, snaps[0]);

@@ -5,11 +5,13 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:iris_mobile/core/generation_service.dart';
 import 'package:iris_mobile/core/store.dart';
 import 'package:iris_mobile/library/library.dart';
 import 'package:iris_mobile/providers/providers.dart';
 import 'package:iris_mobile/studio/controller.dart';
 
+const background = bool.fromEnvironment('IRIS_BACKGROUND_RUN');
 const run = String.fromEnvironment('IRIS_INTERRUPTION_RUN');
 const package = 'com.example.iris_mobile.qa.r$run';
 const prompt = 'Synthetic interruption probe';
@@ -74,7 +76,16 @@ Future<void> probe(Directory root) async {
   final store = await IrisStore.open(root);
   final providers = ProviderService(store, allowLoopbackHttp: true);
   final media = MediaLibrary(store, root);
-  final studio = StudioController(store, providers, media);
+  final studio = StudioController(
+    store,
+    providers,
+    media,
+    protectGeneration: protectAndroidGeneration,
+  );
+  if (background && !restart) {
+    await backgroundProbe(root, server, store, providers, studio);
+    return;
+  }
   server.listen((req) async {
     posts.writeAsStringSync('P', mode: FileMode.append, flush: true);
     check(!restart && posts.readAsStringSync() == 'P', 'extra request');
@@ -152,4 +163,63 @@ Future<void> probe(Directory root) async {
   await Future<void>.delayed(const Duration(seconds: 5));
   verify();
   marker('pass').writeAsStringSync(run, flush: true);
+}
+
+Future<void> backgroundProbe(
+  Directory root,
+  HttpServer server,
+  IrisStore store,
+  ProviderService providers,
+  StudioController studio,
+) async {
+  File marker(String name) => File('${root.path}/$name');
+  Future<void> waitFor(bool Function() condition) async {
+    final deadline = Stopwatch()..start();
+    while (!condition()) {
+      check(deadline.elapsed < const Duration(seconds: 45), 'timed out');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
+  int posts = 0;
+  server.listen((req) async {
+    final index = ++posts;
+    check(index <= 3, 'unexpected extra POST');
+    check(
+      req.method == 'POST' && req.uri.path == '/images/generations',
+      'unexpected request',
+    );
+    await req.drain<void>();
+    marker('ready-$index').writeAsStringSync(run, flush: true);
+    // The host backgrounds the Activity before releasing the first result,
+    // waits for the queued third request, and sleeps the display for the rest.
+    await waitFor(() => marker('release-$index').existsSync());
+    req.response.headers.contentType = ContentType.json;
+    req.response.write(
+      jsonEncode({
+        'data': [
+          {
+            'b64_json': 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFElEQVR4nGPUDdnAAAZMEIqBgQEAFSsBNerphhEAAAAASUVORK5CYII=',
+          },
+        ],
+      }),
+    );
+    await req.response.close();
+  });
+  await providers.save(
+    name: 'Fixture',
+    baseUrl: 'http://127.0.0.1:${server.port}',
+    models: ['fixture'],
+    apiKey: fixtureKey,
+  );
+  await studio.initialize();
+  await studio.setPrompt(prompt);
+  await studio.setSettings({'count': 3});
+  await studio.submit();
+  await waitFor(() => store.all('images').isNotEmpty);
+  marker('saved-1').writeAsStringSync(run, flush: true);
+  await waitFor(() => !studio.busy(studio.activeId));
+  check(posts == 3 && store.all('images').length == 3, 'images not saved');
+  marker('pass').writeAsStringSync(run, flush: true);
+  await server.close(force: true);
 }

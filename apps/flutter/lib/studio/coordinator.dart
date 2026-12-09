@@ -5,6 +5,10 @@ String _initialSessionTitle(String prompt) {
   return line.characters.take(15).toString().trimRight();
 }
 
+class _NoDispatch implements Exception {
+  const _NoDispatch();
+}
+
 extension StudioGeneration on StudioController {
   ProviderConfig _providerFor(StudioRow snapshot) {
     final provider = providers.entries
@@ -32,9 +36,6 @@ extension StudioGeneration on StudioController {
       }
       final options = settings, refs = references;
       if (refs.length > 4) throw const StudioError('refLimit');
-      for (final ref in refs) {
-        await _validateRef(ref);
-      }
       final provider = _providerFor(options), batchId = newId(), now = _now();
       final count = options['count'] as int;
       if (count < 1 || count > 4) throw const StudioError('settings');
@@ -54,29 +55,33 @@ extension StudioGeneration on StudioController {
         'size': studioSize(options['ratio'], options['resolution']),
       };
       final ids = List.generate(count, (_) => newId());
-      await store.batch([
-        StoreChange.put('sessions', target, {
-          ...?session,
-          'id': target,
-          if (session == null) 'title': _initialSessionTitle(text),
-          'createdAt': session?['createdAt'] ?? now,
-          'updatedAt': now,
-          'sequence': sequence,
-        }),
-        StoreChange.put('batches', batchId, batch),
-        for (var i = 0; i < count; i++)
-          StoreChange.put('items', ids[i], {
-            'id': ids[i],
-            'sessionId': target,
-            'batchId': batchId,
-            'index': i,
-            'status': 'queued',
+      await _withBackgroundWork(() async {
+        for (final ref in refs) {
+          await _validateRef(ref);
+        }
+        await store.batch([
+          StoreChange.put('sessions', target, {
+            ...?session,
+            'id': target,
+            if (session == null) 'title': _initialSessionTitle(text),
+            'createdAt': session?['createdAt'] ?? now,
+            'updatedAt': now,
+            'sequence': sequence,
           }),
-        StoreChange.remove('drafts', slot),
-        StoreChange.put('studio', 'settings', options),
-      ]);
+          StoreChange.put('batches', batchId, batch),
+          for (var i = 0; i < count; i++)
+            StoreChange.put('items', ids[i], {
+              'id': ids[i],
+              'sessionId': target,
+              'batchId': batchId,
+              'index': i,
+              'status': 'queued',
+            }),
+          StoreChange.remove('drafts', slot),
+          StoreChange.put('studio', 'settings', options),
+        ]);
+      }, () => _queue.addAll(ids));
       editorVersion++;
-      _queue.addAll(ids);
       _changed();
       _pump();
     });
@@ -103,35 +108,135 @@ extension StudioGeneration on StudioController {
         throw const StudioError('draftChanged');
       }
       _providerFor(batch);
-      for (final ref in studioRefs(batch)) {
-        await _validateRef(ref);
-      }
-      await store.put('items', id, {
-        ...row,
-        'status': 'queued',
-        'startedAt': null,
-        'attemptId': null,
-        'error': null,
-        'endedAt': null,
-      });
+      await _withBackgroundWork(() async {
+        for (final ref in studioRefs(batch)) {
+          await _validateRef(ref);
+        }
+        await store.put('items', id, {
+          ...row,
+          'status': 'queued',
+          'startedAt': null,
+          'attemptId': null,
+          'error': null,
+          'endedAt': null,
+        });
+      }, () => _queue.add(id));
       _writeFailures.remove(id);
       _diagnostics.remove(id);
-      _queue.add(id);
       _pump();
       _changed();
     },
   );
 
-  // This queue is intentionally process-local: no database scan can authorize a POST.
+  // Keep the service across idle RPM waits as well as active transfers. Starting
+  // it at the UI action (not from a worker) avoids background launch restrictions.
+  Future<void> _withBackgroundWork(
+    Future<void> Function() persist,
+    void Function() enqueue,
+  ) async {
+    _backgroundPreparations++;
+    try {
+      final protect = protectGeneration;
+      if (protect != null) {
+        try {
+          await (_backgroundStart ??= protect(true));
+        } catch (_) {
+          throw const StudioError('backgroundUnavailable');
+        }
+      }
+      if (_disposed) throw const StudioError('busy');
+      await persist();
+      enqueue();
+    } finally {
+      _backgroundPreparations--;
+      _releaseBackgroundIfIdle();
+    }
+  }
+
+  void _releaseBackgroundIfIdle() {
+    if (_backgroundStart == null ||
+        _backgroundPreparations != 0 ||
+        (!_disposed && (_queue.isNotEmpty || _workers.isNotEmpty))) {
+      return;
+    }
+    _backgroundStart = null;
+    // Android also stops the service when the engine is torn down.
+    unawaited(protectGeneration!(false).catchError((Object _) {}));
+  }
+
+  static const _rateWindow = 60000;
+
+  List<int> _recentDispatches(String providerId, int now) => [
+    for (final time
+        in (store.get(providerDispatchBucket, providerId)?['times'] as List? ??
+                const [])
+            .whereType<int>())
+      if (time > now - _rateWindow) time,
+  ]..sort();
+
+  int? _nextDispatch(ProviderConfig provider, List<int> times) =>
+      times.length < provider.rpm
+      ? null
+      : times[times.length - provider.rpm] + _rateWindow;
+
+  int? _blockedUntil(String id, int now) {
+    final row = store.get('items', id);
+    final batchId = row?['batchId'];
+    if (batchId is! String) return null;
+    final batch = store.get('batches', batchId);
+    if (batch == null) return null;
+    try {
+      final provider = _providerFor(batch);
+      return _nextDispatch(provider, _recentDispatches(provider.id, now));
+    } on StudioError {
+      // Let the worker surface an invalid provider immediately, even at quota.
+      return null;
+    }
+  }
+
+  // Database rows alone never authorize replay. Scan this process's FIFO for
+  // the first runnable item; a rate-limited provider doesn't reserve a slot.
   void _pump() {
-    while (_workers.length < 2 && _queue.isNotEmpty && !_disposed) {
-      final id = _queue.removeFirst();
+    _rateTimer?.cancel();
+    _rateTimer = null;
+    while (!_disposed &&
+        !_claiming &&
+        _workers.length < 2 &&
+        _queue.isNotEmpty) {
+      final now = dispatchNow();
+      String? candidate;
+      int? earliest;
+      for (final id in _queue) {
+        if (_workers.contains(id)) continue;
+        final wait = _localPermits.containsKey(id)
+            ? null
+            : _blockedUntil(id, now);
+        if (wait == null) {
+          candidate = id;
+          break;
+        }
+        if (earliest == null || wait < earliest) earliest = wait;
+      }
+      if (candidate == null) {
+        if (earliest != null) {
+          _rateTimer = Timer(
+            Duration(
+              milliseconds: (earliest - dispatchNow()).clamp(0, _rateWindow),
+            ),
+            _pump,
+          );
+        }
+        break;
+      }
+      final id = candidate;
       _workers.add(id);
       final permit = _localPermits.remove(id);
       if (permit != null) {
+        _queue.remove(id);
         permit.complete();
         continue;
       }
+      _claiming = true;
       unawaited(
         _work(id).whenComplete(() {
           _workers.remove(id);
@@ -140,14 +245,28 @@ extension StudioGeneration on StudioController {
         }),
       );
     }
+    _releaseBackgroundIfIdle();
   }
 
   Future<void> _work(String id) async {
-    var fallback = 'notSent';
+    var fallback = 'notSent', dequeue = true, releasedClaim = false;
+    void releaseClaim() {
+      if (releasedClaim) return;
+      releasedClaim = true;
+      if (dequeue) _queue.remove(id);
+      _claiming = false;
+      _pump();
+    }
+
     try {
       final job = await _atomic(() async {
         final row = store.get('items', id);
-        if (row == null || row['status'] != 'queued') return null;
+        if (_disposed ||
+            !_queue.contains(id) ||
+            row == null ||
+            row['status'] != 'queued') {
+          return null;
+        }
         final batch = store.get('batches', row['batchId'])!;
         _providerFor(batch);
         for (final ref in studioRefs(batch)) {
@@ -163,17 +282,10 @@ extension StudioGeneration on StudioController {
           await _setState(id, 'saveFailed', 'storage');
           return null;
         }
-        await store.put('items', id, {
-          ...row,
-          'status': 'sending',
-          'attemptId': newId(),
-          'startedAt': _now(),
-        });
         return (batch, file);
       });
-      if (job == null) return;
+      if (job == null || _disposed) return;
       final (batch, file) = job;
-      fallback = 'uncertain';
       final staged = await providers.generate(
         providerId: batch['providerId'],
         expectedBaseUrl: batch['expectedBaseUrl'],
@@ -186,9 +298,43 @@ extension StudioGeneration on StudioController {
           for (final ref in studioRefs(batch)) library.resolve(ref['path']),
         ],
         destination: file,
+        authorizeDispatch: () async {
+          await _atomic(() async {
+            final row = store.get('items', id);
+            if (_disposed ||
+                !_queue.contains(id) ||
+                row == null ||
+                row['status'] != 'queued') {
+              throw const _NoDispatch();
+            }
+            final provider = _providerFor(batch), now = dispatchNow();
+            final times = _recentDispatches(provider.id, now);
+            if (_nextDispatch(provider, times) != null) {
+              // Settings may have changed during preflight. Preserve FIFO.
+              dequeue = false;
+              throw const _NoDispatch();
+            }
+            await store.batch([
+              StoreChange.put('items', id, {
+                ...row,
+                'status': 'sending',
+                'attemptId': newId(),
+                'startedAt': now,
+              }),
+              StoreChange.put(providerDispatchBucket, provider.id, {
+                'times': [...times, now],
+              }),
+            ]);
+          });
+          if (_disposed) throw const _NoDispatch();
+          fallback = 'uncertain';
+          releaseClaim();
+        },
       );
       fallback = 'saveFailed';
       await _saveLocal(id, batch, staged);
+    } on _NoDispatch {
+      // Nothing went to the network: this item was removed or still waiting.
     } on GenerationFailure catch (e) {
       final state = e.download != null
           ? 'downloadFailed'
@@ -198,6 +344,8 @@ extension StudioGeneration on StudioController {
       await _endSafely(id, 'failed', e.code);
     } catch (_) {
       await _endSafely(id, fallback, 'storage');
+    } finally {
+      releaseClaim();
     }
   }
 
@@ -298,11 +446,12 @@ extension StudioGeneration on StudioController {
 
   // Saving/decoding and download-only retries consume the same bounded budget
   // as generation, but are never routed through generate().
-  Future<void> _reserveLocal(String id) {
-    if (_disposed) throw const StudioError('busy');
+  Future<void> _reserveLocal(String id) async {
     final ticket = Completer<void>();
-    _localPermits[id] = ticket;
-    _queue.add(id);
+    await _withBackgroundWork(() async {}, () {
+      _localPermits[id] = ticket;
+      _queue.add(id);
+    });
     _pump();
     _changed();
     return ticket.future;
@@ -470,6 +619,7 @@ extension StudioGeneration on StudioController {
       activeId = history.firstOrNull?['id'] ?? _newComposerId();
       editorVersion++;
     }
+    _pump();
     _changed();
   });
 }

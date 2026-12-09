@@ -100,6 +100,7 @@ void main() {
           baseUrl: base,
           models: ['fixture'],
           apiKey: fake,
+          rpm: 10,
         );
         ownedProvider = provider.id;
         expect(

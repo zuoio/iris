@@ -136,6 +136,7 @@ class _ReadyState extends State<_Ready> {
                 _studioKey.currentState?.closeDrawer();
                 if (index == 1) ctx.goNamed('library');
                 if (index == 2) ctx.goNamed('settings');
+                if (index == 3) ctx.goNamed('generationQueue');
               },
               onHistory: (id) {
                 _studioKey.currentState?.closeDrawer();
@@ -146,6 +147,17 @@ class _ReadyState extends State<_Ready> {
           ),
           // Real child routes give system gestures and the toolbar the same back stack.
           routes: [
+            GoRoute(
+              path: 'queue',
+              name: 'generationQueue',
+              builder: (ctx, _) => GenerationQueuePage(
+                studio: r.studio,
+                leading: BackButton(
+                  key: const ValueKey('back-to-studio'),
+                  onPressed: () => ctx.pop(),
+                ),
+              ),
+            ),
             GoRoute(
               path: 'library',
               name: 'library',

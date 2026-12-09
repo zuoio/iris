@@ -28,6 +28,10 @@ String providerMessage(BuildContext c, String code) {
       '请填写有效的参考图字段名，例如 image[]。',
       'Enter a valid reference field, such as image[].',
     ),
+    'rpmSetting' => (
+      '请输入 1–600 之间的整数作为每分钟请求数。',
+      'Enter a whole number from 1 to 600 for requests per minute.',
+    ),
     'timeoutSetting' => (
       '请输入 1–900 秒的超时时间。',
       'Enter a timeout from 1 to 900 seconds.',

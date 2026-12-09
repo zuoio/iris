@@ -3,41 +3,21 @@ part of 'page.dart';
 class _GenerationPreview extends StatelessWidget {
   const _GenerationPreview({
     super.key,
-    required this.batch,
+    required this.caption,
     required this.state,
     required this.startedAt,
-    required this.availableWidth,
-    required this.batchMode,
+    required this.size,
   });
 
-  final StudioRow batch;
+  final String caption;
   final String state;
   final int? startedAt;
-  final double availableWidth;
-  final bool batchMode;
+  final Size size;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), colors = theme.colorScheme;
-    final ratio = batch['ratio'];
-    final pixels = RegExp(r'^(\d+)x(\d+)$').firstMatch('${batch['size']}');
-    final sides =
-        (pixels == null ? '$ratio'.split(':') : [pixels[1]!, pixels[2]!])
-            .map(int.tryParse)
-            .toList();
-    final aspect =
-        sides.length == 2 && (sides[0] ?? 0) > 0 && (sides[1] ?? 0) > 0
-        ? sides[0]! / sides[1]!
-        : 1.0;
-    final caption = [
-      if (ratio is String && ratio.isNotEmpty) ratio,
-      if (pixels != null) '${pixels[1]} × ${pixels[2]}',
-    ].join(' · ');
-    final height = (availableWidth.clamp(0.0, 476.0) / aspect).clamp(
-      0.0,
-      batchMode ? 180.0 : 320.0,
-    );
-    final width = height * aspect;
+    final width = size.width, height = size.height;
     final stateLabel = switch (state) {
       'sending' => tr(context, '正在显影', 'Developing'),
       'saving' => tr(context, '正在保存', 'Saving'),
@@ -50,8 +30,7 @@ class _GenerationPreview extends StatelessWidget {
       height: height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: colors.outlineVariant),
+        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
         gradient: RadialGradient(
           radius: .95,
           colors: [colors.surfaceContainerLow, colors.surfaceContainerHighest],

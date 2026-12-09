@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../library/library.dart';
 import '../providers/providers.dart';
 import '../studio/controller.dart';
+import 'generation_service.dart';
 import 'preferences.dart';
 import 'store.dart';
 
@@ -38,7 +39,12 @@ class IrisRuntime {
     final store = await IrisStore.open(root);
     final providers = ProviderService(store);
     final media = MediaLibrary(store, root);
-    final studio = StudioController(store, providers, media);
+    final studio = StudioController(
+      store,
+      providers,
+      media,
+      protectGeneration: Platform.isAndroid ? protectAndroidGeneration : null,
+    );
     final runtime = IrisRuntime(store, prefs, providers, media, studio);
     try {
       await providers.cleanUnusedCredentials();

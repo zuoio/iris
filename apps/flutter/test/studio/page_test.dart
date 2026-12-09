@@ -65,10 +65,11 @@ void main() {
   Future<void> mount(
     WidgetTester t, {
     double width = 390,
+    double height = 844,
     bool dark = false,
     Locale locale = const Locale('en'),
   }) async {
-    t.view.physicalSize = Size(width, 844);
+    t.view.physicalSize = Size(width, height);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(
@@ -406,22 +407,70 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
-  testWidgets('320px: queued previews form a horizontal row without timers', (
-    t,
-  ) async {
-    await seedPreviews(['first', 'second']);
-    await mount(t, width: 320);
+  testWidgets(
+    '320px: one queued or failed item at a time, with vertical indicators and no queued timer',
+    (t) async {
+      await seedPreviews(['first', 'second', 'failed', 'complete']);
+      await store.put('items', 'second', {
+        ...store.get('items', 'second')!,
+        'status': 'sending',
+      });
+      await store.put('items', 'complete', {
+        ...store.get('items', 'complete')!,
+        'status': 'success',
+      });
+      await store.put('images', 'complete', {'path': 'images/complete.png'});
+      await store.put('items', 'failed', {
+        ...store.get('items', 'failed')!,
+        'status': 'failed',
+      });
+      await mount(t, width: 320);
 
-    expect(find.textContaining('Queued'), findsNWidgets(2));
-    expect(find.textContaining(RegExp(r'\b\d+\s*s\b')), findsNothing);
-    final first = t.getRect(preview('first'));
-    final second = t.getRect(preview('second'));
-    expect(first.width, greaterThan(0));
-    expect(second.width, greaterThan(0));
-    expect(second.left, greaterThanOrEqualTo(first.right));
-    expect(second.top, closeTo(first.top, .001));
-    expect(t.takeException(), isNull);
-  });
+      final firstDot = find.byKey(const ValueKey('batch-item-first'));
+      final secondDot = find.byKey(const ValueKey('batch-item-second'));
+      final failedDot = find.byKey(const ValueKey('batch-item-failed'));
+      final completeDot = find.byKey(const ValueKey('batch-item-complete'));
+      for (final (dot, color, active) in [
+        (firstDot, const Color(0xffd9d2c6), true),
+        (secondDot, const Color(0xfff2d98a), false),
+        (failedDot, const Color(0xfff2a9ab), false),
+        (completeDot, const Color(0xff9ed8b8), false),
+      ]) {
+        final icon = t.widget<IconButton>(dot).icon as Container;
+        expect(icon.decoration != null, active);
+        final circle = (icon.child! as SizedBox).child! as DecoratedBox;
+        final paint = circle.decoration as BoxDecoration;
+        expect(paint.shape, BoxShape.circle);
+        expect(paint.color, color);
+      }
+      expect(t.getCenter(firstDot).dx, t.getCenter(secondDot).dx);
+      final up = find.byKey(const ValueKey('batch-prev-previews'));
+      final down = find.byKey(const ValueKey('batch-next-previews'));
+      expect(t.getCenter(secondDot).dy - t.getCenter(firstDot).dy, 24);
+      expect(t.getCenter(firstDot).dy - t.getCenter(up).dy, 29);
+      expect(t.getCenter(down).dy - t.getCenter(completeDot).dy, 29);
+      expect(t.getSize(firstDot).width, 44);
+      expect(
+        t.getTopLeft(firstDot).dx,
+        greaterThanOrEqualTo(t.getTopRight(preview('first')).dx),
+      );
+      expect(find.text('Queued'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'\b\d+\s*s\b')), findsNothing);
+      expect(preview('second'), findsNothing);
+      await t.ensureVisible(secondDot);
+      await t.tap(secondDot);
+      await _frames(t);
+      expect(preview('first'), findsNothing);
+      expect(preview('second'), findsOneWidget);
+      expect(find.text('Developing'), findsOneWidget);
+      await t.ensureVisible(failedDot);
+      await t.tap(failedDot);
+      await t.pumpAndSettle();
+      expect(preview('second'), findsNothing);
+      expect(find.widgetWithText(OutlinedButton, 'Regenerate'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
   for (final (state, action) in [
     ('failed', '重新生成'),
     ('saveFailed', '仅重试本地保存'),
@@ -502,7 +551,10 @@ void main() {
         final row = find
             .ancestor(of: details, matching: find.byType(Row))
             .first;
-        expect(t.getRect(retry).right, closeTo(t.getRect(row).right, .01));
+        expect(
+          (t.getRect(details).left + t.getRect(retry).right) / 2,
+          closeTo(t.getCenter(row).dx, .01),
+        );
         final style = t.widget<OutlinedButton>(details).style!;
         final colors = Theme.of(t.element(details)).colorScheme;
         expect(
@@ -544,7 +596,7 @@ void main() {
   });
 
   testWidgets(
-    'sent conversation keeps the single portrait size when a wide result arrives',
+    '320px dark: actual ratio moves the actions and the batch rail stays beside the card',
     (t) async {
       c.dispose();
       c = StudioController(store, ProviderService(store), _LayoutMedia(store));
@@ -562,7 +614,7 @@ void main() {
         'prompt': 'Short study',
         'providerName': 'Archive',
         'model': 'paint',
-        'ratio': '2:3',
+        'ratio': '16:9',
         'quality': 'auto',
       });
       Future<void> result(String id, int index, int w, int h) => store.batch([
@@ -579,40 +631,111 @@ void main() {
           'favorite': false,
         }),
       ]);
-      await result('portrait', 0, 480, 720);
+      await result('portrait', 0, 576, 1024);
       await mount(t, width: 320, dark: true);
-      Finder key(String s) => find.byKey(ValueKey(s));
-      final image = key('result-image-portrait');
-      final singleSize = t.getSize(image);
-      expect(singleSize.aspectRatio, closeTo(2 / 3, .001));
+      Finder key(String value) => find.byKey(ValueKey(value));
+      Finder image(String id) => key('result-image-$id');
+      Finder actions(String id) => key('result-actions-$id');
       final rowWidth = t.getSize(batchTurn('b')).width;
-      expect(rowWidth, greaterThan(singleSize.width));
-      expect(t.getSize(key('result-footer-portrait')).width, rowWidth);
+      const names = ['favorite', 'save', 'reference', 'copy'];
+      void checkControls(String id, {required bool beside}) {
+        final artwork = t.getRect(image(id)), bar = t.getRect(actions(id));
+        final material = t.widget<Material>(
+          find.ancestor(of: image(id), matching: find.byType(Material)).first,
+        );
+        expect(material.shape, isNull);
+        expect(material.borderRadius, BorderRadius.circular(14));
+        expect(material.clipBehavior, Clip.antiAlias);
+        final decoration =
+            t.widget<DecoratedBox>(actions(id)).decoration as BoxDecoration;
+        if (beside) {
+          expect(bar.left, closeTo(artwork.right, .01));
+          expect(bar.height, closeTo(artwork.height, .01));
+          expect(decoration.border, isNull);
+        } else {
+          expect(bar.top, artwork.bottom);
+          expect(bar.width, artwork.width);
+          final border = decoration.border! as Border;
+          expect(border.top, BorderSide.none);
+          expect(border.left, BorderSide.none);
+          expect(border.right, BorderSide.none);
+          expect(border.bottom.style, BorderStyle.solid);
+        }
+        final buttons = [
+          for (final name in names) t.getRect(key('result-$name-$id')),
+        ];
+        for (final button in buttons) {
+          expect(button.size, const Size.square(44));
+          if (beside) {
+            expect(button.center.dx, closeTo(bar.center.dx, .01));
+          } else {
+            expect(button.center.dy, closeTo(bar.center.dy, .01));
+          }
+        }
+        final center = buttons.last.expandToInclude(buttons.first).center;
+        expect(center.dx, closeTo(bar.center.dx, .01));
+        expect(center.dy, closeTo(bar.center.dy, .01));
+      }
+
+      final single = t.getSize(image('portrait'));
+      expect(single.aspectRatio, closeTo(9 / 16, .001));
+      expect(single.height, lessThan(400));
+      expect(single.width, lessThan(rowWidth));
+      expect(key('batch-rail-b'), findsNothing);
+      checkControls('portrait', beside: true);
       expect(find.text('Archive · paint'), findsOneWidget);
-      expect(find.text('Read more'), findsNothing);
-      expect(find.text('2:3 · 480 × 720 px · Auto'), findsOneWidget);
+      expect(find.text('9:16 · 576 × 1024 px'), findsOneWidget);
       final favorite = key('result-favorite-portrait');
       await t.ensureVisible(favorite);
-      await t.tap(favorite);
-      await _frames(t);
-      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pump();
+      await t.tap(favorite.hitTestable());
       await _frames(t);
       expect(store.get('images', 'portrait')!['favorite'], true);
-      await result('wide', 1, 1600, 900);
+
+      await result('portrait34', 1, 600, 800);
+      await result('wide', 2, 1600, 900);
+      await result('wide43', 3, 1200, 900);
       await _frames(t);
-      expect(t.getSize(image), singleSize);
-      expect(t.getSize(key('result-footer-portrait')).width, rowWidth);
-      expect(key('result-image-wide'), findsNothing);
-      final next = key('batch-next-b');
-      await t.ensureVisible(next);
-      await t.tap(next);
-      await t.pumpAndSettle();
-      expect(image, findsNothing);
-      expect(t.getSize(key('result-footer-wide')).width, rowWidth);
+      final nav = key('batch-rail-b');
+      final navBounds = t.getRect(nav);
       expect(
-        t.getSize(key('result-image-wide')).aspectRatio,
-        closeTo(16 / 9, .001),
+        navBounds.left,
+        closeTo(t.getRect(actions('portrait')).right + 6, .01),
       );
+      expect(
+        navBounds.right,
+        lessThanOrEqualTo(t.getRect(batchTurn('b')).right),
+      );
+      final lane = rowWidth - navBounds.width - 6;
+      for (final (id, ratio, beside) in [
+        ('portrait34', 3 / 4, true),
+        ('wide', 16 / 9, false),
+        ('wide43', 4 / 3, false),
+      ]) {
+        final indicator = key('batch-item-$id');
+        await Scrollable.ensureVisible(t.element(indicator), alignment: .5);
+        await t.pump();
+        await t.tap(indicator.hitTestable());
+        await t.pumpAndSettle();
+        final box = t.getSize(image(id));
+        expect(box.aspectRatio, closeTo(ratio, .001));
+        final cardEdge = beside
+            ? t.getRect(actions(id)).right
+            : t.getRect(image(id)).right;
+        expect(t.getRect(nav).left, closeTo(cardEdge + 6, .01));
+        expect(
+          t.getRect(nav).right,
+          lessThanOrEqualTo(t.getRect(batchTurn('b')).right),
+        );
+        expect(image('portrait'), findsNothing);
+        if (beside) {
+          expect(box.width, lessThan(lane));
+          expect(box.height, lessThan(400));
+        } else {
+          expect(box.width, lane);
+        }
+        checkControls(id, beside: beside);
+      }
       expect(t.takeException(), isNull);
     },
   );
@@ -637,6 +760,139 @@ void main() {
         }),
       ]);
 
+  testWidgets(
+    '390px: tall preview and its matching portrait share a capped size',
+    (t) async {
+      await seedBatch(['first']);
+      await mount(t, width: 390);
+      final queued = t.getSize(preview('first'));
+      expect(queued.height, lessThan(400));
+      expect(queued.aspectRatio, closeTo(9 / 16, .001));
+      await completeResult('first', width: 576, height: 1024);
+      await _frames(t);
+      expect(
+        t.getSize(find.byKey(const ValueKey('result-image-first'))),
+        queued,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'short window puts portrait actions below without growing the preview',
+    (t) async {
+      await seedBatch(['first']);
+      await completeResult('first', width: 576, height: 1024);
+      await mount(t, width: 320, height: 380);
+      final artwork = find.byKey(const ValueKey('result-image-first'));
+      final feed = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      t.state<ScrollableState>(feed).position.jumpTo(0);
+      await _frames(t);
+      await t.scrollUntilVisible(artwork, 55, scrollable: feed);
+      await t.pump();
+      final image = t.getRect(artwork);
+      final bar = t.getRect(find.byKey(const ValueKey('result-actions-first')));
+      expect(image.height, lessThan(180));
+      expect(image.size.aspectRatio, closeTo(9 / 16, .001));
+      expect(bar.top, image.bottom);
+      expect(bar.center.dx, image.center.dx);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  for (final (width, requestedSize, resultW, resultH) in [
+    (320.0, '2160x3840', 576, 1024),
+    (390.0, '3840x2160', 1600, 900),
+    (390.0, '2160x3840', 1600, 900),
+  ]) {
+    testWidgets(
+      '$width: failure matches the request and then the returned $resultW×$resultH card',
+      (t) async {
+        await seedBatch(['card', 'peer']);
+        await store.put('batches', 'previews', {
+          ...store.get('batches', 'previews')!,
+          'size': requestedSize,
+        });
+        await mount(t, width: width);
+        final waiting = t.getSize(preview('card'));
+        final rail = find.byKey(const ValueKey('batch-rail-previews'));
+        expect(
+          t.getRect(rail).left,
+          closeTo(t.getRect(preview('card')).right + 6, .01),
+        );
+        await store.put('items', 'card', {
+          ...store.get('items', 'card')!,
+          'status': 'failed',
+        });
+        await _frames(t);
+        final failure = find.byKey(const ValueKey('generation-status-card'));
+        final before = t.getSize(failure);
+        final portrait = requestedSize == '2160x3840';
+        expect(before.width, closeTo(waiting.width + (portrait ? 48 : 0), .01));
+        expect(
+          before.height,
+          closeTo(waiting.height + (portrait ? 0 : 48), .01),
+        );
+        final beforeRail = t.getRect(rail);
+        expect(beforeRail.left, closeTo(t.getRect(failure).right + 6, .01));
+
+        await completeResult('peer', width: resultW, height: resultH);
+        await _frames(t);
+        final estimated = t.getSize(failure);
+        final failureRail = t.getRect(rail);
+        expect(failureRail.left, closeTo(t.getRect(failure).right + 6, .01));
+        if (width == 390 && portrait && resultW > resultH) {
+          expect(failureRail.left, greaterThan(beforeRail.left));
+        }
+        final peer = find.byKey(const ValueKey('batch-item-peer'));
+        await Scrollable.ensureVisible(t.element(peer), alignment: .5);
+        await t.pump();
+        await t.tap(peer.hitTestable());
+        await t.pumpAndSettle();
+        final card = find.byKey(const ValueKey('result-peer'));
+        expect(t.getSize(card), estimated);
+        expect(t.getRect(rail).left, closeTo(t.getRect(card).right + 6, .01));
+        expect(t.getRect(rail).left, failureRail.left);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'details remain reachable inside an unusually short failure card',
+    (t) async {
+      c.dispose();
+      c = _DiagnosticController(
+        store,
+        ProviderService(store),
+        _LayoutMedia(store),
+      );
+      await c.initialize();
+      await seedPreviews(['card', 'peer']);
+      await completeResult('peer', width: 1600, height: 160);
+      await store.put('items', 'card', {
+        ...store.get('items', 'card')!,
+        'status': 'failed',
+      });
+      await mount(t, width: 320);
+      final card = find.byKey(const ValueKey('generation-status-card'));
+      final details = find.widgetWithText(OutlinedButton, 'View error details');
+      expect(t.getSize(card).height, lessThan(80));
+      expect(details.hitTestable(), findsNothing);
+      await t.ensureVisible(details);
+      await t.pump();
+      await t.tap(details.hitTestable());
+      await t.pumpAndSettle();
+      expect(find.text('Provider response'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   Finder resultKey(String name, String id) =>
       find.byKey(ValueKey('result-$name-$id'), skipOffstage: false);
   Finder pageButton(String direction) =>
@@ -644,14 +900,14 @@ void main() {
 
   void expectPage(String current, List<String> ids) {
     for (final id in ids) {
-      final footer = resultKey('footer', id);
+      final rail = resultKey('actions', id);
       final count = id == current ? findsOneWidget : findsNothing;
       expect(resultKey('image', id), count);
-      expect(footer, count);
+      expect(rail, count);
       for (final action in ['favorite', 'save', 'reference', 'copy']) {
         final button = resultKey(action, id);
         if (id == current) {
-          expect(find.descendant(of: footer, matching: button), findsOneWidget);
+          expect(find.descendant(of: rail, matching: button), findsOneWidget);
         } else {
           expect(button, findsNothing);
         }
@@ -760,32 +1016,35 @@ void main() {
     },
   );
 
-  testWidgets(
-    'wide cards retain single image dimensions and expose paging buttons',
-    (t) async {
-      const ids = ['first', 'second'];
-      await seedBatch(['first']);
-      await completeResult('first', width: 1600, height: 900);
-      await mount(t);
-      final single = t.getSize(resultKey('image', 'first'));
-      expect(single.aspectRatio, closeTo(16 / 9, .001));
-      await store.put('items', 'second', {
-        ...store.get('items', 'first')!,
-        'index': 1,
-      });
-      await completeResult('second', width: 1600, height: 900);
-      await _frames(t);
-      expectPage('first', ids);
-      expect(t.getSize(resultKey('image', 'first')), single);
-      await pageByButton(t, 'next');
-      expectPage('second', ids);
-      expect(t.getSize(resultKey('image', 'second')), single);
-      expect(resultKey('image', 'second').hitTestable(), findsOneWidget);
-      await pageByButton(t, 'prev');
-      expectPage('first', ids);
-      expect(t.takeException(), isNull);
-    },
-  );
+  testWidgets('390px wide and square cards fill the same batch lane', (
+    t,
+  ) async {
+    const ids = ['first', 'second'];
+    await seedBatch(['first']);
+    await completeResult('first', width: 1600, height: 900);
+    await mount(t);
+    final single = t.getSize(resultKey('image', 'first'));
+    expect(single.aspectRatio, closeTo(16 / 9, .001));
+    await store.put('items', 'second', {
+      ...store.get('items', 'first')!,
+      'index': 1,
+    });
+    await completeResult('second', width: 1024, height: 1024);
+    await _frames(t);
+    expectPage('first', ids);
+    final firstBatchSize = t.getSize(resultKey('image', 'first'));
+    expect(firstBatchSize.aspectRatio, closeTo(single.aspectRatio, .001));
+    expect(firstBatchSize.width, lessThan(single.width));
+    await pageByButton(t, 'next');
+    expectPage('second', ids);
+    final square = t.getSize(resultKey('image', 'second'));
+    expect(square.width, firstBatchSize.width);
+    expect(square.aspectRatio, 1);
+    expect(resultKey('image', 'second').hitTestable(), findsOneWidget);
+    await pageByButton(t, 'prev');
+    expectPage('first', ids);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('a late success before the selection keeps the selected ID', (
     t,
@@ -795,8 +1054,13 @@ void main() {
     await completeResult('first');
     await completeResult('last');
     await mount(t);
-    expect(preview('late'), findsOneWidget);
-    await pageByButton(t, 'next');
+    expect(preview('late'), findsNothing);
+    final last = find.byKey(const ValueKey('batch-item-last'));
+    await Scrollable.ensureVisible(t.element(last), alignment: .5);
+    await t.pump();
+    expect(last.hitTestable(), findsOneWidget);
+    await t.tap(last);
+    await t.pumpAndSettle();
     expectPage('last', ['first', 'last']);
     await completeResult('late');
     await t.pumpAndSettle();
@@ -842,8 +1106,10 @@ void main() {
         }),
       ]);
       await mount(t, width: 1024);
-      await t.ensureVisible(find.text('Regenerate'));
-      await t.tap(find.text('Regenerate'));
+      final regenerate = find.widgetWithText(OutlinedButton, 'Regenerate');
+      await Scrollable.ensureVisible(t.element(regenerate), alignment: .5);
+      await t.pump();
+      await t.tap(regenerate.hitTestable());
       await _frames(t);
       expect(find.textContaining('second charge'), findsOneWidget);
       await t.tap(find.text('Cancel'));
@@ -862,19 +1128,22 @@ void main() {
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
       );
       final copy = find.text('Copy');
-      await t.ensureVisible(copy);
-      await t.tap(copy);
+      await Scrollable.ensureVisible(t.element(copy), alignment: .5);
+      await t.pump();
+      await t.tap(copy.hitTestable());
       await _frames(t);
       expect(copied, prompt);
       final more = find.text('Read more');
-      await t.ensureVisible(more);
-      await t.tap(more);
+      await Scrollable.ensureVisible(t.element(more), alignment: .5);
+      await t.pump();
+      await t.tap(more.hitTestable());
       await _frames(t);
       expect(find.text('Collapse'), findsOneWidget);
       expect(c.batches.single['prompt'], prompt);
       final reuse = find.text('Reuse prompt');
-      await t.ensureVisible(reuse);
-      await t.tap(reuse);
+      await Scrollable.ensureVisible(t.element(reuse), alignment: .5);
+      await t.pump();
+      await t.tap(reuse.hitTestable());
       await t.runAsync(() => Future<void>.delayed(Duration.zero));
       await _frames(t);
       expect(c.prompt, prompt);

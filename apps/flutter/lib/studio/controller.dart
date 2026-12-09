@@ -13,6 +13,15 @@ part 'coordinator.dart';
 part 'messages.dart';
 
 typedef StudioRow = Map<String, dynamic>;
+typedef GenerationQueueItem = ({
+  String id,
+  String status,
+  String prompt,
+  String providerName,
+  String model,
+  int position,
+  int count,
+});
 List<StudioRow> studioRefs(StudioRow row) => [
   for (final ref in (row['references'] as List? ?? const []))
     Map<String, dynamic>.from(ref as Map),
@@ -38,10 +47,28 @@ const _busyStates = {'queued', 'sending', 'saving', 'downloading'};
 int _now() => DateTime.now().millisecondsSinceEpoch;
 
 class StudioController extends ChangeNotifier {
-  StudioController(this.store, this.providers, this.library) {
+  StudioController(
+    this.store,
+    this.providers,
+    this.library, {
+    this.protectGeneration,
+    this.dispatchNow = _now,
+  }) {
     activeId = _newComposerId();
-    store.addListener(_changed);
+    store.addListener(_storeChanged);
   }
+  final Future<void> Function(bool active)? protectGeneration;
+  final int Function() dispatchNow;
+  bool _claiming = false;
+  Timer? _rateTimer;
+
+  void _storeChanged() {
+    _changed();
+    if (_rateTimer != null) _pump();
+  }
+
+  Future<void>? _backgroundStart;
+  int _backgroundPreparations = 0;
   final IrisStore store;
   final ProviderService providers;
   final MediaLibrary library;
@@ -256,6 +283,41 @@ class StudioController extends ChangeNotifier {
       _writeFailures[item['id']] ?? item['status'] as String;
   String visibleStatus(StudioRow item) =>
       _localPermits.containsKey(item['id']) ? 'queued' : status(item);
+  List<GenerationQueueItem> get generationQueue {
+    final order = {for (final (i, id) in _queue.indexed) id: i};
+    final rows =
+        store
+            .all('items')
+            .where((r) => _busyStates.contains(visibleStatus(r)))
+            .toList()
+          ..sort((a, b) {
+            final aIndex = order[a['id']], bIndex = order[b['id']];
+            if (aIndex != null && bIndex != null) {
+              return aIndex.compareTo(bIndex);
+            }
+            if (aIndex != null) return 1;
+            if (bIndex != null) return -1;
+            return (a['startedAt'] as int? ?? 0).compareTo(
+              b['startedAt'] as int? ?? 0,
+            );
+          });
+    final entries = <GenerationQueueItem>[];
+    for (final row in rows) {
+      final batch = store.get('batches', row['batchId']);
+      if (batch == null) continue;
+      entries.add((
+        id: row['id'] as String,
+        status: visibleStatus(row),
+        prompt: batch['prompt'] as String? ?? '',
+        providerName: batch['providerName'] as String? ?? '',
+        model: batch['model'] as String? ?? '',
+        position: (row['index'] as int? ?? 0) + 1,
+        count: batch['count'] as int? ?? 1,
+      ));
+    }
+    return entries;
+  }
+
   bool busy(String id) => store
       .all('items')
       .any(
@@ -286,7 +348,6 @@ class StudioController extends ChangeNotifier {
 
   void _editable(String target) {
     if (activeId != target) throw const StudioError('draftChanged');
-    if (busy(target)) throw const StudioError('busy');
     if (hasRecovery) throw const StudioError('protectedDraft');
   }
 
@@ -469,11 +530,13 @@ class StudioController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _rateTimer?.cancel();
+    _releaseBackgroundIfIdle();
     for (final permit in _localPermits.values) {
       permit.completeError(const StudioError('busy'));
     }
     _localPermits.clear();
-    store.removeListener(_changed);
+    store.removeListener(_storeChanged);
     super.dispose();
   }
 }

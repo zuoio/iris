@@ -3,7 +3,7 @@ part of 'page.dart';
 class _GenerationFailure extends StatelessWidget {
   const _GenerationFailure({
     super.key,
-    required this.width,
+    required this.size,
     required this.title,
     required this.detail,
     required this.diagnostic,
@@ -12,7 +12,7 @@ class _GenerationFailure extends StatelessWidget {
     required this.onRetry,
   });
 
-  final double width;
+  final Size size;
   final String title, detail;
   final ProviderDiagnostic? diagnostic;
   final bool removed;
@@ -65,99 +65,135 @@ class _GenerationFailure extends StatelessWidget {
       minimumSize: const Size(0, 40),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
     );
-    return Container(
-      width: width,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(
-          accent.withValues(alpha: .045),
-          colors.surfaceContainerLow,
+    final compact = size.width < 150;
+    final padding = EdgeInsets.all(compact ? 8 : 14);
+    final actions = [
+      if (diagnostic case final info?)
+        OutlinedButton(
+          onPressed: () => _showDetails(context, info),
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            foregroundColor: detailInk,
+            overlayColor: detailInk,
+            side: BorderSide(color: cardBorder),
+          ).merge(buttonStyle),
+          child: Text(
+            tr(context, '查看错误详情', 'View error details'),
+            textAlign: TextAlign.center,
+          ),
         ),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: cardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      if (action case final label?)
+        if (compact)
+          OutlinedButton(
+            onPressed: onRetry,
+            style: buttonStyle,
+            child: Text(label, textAlign: TextAlign.center),
+          )
+        else
+          OutlinedButton.icon(
+            onPressed: onRetry,
+            style: buttonStyle,
+            icon: const Icon(Icons.refresh_rounded, size: 17),
+            label: Text(label, textAlign: TextAlign.center),
+          ),
+    ];
+    final message = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!compact) ...[
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: accent.withValues(alpha: .15)),
+            ),
+            child: Icon(
+              removed
+                  ? Icons.image_not_supported_outlined
+                  : Icons.error_outline_rounded,
+              size: 19,
+              color: accent,
+            ),
+          ),
+          const SizedBox(width: 11),
+        ],
+        Expanded(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: accent.withValues(alpha: .15)),
-                ),
-                child: Icon(
-                  removed
-                      ? Icons.image_not_supported_outlined
-                      : Icons.error_outline_rounded,
-                  size: 19,
-                  color: accent,
+              Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: colors.onSurface,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: colors.onSurface,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      detail,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        height: 1.45,
-                      ),
-                    ),
-                  ],
+              const SizedBox(height: 4),
+              Text(
+                detail,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  height: 1.45,
                 ),
               ),
             ],
           ),
-          if (action != null || diagnostic != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              spacing: 8,
-              children: [
-                if (diagnostic case final info?)
-                  Flexible(
-                    child: OutlinedButton(
-                      onPressed: () => _showDetails(context, info),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: Colors.transparent,
-                        foregroundColor: detailInk,
-                        overlayColor: detailInk,
-                        side: BorderSide(color: cardBorder),
-                      ).merge(buttonStyle),
-                      child: Text(
-                        tr(context, '查看错误详情', 'View error details'),
-                        textAlign: TextAlign.center,
+        ),
+      ],
+    );
+    return ClipRRect(
+      borderRadius: _replyCorners,
+      child: Container(
+        width: size.width,
+        height: size.height,
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(
+            accent.withValues(alpha: .045),
+            colors.surfaceContainerLow,
+          ),
+          border: Border(bottom: BorderSide(color: cardBorder)),
+        ),
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            primary: false,
+            padding: padding,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (box.maxHeight - padding.vertical).clamp(
+                  0.0,
+                  box.maxHeight,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  message,
+                  if (actions.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    if (compact)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 6,
+                        children: actions,
+                      )
+                    else
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: 8,
+                        children: [
+                          for (final button in actions) Flexible(child: button),
+                        ],
                       ),
-                    ),
-                  ),
-                if (action case final label?)
-                  Flexible(
-                    child: OutlinedButton.icon(
-                      onPressed: onRetry,
-                      style: buttonStyle,
-                      icon: const Icon(Icons.refresh_rounded, size: 17),
-                      label: Text(label, textAlign: TextAlign.center),
-                    ),
-                  ),
-              ],
+                  ],
+                ],
+              ),
             ),
-          ],
-        ],
+          ),
+        ),
       ),
     );
   }
