@@ -979,6 +979,7 @@ figure {
 .chat-thread {
   --result-media-height: 400px;
   --result-media-max-width: 1440px;
+  --result-actions-width: 48px;
   width: 100%;
   min-height: 100%;
   max-width: 960px;
@@ -1609,7 +1610,7 @@ figure {
 }
 
 .result-card-actions {
-  width: 48px;
+  width: var(--result-actions-width);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -1952,16 +1953,14 @@ figure {
   flex-direction: column;
 }
 
-/*
- * Finished cards add a fixed action column beside the picture plus a 1px border.
- * In-flight and failed cards mirror both, so the carousel keeps one width and one
- * height in every state and the rail never shifts while switching.
- */
+/* Match the finished card's border and action-column footprint. */
 .batch-card-shell {
+  position: relative;
   display: flex;
   align-items: stretch;
   min-width: 0;
   max-width: 100%;
+  padding: 1px 2px 1px 0;
 }
 
 .batch-card-frame {
@@ -1972,30 +1971,22 @@ figure {
   border-radius: var(--radius-lg);
 }
 
-/* Mirrors .result-card-actions (48px) so widths match to the pixel. */
 .batch-card-actions-reserve {
-  width: 48px;
+  width: var(--result-actions-width);
   flex: none;
-}
-
-/* Offsets the 1px border that .result-card adds on each edge of the finished card. */
-.batch-card-shell-generating,
-.batch-card-shell-error {
-  padding: 1px 2px 1px 0;
 }
 
 .batch-generation-placeholder {
   width: 100%;
 }
 
-/* Fills the shared aspect box; the shell owns clipping and corner radius. */
+/* Cover the reserved action column without changing the media frame's height. */
 .batch-error-frame {
-  flex: 1;
-  min-width: 0;
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
   border: 1px solid rgba(176, 68, 50, 0.16);
   border-radius: var(--radius-lg);
   background: rgba(250, 240, 236, 0.8);

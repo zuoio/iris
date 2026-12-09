@@ -402,7 +402,7 @@ function GeneratingMessage({
   );
 }
 
-/** Shared frame size so generating, failed and finished cards never differ in shape. */
+/** Use the requested aspect ratio for placeholders until actual image dimensions are available. */
 function batchFrameStyle(message: ChatAssistantMessage): CSSProperties {
   const { width, height } = computeSize(message.request.ratio, message.request.resolution);
   return {
@@ -414,25 +414,26 @@ function batchFrameStyle(message: ChatAssistantMessage): CSSProperties {
 }
 
 /**
- * In-flight and failed cards reserve the same action column a finished card has,
- * so the carousel never changes width when switching between states.
+ * Reserve the finished card's action column. An error uses the full width,
+ * but the media frame still sets the requested aspect ratio and height.
  */
 function BatchCardShell({
   message,
-  className,
+  fillShell = false,
   children,
 }: {
   message: ChatAssistantMessage;
-  className: string;
+  fillShell?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className="batch-result-cell">
-      <div className={`batch-card-shell ${className}`}>
+      <div className="batch-card-shell">
         <div className="batch-card-frame" style={batchFrameStyle(message)}>
-          {children}
+          {!fillShell && children}
         </div>
         <div className="batch-card-actions-reserve" aria-hidden="true" />
+        {fillShell && children}
       </div>
     </div>
   );
@@ -456,7 +457,7 @@ function BatchGeneratingCell({
       : `${getRatio(message.request.ratio).label} · ${width} × ${height}`;
 
   return (
-    <BatchCardShell message={message} className="batch-card-shell-generating">
+    <BatchCardShell message={message}>
       <div className="generation-placeholder batch-generation-placeholder">
         {!queued && <span className="generation-glow" />}
         <div className="generation-status" role="status" aria-label={queued ? "等待生成" : "正在生成图像"}>
@@ -482,7 +483,7 @@ function BatchErrorCell({
   onRetry: () => void;
 }) {
   return (
-    <BatchCardShell message={message} className="batch-card-shell-error">
+    <BatchCardShell message={message} fillShell>
       <div className="batch-error-frame">
         <div className="result-error batch-result-error">
           <span className="result-error-icon">
