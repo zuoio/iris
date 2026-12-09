@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   Activity,
@@ -436,25 +436,25 @@ export function ProviderSettingsDialog({
     return () => window.clearTimeout(timer);
   }, [open, discoveryOpen]);
 
+  const handleEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape" || pendingAction || deleteTarget) return;
+    attemptAction({ type: "close" });
+  });
+
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    window.setTimeout(() => closeRef.current?.focus(), 20);
+    closeRef.current?.focus();
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (pendingAction || deleteTarget) return;
-      attemptAction({ type: "close" });
-    };
+    // Escape reads the latest draft without resetting focus on edits.
+    const handleKeyDown = (event: KeyboardEvent) => handleEscape(event);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-    // The handler intentionally uses the latest dialog state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, dirty, saving, pendingAction, deleteTarget]);
+  }, [open]);
 
   if (!open) return null;
 
