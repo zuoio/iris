@@ -13,6 +13,15 @@ part 'coordinator.dart';
 part 'messages.dart';
 
 typedef StudioRow = Map<String, dynamic>;
+typedef GenerationQueueItem = ({
+  String id,
+  String status,
+  String prompt,
+  String providerName,
+  String model,
+  int position,
+  int count,
+});
 List<StudioRow> studioRefs(StudioRow row) => [
   for (final ref in (row['references'] as List? ?? const []))
     Map<String, dynamic>.from(ref as Map),
@@ -274,6 +283,41 @@ class StudioController extends ChangeNotifier {
       _writeFailures[item['id']] ?? item['status'] as String;
   String visibleStatus(StudioRow item) =>
       _localPermits.containsKey(item['id']) ? 'queued' : status(item);
+  List<GenerationQueueItem> get generationQueue {
+    final order = {for (final (i, id) in _queue.indexed) id: i};
+    final rows =
+        store
+            .all('items')
+            .where((r) => _busyStates.contains(visibleStatus(r)))
+            .toList()
+          ..sort((a, b) {
+            final aIndex = order[a['id']], bIndex = order[b['id']];
+            if (aIndex != null && bIndex != null) {
+              return aIndex.compareTo(bIndex);
+            }
+            if (aIndex != null) return 1;
+            if (bIndex != null) return -1;
+            return (a['startedAt'] as int? ?? 0).compareTo(
+              b['startedAt'] as int? ?? 0,
+            );
+          });
+    final entries = <GenerationQueueItem>[];
+    for (final row in rows) {
+      final batch = store.get('batches', row['batchId']);
+      if (batch == null) continue;
+      entries.add((
+        id: row['id'] as String,
+        status: visibleStatus(row),
+        prompt: batch['prompt'] as String? ?? '',
+        providerName: batch['providerName'] as String? ?? '',
+        model: batch['model'] as String? ?? '',
+        position: (row['index'] as int? ?? 0) + 1,
+        count: batch['count'] as int? ?? 1,
+      ));
+    }
+    return entries;
+  }
+
   bool busy(String id) => store
       .all('items')
       .any(

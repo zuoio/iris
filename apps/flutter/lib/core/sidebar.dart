@@ -152,15 +152,26 @@ class IrisSidebar extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
               child: Align(
                 alignment: Alignment.bottomRight,
-                child: Semantics(
-                  selected: index == 2,
-                  child: IconButton(
-                    key: const ValueKey('nav-settings'),
-                    tooltip: t.settings,
-                    color: index == 2 ? colors.tertiary : colors.onSurface,
-                    onPressed: () => onDestination(2),
-                    icon: const Icon(Icons.settings_outlined),
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: const ValueKey('nav-queue'),
+                      tooltip: tr(context, '生图队列', 'Generation queue'),
+                      onPressed: () => onDestination(3),
+                      icon: const Icon(Icons.pending_actions_outlined),
+                    ),
+                    Semantics(
+                      selected: index == 2,
+                      child: IconButton(
+                        key: const ValueKey('nav-settings'),
+                        tooltip: t.settings,
+                        color: index == 2 ? colors.tertiary : colors.onSurface,
+                        onPressed: () => onDestination(2),
+                        icon: const Icon(Icons.settings_outlined),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

@@ -35,6 +35,7 @@ void _expectSidebarClosed() {
     'sidebar-close',
     'nav-studio',
     'nav-library',
+    'nav-queue',
     'nav-settings',
   ]) {
     expect(_key(key), findsNothing);
@@ -86,6 +87,7 @@ void main() {
       await tester.pumpAndSettle();
       for (final (route, title) in [
         ('nav-library', 'Library'),
+        ('nav-queue', 'Generation queue'),
         ('nav-settings', 'Settings'),
       ]) {
         await _tapKey(tester, 'sidebar-open');
@@ -111,6 +113,81 @@ void main() {
       }
     },
   );
+  testWidgets('drawer queue shows running, waiting and then the empty state', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const first = {
+      'id': 'one',
+      'batchId': 'test',
+      'index': 0,
+      'status': 'sending',
+      'startedAt': 123,
+    };
+    const second = {
+      'id': 'two',
+      'batchId': 'test',
+      'index': 1,
+      'status': 'queued',
+    };
+    await tester.runAsync(
+      () => runtime.store.batch([
+        const StoreChange.put('batches', 'test', {
+          'id': 'test',
+          'prompt': 'Synthetic queue fixture',
+          'providerName': 'Original Provider',
+          'model': 'raw-model',
+          'count': 2,
+        }),
+        const StoreChange.put('items', 'one', first),
+        const StoreChange.put('items', 'two', second),
+      ]),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [runtimeProvider.overrideWith((_) async => runtime)],
+        child: const IrisApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'sidebar-open');
+    expect(
+      tester.getCenter(_key('nav-queue')).dx,
+      lessThan(tester.getCenter(_key('nav-settings')).dx),
+    );
+    expect(
+      tester.getCenter(_key('nav-queue')).dy,
+      tester.getCenter(_key('nav-settings')).dy,
+    );
+    await _tapKey(tester, 'nav-queue');
+    expect(find.text('Generating · 1 / 2'), findsOneWidget);
+    expect(find.text('Queued · 2 / 2'), findsOneWidget);
+    expect(find.text('Original Provider · raw-model'), findsNWidgets(2));
+    await tester.runAsync(
+      () => runtime.store.batch([
+        StoreChange.put('items', 'one', {...first, 'status': 'success'}),
+        StoreChange.put('items', 'two', {...second, 'status': 'saving'}),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Saving · 2 / 2'), findsOneWidget);
+    expect(_key('queue-item-one'), findsNothing);
+    await tester.runAsync(
+      () => runtime.store.put('items', 'two', {...second, 'status': 'failed'}),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No image requests are running or waiting.'),
+      findsOneWidget,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    _expectSidebarClosed();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('cold launch fills the composer without asking or generating', (
     tester,
   ) async {
