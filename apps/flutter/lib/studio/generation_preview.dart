@@ -31,7 +31,12 @@ class _GenerationPreview extends StatelessWidget {
       if (ratio is String && ratio.isNotEmpty) ratio,
       if (pixels != null) '${pixels[1]} × ${pixels[2]}',
     ].join(' · ');
-    final width = availableWidth, height = width / aspect;
+    final size = _replyImageLayout(
+      availableWidth,
+      aspect,
+      MediaQuery.sizeOf(context).height,
+    ).size;
+    final width = size.width, height = size.height;
     final stateLabel = switch (state) {
       'sending' => tr(context, '正在显影', 'Developing'),
       'saving' => tr(context, '正在保存', 'Saving'),

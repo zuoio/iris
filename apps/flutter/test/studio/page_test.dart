@@ -65,10 +65,11 @@ void main() {
   Future<void> mount(
     WidgetTester t, {
     double width = 390,
+    double height = 844,
     bool dark = false,
     Locale locale = const Locale('en'),
   }) async {
-    t.view.physicalSize = Size(width, 844);
+    t.view.physicalSize = Size(width, height);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(
@@ -595,7 +596,7 @@ void main() {
   });
 
   testWidgets(
-    '320px dark: mixed ratios fill one lane with centered actions below',
+    '320px dark: actual ratio moves the actions without moving the batch rail',
     (t) async {
       c.dispose();
       c = StudioController(store, ProviderService(store), _LayoutMedia(store));
@@ -613,7 +614,7 @@ void main() {
         'prompt': 'Short study',
         'providerName': 'Archive',
         'model': 'paint',
-        'ratio': '2:3',
+        'ratio': '16:9',
         'quality': 'auto',
       });
       Future<void> result(String id, int index, int w, int h) => store.batch([
@@ -630,90 +631,101 @@ void main() {
           'favorite': false,
         }),
       ]);
-      await result('portrait', 0, 480, 720);
+      await result('portrait', 0, 576, 1024);
       await mount(t, width: 320, dark: true);
-      Finder key(String s) => find.byKey(ValueKey(s));
-      final image = key('result-image-portrait');
-      final singleSize = t.getSize(image);
-      expect(singleSize.aspectRatio, closeTo(2 / 3, .001));
+      Finder key(String value) => find.byKey(ValueKey(value));
+      Finder image(String id) => key('result-image-$id');
+      Finder actions(String id) => key('result-actions-$id');
       final rowWidth = t.getSize(batchTurn('b')).width;
-      expect(singleSize.width, rowWidth);
-      expect(key('batch-rail-b'), findsNothing);
-      final footer = key('result-actions-portrait');
-      expect(t.getRect(footer).top, t.getRect(image).bottom);
-      expect(t.getSize(footer).width, rowWidth);
-      final (treatment, material) = (
-        t.widget<DecoratedBox>(footer).decoration as BoxDecoration,
-        t.widget<Material>(
-          find.ancestor(of: image, matching: find.byType(Material)).first,
-        ),
-      );
-      final border = treatment.border! as Border;
-      expect(border.top, BorderSide.none);
-      expect(border.left, BorderSide.none);
-      expect(border.right, BorderSide.none);
-      expect(border.bottom.style, BorderStyle.solid);
-      expect(material.shape, isNull);
-      expect(material.borderRadius, BorderRadius.circular(14));
-      expect(material.clipBehavior, Clip.antiAlias);
-      final actions = ['favorite', 'save', 'reference', 'copy'];
-      for (final (i, action) in actions.indexed) {
-        final button = key('result-$action-portrait');
-        expect(t.getSize(button), const Size.square(44));
-        expect(
-          t.getCenter(button).dy,
-          t.getCenter(key('result-favorite-portrait')).dy,
+      const names = ['favorite', 'save', 'reference', 'copy'];
+      void checkControls(String id, {required bool beside}) {
+        final artwork = t.getRect(image(id)), bar = t.getRect(actions(id));
+        final material = t.widget<Material>(
+          find.ancestor(of: image(id), matching: find.byType(Material)).first,
         );
-        if (i > 0) {
-          expect(
-            t.getCenter(button).dx,
-            greaterThan(
-              t.getCenter(key('result-${actions[i - 1]}-portrait')).dx,
-            ),
-          );
+        expect(material.shape, isNull);
+        expect(material.borderRadius, BorderRadius.circular(14));
+        expect(material.clipBehavior, Clip.antiAlias);
+        final decoration =
+            t.widget<DecoratedBox>(actions(id)).decoration as BoxDecoration;
+        if (beside) {
+          expect(bar.left, closeTo(artwork.right, .01));
+          expect(bar.height, closeTo(artwork.height, .01));
+          expect(decoration.border, isNull);
+        } else {
+          expect(bar.top, artwork.bottom);
+          expect(bar.width, artwork.width);
+          final border = decoration.border! as Border;
+          expect(border.top, BorderSide.none);
+          expect(border.left, BorderSide.none);
+          expect(border.right, BorderSide.none);
+          expect(border.bottom.style, BorderStyle.solid);
         }
+        final buttons = [
+          for (final name in names) t.getRect(key('result-$name-$id')),
+        ];
+        for (final button in buttons) {
+          expect(button.size, const Size.square(44));
+          if (beside) {
+            expect(button.center.dx, closeTo(bar.center.dx, .01));
+          } else {
+            expect(button.center.dy, closeTo(bar.center.dy, .01));
+          }
+        }
+        final center = buttons.last.expandToInclude(buttons.first).center;
+        expect(center.dx, closeTo(bar.center.dx, .01));
+        expect(center.dy, closeTo(bar.center.dy, .01));
       }
-      final buttonGroup = t
-          .getRect(key('result-favorite-portrait'))
-          .expandToInclude(t.getRect(key('result-copy-portrait')));
-      expect(buttonGroup.center, t.getCenter(footer));
+
+      final single = t.getSize(image('portrait'));
+      expect(single.aspectRatio, closeTo(9 / 16, .001));
+      expect(single.height, lessThan(400));
+      expect(single.width, lessThan(rowWidth));
+      expect(key('batch-rail-b'), findsNothing);
+      checkControls('portrait', beside: true);
       expect(find.text('Archive · paint'), findsOneWidget);
-      expect(find.text('Read more'), findsNothing);
-      expect(find.text('2:3 · 480 × 720 px'), findsOneWidget);
+      expect(find.text('9:16 · 576 × 1024 px'), findsOneWidget);
       final favorite = key('result-favorite-portrait');
       await t.ensureVisible(favorite);
-      await t.tap(favorite);
-      await _frames(t);
-      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pump();
+      await t.tap(favorite.hitTestable());
       await _frames(t);
       expect(store.get('images', 'portrait')!['favorite'], true);
-      await result('wide', 1, 1600, 900);
+
+      await result('portrait34', 1, 600, 800);
+      await result('wide', 2, 1600, 900);
+      await result('wide43', 3, 1200, 900);
       await _frames(t);
+      final nav = key('batch-rail-b');
+      final navBounds = t.getRect(nav);
+      expect(navBounds.right, t.getRect(batchTurn('b')).right);
       expect(
-        t.getSize(image).aspectRatio,
-        closeTo(singleSize.aspectRatio, .001),
+        t.getRect(actions('portrait')).right,
+        lessThanOrEqualTo(navBounds.left - 6),
       );
-      final navigator = t.getRect(key('batch-rail-b'));
-      final portrait = t.getRect(image);
-      expect(portrait.right, navigator.left - 6);
-      expect(navigator.right, t.getRect(batchTurn('b')).right);
-      expect(t.getSize(footer).width, portrait.width);
-      expect(key('result-image-wide'), findsNothing);
-      final next = key('batch-next-b');
-      await t.ensureVisible(next);
-      await t.tap(next);
-      await t.pumpAndSettle();
-      expect(image, findsNothing);
-      final wide = t.getRect(key('result-image-wide'));
-      expect(wide.width, portrait.width);
-      expect(wide.height, lessThan(portrait.height));
-      expect(t.getRect(key('result-actions-wide')).top, wide.bottom);
-      expect(t.getRect(key('result-actions-wide')).width, wide.width);
-      expect(t.getTopRight(key('batch-rail-b')).dx, lessThanOrEqualTo(320));
-      expect(
-        t.getSize(key('result-image-wide')).aspectRatio,
-        closeTo(16 / 9, .001),
-      );
+      final lane = rowWidth - navBounds.width - 6;
+      for (final (id, ratio, beside) in [
+        ('portrait34', 3 / 4, true),
+        ('wide', 16 / 9, false),
+        ('wide43', 4 / 3, false),
+      ]) {
+        final indicator = key('batch-item-$id');
+        await Scrollable.ensureVisible(t.element(indicator), alignment: .5);
+        await t.pump();
+        await t.tap(indicator.hitTestable());
+        await t.pumpAndSettle();
+        final box = t.getSize(image(id));
+        expect(box.aspectRatio, closeTo(ratio, .001));
+        expect(t.getRect(nav).left, navBounds.left);
+        expect(image('portrait'), findsNothing);
+        if (beside) {
+          expect(box.width, lessThan(lane));
+          expect(box.height, lessThan(400));
+        } else {
+          expect(box.width, lane);
+        }
+        checkControls(id, beside: beside);
+      }
       expect(t.takeException(), isNull);
     },
   );
@@ -737,6 +749,51 @@ void main() {
           'favorite': false,
         }),
       ]);
+
+  testWidgets(
+    '390px: tall preview and its matching portrait share a capped size',
+    (t) async {
+      await seedBatch(['first']);
+      await mount(t, width: 390);
+      final queued = t.getSize(preview('first'));
+      expect(queued.height, lessThan(400));
+      expect(queued.aspectRatio, closeTo(9 / 16, .001));
+      await completeResult('first', width: 576, height: 1024);
+      await _frames(t);
+      expect(
+        t.getSize(find.byKey(const ValueKey('result-image-first'))),
+        queued,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'short window puts portrait actions below without growing the preview',
+    (t) async {
+      await seedBatch(['first']);
+      await completeResult('first', width: 576, height: 1024);
+      await mount(t, width: 320, height: 380);
+      final artwork = find.byKey(const ValueKey('result-image-first'));
+      final feed = find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      t.state<ScrollableState>(feed).position.jumpTo(0);
+      await _frames(t);
+      await t.scrollUntilVisible(artwork, 55, scrollable: feed);
+      await t.pump();
+      final image = t.getRect(artwork);
+      final bar = t.getRect(find.byKey(const ValueKey('result-actions-first')));
+      expect(image.height, lessThan(180));
+      expect(image.size.aspectRatio, closeTo(9 / 16, .001));
+      expect(bar.top, image.bottom);
+      expect(bar.center.dx, image.center.dx);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   Finder resultKey(String name, String id) =>
       find.byKey(ValueKey('result-$name-$id'), skipOffstage: false);
@@ -861,34 +918,35 @@ void main() {
     },
   );
 
-  testWidgets(
-    '390px wide cards fit the selector without stretching either original',
-    (t) async {
-      const ids = ['first', 'second'];
-      await seedBatch(['first']);
-      await completeResult('first', width: 1600, height: 900);
-      await mount(t);
-      final single = t.getSize(resultKey('image', 'first'));
-      expect(single.aspectRatio, closeTo(16 / 9, .001));
-      await store.put('items', 'second', {
-        ...store.get('items', 'first')!,
-        'index': 1,
-      });
-      await completeResult('second', width: 1600, height: 900);
-      await _frames(t);
-      expectPage('first', ids);
-      final firstBatchSize = t.getSize(resultKey('image', 'first'));
-      expect(firstBatchSize.aspectRatio, closeTo(single.aspectRatio, .001));
-      expect(firstBatchSize.width, lessThan(single.width));
-      await pageByButton(t, 'next');
-      expectPage('second', ids);
-      expect(t.getSize(resultKey('image', 'second')), firstBatchSize);
-      expect(resultKey('image', 'second').hitTestable(), findsOneWidget);
-      await pageByButton(t, 'prev');
-      expectPage('first', ids);
-      expect(t.takeException(), isNull);
-    },
-  );
+  testWidgets('390px wide and square cards fill the same batch lane', (
+    t,
+  ) async {
+    const ids = ['first', 'second'];
+    await seedBatch(['first']);
+    await completeResult('first', width: 1600, height: 900);
+    await mount(t);
+    final single = t.getSize(resultKey('image', 'first'));
+    expect(single.aspectRatio, closeTo(16 / 9, .001));
+    await store.put('items', 'second', {
+      ...store.get('items', 'first')!,
+      'index': 1,
+    });
+    await completeResult('second', width: 1024, height: 1024);
+    await _frames(t);
+    expectPage('first', ids);
+    final firstBatchSize = t.getSize(resultKey('image', 'first'));
+    expect(firstBatchSize.aspectRatio, closeTo(single.aspectRatio, .001));
+    expect(firstBatchSize.width, lessThan(single.width));
+    await pageByButton(t, 'next');
+    expectPage('second', ids);
+    final square = t.getSize(resultKey('image', 'second'));
+    expect(square.width, firstBatchSize.width);
+    expect(square.aspectRatio, 1);
+    expect(resultKey('image', 'second').hitTestable(), findsOneWidget);
+    await pageByButton(t, 'prev');
+    expectPage('first', ids);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('a late success before the selection keeps the selected ID', (
     t,

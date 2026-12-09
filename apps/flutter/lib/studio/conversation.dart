@@ -44,12 +44,15 @@ class _Batch extends StatelessWidget {
                     'downloading',
                     'saving',
                   }.contains(state)) {
-                    return _GenerationPreview(
-                      key: ValueKey('generation-preview-$id'),
-                      batch: batch,
-                      state: state,
-                      startedAt: row['startedAt'] as int?,
-                      availableWidth: width,
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: _GenerationPreview(
+                        key: ValueKey('generation-preview-$id'),
+                        batch: batch,
+                        state: state,
+                        startedAt: row['startedAt'] as int?,
+                        availableWidth: width,
+                      ),
                     );
                   }
                   return _statusTile(ctx, page, row, state, width);
