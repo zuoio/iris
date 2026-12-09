@@ -11,6 +11,7 @@ import {
   type RatioId,
   type ResolutionId,
 } from "../shared/constants";
+import { MAX_PROVIDER_TIMEOUT_SECONDS } from "../shared/types";
 import { resolveSeedModels } from "./models";
 
 dotenv.config({ quiet: true });
@@ -63,7 +64,7 @@ const rawDataDir = process.env.DATA_DIR?.trim() || "data";
 const editField = process.env.OPENAI_IMAGE_EDIT_FIELD?.trim() || "image[]";
 const port = asPositiveInt(process.env.PORT, 8790, 65535);
 const host = asHost(process.env.HOST);
-const apiTimeoutMs = asPositiveInt(process.env.API_TIMEOUT_MS, 300_000, 900_000);
+const apiTimeoutMs = asPositiveInt(process.env.API_TIMEOUT_MS, 300_000, MAX_PROVIDER_TIMEOUT_SECONDS * 1000);
 const rawApiKey = process.env.OPENAI_API_KEY?.trim() || "";
 const apiKey = rawApiKey === "sk-your-key-here" ? "" : rawApiKey;
 

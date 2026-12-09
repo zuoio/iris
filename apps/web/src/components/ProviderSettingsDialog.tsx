@@ -1,24 +1,20 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import {
-  Activity,
   AlertCircle,
   Check,
   Eye,
   EyeOff,
   ImageIcon,
-  KeyRound,
-  Layers,
   List,
   Loader2,
   Plus,
-  Save,
   Search,
   Server,
   Trash2,
   X,
 } from "lucide-react";
-import { DEFAULT_PROVIDER_RPM, MAX_PROVIDER_RPM } from "../../shared/types";
+import { DEFAULT_PROVIDER_RPM, MAX_PROVIDER_RPM, MAX_PROVIDER_TIMEOUT_SECONDS } from "../../shared/types";
 import type {
   ProviderInput,
   ProviderModel,
@@ -52,6 +48,7 @@ interface DraftProvider {
   apiKey: string;
   enabled: boolean;
   rpm: string;
+  timeoutSeconds: string;
   models: ProviderModel[];
   hasApiKey: boolean;
   keyHint?: string;
@@ -75,6 +72,7 @@ function providerFromSummary(provider: ProviderSummary): DraftProvider {
     apiKey: "",
     enabled: provider.enabled,
     rpm: String(provider.rpm),
+    timeoutSeconds: String(provider.timeoutSeconds ?? ""),
     models: provider.models.map((model) => ({ ...model })),
     hasApiKey: provider.hasApiKey,
     keyHint: provider.keyHint,
@@ -89,6 +87,7 @@ function emptyDraft(): DraftProvider {
     apiKey: "",
     enabled: true,
     rpm: String(DEFAULT_PROVIDER_RPM),
+    timeoutSeconds: "",
     models: [],
     hasApiKey: false,
   };
@@ -99,9 +98,9 @@ function monogram(name: string): string {
   return trimmed ? Array.from(trimmed)[0].toUpperCase() : "+";
 }
 
-function ProviderAvatar({ name, large = false }: { name: string; large?: boolean }) {
+function ProviderAvatar({ name }: { name: string }) {
   return (
-    <span className={`provider-avatar ${large ? "is-large" : ""}`} aria-hidden="true">
+    <span className="provider-avatar" aria-hidden="true">
       {monogram(name)}
     </span>
   );
@@ -186,7 +185,10 @@ export function ProviderSettingsDialog({
     if (!draft) return false;
     if (draft.apiKey.trim() || modelInput.trim()) return true;
     if (!draft.id) {
-      return Boolean(draft.name.trim() || draft.baseUrl.trim() || draft.models.length > 0 || draft.rpm !== String(DEFAULT_PROVIDER_RPM));
+      return Boolean(
+        draft.name.trim() || draft.baseUrl.trim() || !draft.enabled || draft.models.length > 0 ||
+        draft.rpm !== String(DEFAULT_PROVIDER_RPM) || draft.timeoutSeconds,
+      );
     }
     if (!selectedProvider) return true;
     return (
@@ -194,6 +196,7 @@ export function ProviderSettingsDialog({
       draft.baseUrl !== selectedProvider.baseUrl ||
       draft.enabled !== selectedProvider.enabled ||
       draft.rpm !== String(selectedProvider.rpm) ||
+      draft.timeoutSeconds !== String(selectedProvider.timeoutSeconds ?? "") ||
       !sameModels(draft.models, selectedProvider.models)
     );
   }, [draft, modelInput, selectedProvider]);
@@ -548,12 +551,18 @@ export function ProviderSettingsDialog({
       setFormError(`每分钟请求数须为 1–${MAX_PROVIDER_RPM} 的整数。`);
       return;
     }
+    const timeoutSeconds = draft.timeoutSeconds.trim() ? Number(draft.timeoutSeconds) : null;
+    if (timeoutSeconds !== null && (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > MAX_PROVIDER_TIMEOUT_SECONDS)) {
+      setFormError(`超时时间须为 1–${MAX_PROVIDER_TIMEOUT_SECONDS} 秒的整数，或留空使用全局设置。`);
+      return;
+    }
     const input: ProviderInput = {
       name: draft.name.trim(),
       baseUrl: draft.baseUrl.trim(),
       apiFormat: "openai-images",
       enabled: draft.enabled,
       rpm,
+      timeoutSeconds,
       models,
     };
     if (draft.apiKey.trim()) input.apiKey = draft.apiKey.trim();
@@ -607,8 +616,7 @@ export function ProviderSettingsDialog({
 
   const retryLoad = () => setReloadToken((current) => current + 1);
 
-  const leftItems = providers;
-  const listCount = providers.length;
+  const showRail = providers.length > 0 || (isNew && draft !== null);
 
   return createPortal(
     <>
@@ -625,11 +633,7 @@ export function ProviderSettingsDialog({
           aria-labelledby="provider-settings-title"
         >
           <header className="provider-topbar">
-            <div className="provider-title">
-              <span className="eyebrow">MODEL PROVIDERS</span>
-              <h2 id="provider-settings-title">模型供应商</h2>
-              <p>管理图像 API 服务，配置后可在创作台中选择使用。</p>
-            </div>
+            <h2 id="provider-settings-title">模型供应商</h2>
             <div className="provider-topbar-actions">
               <button
                 type="button"
@@ -652,49 +656,39 @@ export function ProviderSettingsDialog({
             </div>
           </header>
 
-          <div className="provider-body">
-            <aside className="provider-rail" aria-label="供应商列表">
-              <div className="provider-rail-label">
-                <span>已配置</span>
-                <span>{listCount}</span>
-              </div>
-              <div className="provider-list">
-                {isNew && draft && (
-                  <button type="button" className="provider-list-item is-active is-draft">
-                    <ProviderAvatar name={draft.name} />
-                    <span className="provider-list-copy">
+          <div className={`provider-body${showRail ? " has-rail" : ""}`}>
+            {showRail && (
+              <aside className="provider-rail" aria-label="供应商列表">
+                <div className="provider-list">
+                  {isNew && draft && (
+                    <div className="provider-list-item is-active is-draft">
+                      <ProviderAvatar name={draft.name} />
                       <span className="provider-list-name">{draft.name.trim() || "新供应商"}</span>
-                      <span className="provider-list-meta">尚未保存</span>
-                    </span>
-                    <span className="provider-status-dot is-draft" />
-                  </button>
-                )}
-                {leftItems.map((provider) => (
-                  <button
-                    key={provider.id}
-                    type="button"
-                    className={`provider-list-item ${selectedId === provider.id && !isNew ? "is-active" : ""}`}
-                    onClick={() => handleSelect(provider)}
-                  >
-                    <ProviderAvatar name={provider.name} />
-                    <span className="provider-list-copy">
-                      <span className="provider-list-name">{provider.name}</span>
-                      <span className="provider-list-meta">{provider.models.length} 个模型</span>
-                    </span>
-                    <span
-                      className={`provider-status-dot ${provider.enabled ? "is-online" : "is-paused"}`}
-                      title={provider.enabled ? "已启用" : "已停用"}
-                    />
-                  </button>
-                ))}
-                {!loading && leftItems.length === 0 && !isNew && (
-                  <p className="provider-list-empty">还没有供应商</p>
-                )}
-              </div>
-              <p className="provider-rail-note">
-                密钥保存在本机服务端，不会回传到浏览器。
-              </p>
-            </aside>
+                      <span className="provider-status-dot is-draft" title="尚未保存" />
+                    </div>
+                  )}
+                  {providers.map((provider) => {
+                    const selected = selectedId === provider.id && !isNew;
+                    return (
+                      <button
+                        key={provider.id}
+                        type="button"
+                        className={`provider-list-item${selected ? " is-active" : ""}`}
+                        aria-current={selected ? "true" : undefined}
+                        onClick={() => handleSelect(provider)}
+                      >
+                        <ProviderAvatar name={provider.name} />
+                        <span className="provider-list-name">{provider.name}</span>
+                        <span
+                          className={`provider-status-dot ${provider.enabled ? "is-online" : "is-paused"}`}
+                          title={provider.enabled ? "已启用" : "已停用"}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </aside>
+            )}
 
             <section className="provider-main">
               {loading ? (
@@ -716,9 +710,7 @@ export function ProviderSettingsDialog({
                   <span className="provider-empty-icon">
                     <Server size={24} strokeWidth={1.7} />
                   </span>
-                  <span className="eyebrow">CONNECT A SERVICE</span>
                   <h3>还没有模型供应商</h3>
-                  <p>添加一个 OpenAI Images 兼容服务，配置模型后即可开始生成图像。</p>
                   <button type="button" className="button button-primary" onClick={handleAddProvider}>
                     <Plus size={15} />
                     添加第一个供应商
@@ -727,43 +719,6 @@ export function ProviderSettingsDialog({
               ) : (
                 <form className="provider-form" onSubmit={(event) => void handleSave(event)}>
                   <div className="provider-form-scroll" ref={formScrollRef}>
-                  <div className="provider-form-head">
-                    <div className="provider-form-identity">
-                      <ProviderAvatar name={draft.name} large />
-                      <div>
-                        <span className="provider-form-kicker">
-                          {isNew ? "NEW PROVIDER" : "CONNECTED SERVICE"}
-                        </span>
-                        <h3>{draft.name.trim() || (isNew ? "新供应商" : "供应商配置")}</h3>
-                        <span className="provider-form-status">
-                          <span
-                            className={`provider-status-dot ${draft.enabled ? "is-online" : "is-paused"}`}
-                          />
-                          {draft.enabled ? "已启用" : "已停用"}
-                          {draft.models.length > 0 && (
-                            <span className="provider-form-model-count">
-                              {draft.models.length} 个模型
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="provider-switch">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={draft.enabled}
-                        aria-label="启用该供应商"
-                        className={`switch ${draft.enabled ? "is-on" : ""}`}
-                        onClick={() => setDraft({ ...draft, enabled: !draft.enabled })}
-                        disabled={saving}
-                      >
-                        <span />
-                      </button>
-                      <span>{draft.enabled ? "启用" : "停用"}</span>
-                    </div>
-                  </div>
-
                   {formError && (
                     <div className="provider-form-error" role="alert">
                       <AlertCircle size={15} />
@@ -772,12 +727,8 @@ export function ProviderSettingsDialog({
                   )}
 
                   <div className="provider-form-section">
-                    <div className="provider-section-title">
-                      <span>连接设置</span>
-                      {!isNew && dirty && <span className="provider-unsaved">有未保存的修改</span>}
-                    </div>
-
-                    <div className="provider-field-row">
+                    <div className="provider-section-title"><h3>连接设置</h3></div>
+                    <div className="provider-name-row">
                       <label className="provider-field">
                         <span className="provider-field-label">供应商名称</span>
                         <input
@@ -785,42 +736,32 @@ export function ProviderSettingsDialog({
                           className="provider-input"
                           value={draft.name}
                           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                          placeholder="例如 OpenAI、墨折 AI"
+                          placeholder="例如 OpenAI"
                           maxLength={60}
                           disabled={saving}
                         />
                       </label>
-
-                      <div className="provider-field">
-                        <span className="provider-field-label">API 格式</span>
-                        <div className="provider-format">
-                          <Layers size={15} />
-                          <span>OpenAI Images</span>
-                          <span className="provider-format-tag">兼容</span>
-                        </div>
+                      <div className="provider-switch">
+                        <span>{draft.enabled ? "已启用" : "已停用"}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={draft.enabled}
+                          aria-label="启用该供应商"
+                          className={`switch ${draft.enabled ? "is-on" : ""}`}
+                          onClick={() => setDraft({ ...draft, enabled: !draft.enabled })}
+                          disabled={saving}
+                        >
+                          <span />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="provider-field">
-                      <label className="provider-field-label" htmlFor="provider-rpm">每分钟请求数（RPM）</label>
-                      <input id="provider-rpm" className="provider-input" type="number" inputMode="numeric"
-                        min={1} max={MAX_PROVIDER_RPM} step={1} value={draft.rpm} disabled={saving}
-                        aria-describedby="provider-rpm-hint"
-                        onChange={(event) => setDraft({ ...draft, rpm: event.target.value })} />
-                      <p className="provider-field-hint" id="provider-rpm-hint">
-                        此供应商在滚动 60 秒内可发出的生图请求数，超出的任务会自动排队，不影响其他供应商。
-                      </p>
-                    </div>
-
-                    <div className="provider-field">
-                      <label className="provider-field-label" htmlFor="provider-base-url">
-                        Base URL
-                      </label>
-                      <div className="provider-input-wrap">
-                        <Server size={15} className="provider-input-icon" />
+                    <div className="provider-endpoint-row">
+                      <label className="provider-field">
+                        <span className="provider-field-label">Base URL</span>
                         <input
-                          id="provider-base-url"
-                          className="provider-input has-icon"
+                          className="provider-input"
                           value={draft.baseUrl}
                           onChange={(event) => {
                             setDraft({ ...draft, baseUrl: event.target.value });
@@ -831,40 +772,35 @@ export function ProviderSettingsDialog({
                           autoComplete="off"
                           disabled={saving || probing}
                         />
+                      </label>
+                      <div className="provider-field">
+                        <span className="provider-field-label">API 格式</span>
+                        <span className="provider-api-format">OpenAI Images</span>
                       </div>
-                      <span className="provider-field-hint">
-                        填写包含 <code>/v1</code> 的接口根地址；图像请求会拼接
-                        <code>/images/generations</code> 与 <code>/images/edits</code>，
-                        连接测试会请求 <code>/v1/models</code>。
-                      </span>
+                      <button
+                        type="button"
+                        className="button button-secondary provider-tool-button provider-probe-button"
+                        onClick={() => void runProbe(false)}
+                        disabled={!canProbe}
+                        title={!draft.baseUrl.trim() ? "请先填写 Base URL" : undefined}
+                      >
+                        {probing ? "测试中…" : probeResult || probeError ? "重新测试" : "测试连接"}
+                      </button>
                     </div>
 
                     <div className="provider-field">
-                      <label className="provider-field-label" htmlFor="provider-api-key">
-                        API Key
-                        {draft.hasApiKey && (
-                          <span className="provider-key-saved">
-                            <Check size={11} />
-                            已保存
-                          </span>
-                        )}
-                      </label>
+                      <label className="provider-field-label" htmlFor="provider-api-key">API Key</label>
                       <div className="provider-input-wrap">
-                        <KeyRound size={15} className="provider-input-icon" />
                         <input
                           id="provider-api-key"
-                          className="provider-input has-icon has-action"
+                          className="provider-input has-action"
                           type={showKey ? "text" : "password"}
                           value={draft.apiKey}
                           onChange={(event) => {
                             setDraft({ ...draft, apiKey: event.target.value });
                             clearProbeState();
                           }}
-                          placeholder={
-                            draft.hasApiKey
-                              ? `已保存 ${draft.keyHint ?? "••••••••"}，留空保持不变`
-                              : "粘贴供应商的 API Key"
-                          }
+                          placeholder={draft.hasApiKey ? `${draft.keyHint ?? "••••••••"}，留空保留` : "粘贴 API Key"}
                           spellCheck={false}
                           autoComplete="new-password"
                           disabled={saving || probing}
@@ -879,85 +815,52 @@ export function ProviderSettingsDialog({
                           {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
                         </button>
                       </div>
-                      <span className="provider-field-hint">
-                        密钥仅保存在服务端 <code>data/providers.json</code>，不会回传浏览器，
-                        也不会出现在前端网络响应中。部分本地服务可留空。
-                      </span>
                     </div>
 
-                    <div className="provider-probe">
-                      <div className="provider-probe-row">
-                        <button
-                          type="button"
-                          className="provider-probe-button"
-                          onClick={() => void runProbe(false)}
-                          disabled={!canProbe}
-                          title={
-                            !draft.baseUrl.trim()
-                              ? "请先填写 Base URL"
-                              : "测试供应商地址与 API Key"
-                          }
-                        >
-                          {probing ? (
-                            <Loader2 size={14} className="spin" />
-                          ) : (
-                            <Activity size={14} />
-                          )}
-                          {probing
-                            ? "正在测试…"
-                            : probeResult || probeError
-                              ? "重新测试"
-                              : "测试连接"}
-                        </button>
+                    {(probeResult || probeError) && (
+                      <div className="provider-probe">
                         {probeResult && (
-                          <span className="provider-probe-status is-success">
+                          <span className="provider-probe-status is-success" role="status">
                             <Check size={12} />
                             连接正常 · {probeResult.latencyMs} ms · {probeResult.models.length}
                             {probeResult.truncated ? "+" : ""} 个模型
                           </span>
                         )}
                         {probeError && (
-                          <span
-                            className="provider-probe-status is-error"
-                            title={probeError.detail}
-                          >
-                            <AlertCircle size={12} />
-                            {probeError.message}
-                          </span>
+                          <div role="alert">
+                            <span className="provider-probe-status is-error">
+                              <AlertCircle size={12} />
+                              {probeError.message}
+                            </span>
+                            {probeError.detail && <p className="provider-probe-detail">{probeError.detail}</p>}
+                          </div>
                         )}
                       </div>
-                      {probeError?.detail && (
-                        <p className="provider-probe-detail" title={probeError.detail}>
-                          {probeError.detail}
-                        </p>
-                      )}
-                    </div>
+                    )}
                   </div>
 
                   <div className="provider-form-section">
                     <div className="provider-section-title">
-                      <span>模型列表</span>
-                      <div className="provider-model-tools">
-                        <span className="provider-model-counter">{draft.models.length}/30</span>
-                        <button
-                          type="button"
-                          className={`provider-fetch-button ${discoveryOpen ? "is-open" : ""}`}
-                          onClick={handleFetchModels}
-                          disabled={!canProbe}
-                          title={
-                            !draft.baseUrl.trim()
-                              ? "请先填写 Base URL"
-                              : "从供应商获取可用模型"
-                          }
-                        >
-                          {probing ? (
-                            <Loader2 size={13} className="spin" />
-                          ) : (
-                            <List size={13} />
-                          )}
-                          {discoveryOpen ? "收起" : "获取模型"}
-                        </button>
-                      </div>
+                      <h3>模型列表 <span className="provider-model-counter">{draft.models.length}/30</span></h3>
+                      <button
+                        type="button"
+                        className={`button button-secondary provider-tool-button ${discoveryOpen ? "is-open" : ""}`}
+                        aria-expanded={discoveryOpen}
+                        onClick={handleFetchModels}
+                        disabled={!canProbe}
+                        title={
+                          !draft.baseUrl.trim()
+                            ? "请先填写 Base URL"
+                            : "从供应商获取可用模型"
+                        }
+                      >
+                        {probing ? (
+                          <Loader2 size={13} className="spin" />
+                        ) : (
+                          <List size={13} />
+                        )}
+                        {discoveryOpen ? "收起" : "获取模型"}
+                      </button>
                     </div>
 
                     {discoveryOpen && probeResult && (
@@ -965,13 +868,7 @@ export function ProviderSettingsDialog({
                         <div className="provider-discovery-head">
                           <div>
                             <strong>可用模型</strong>
-                            <span>
-                              发现 {probeResult.models.length}
-                              {probeResult.truncated ? "+" : ""} 个模型
-                              {probeResult.imageModelCount > 0
-                                ? `，其中 ${probeResult.imageModelCount} 个支持图像生成`
-                                : "，未发现明确标记的图像模型"}
-                            </span>
+                            {probeResult.imageModelCount === 0 && <span>未发现标记为图像的模型</span>}
                           </div>
                           <button
                             type="button"
@@ -1070,64 +967,29 @@ export function ProviderSettingsDialog({
                         </div>
 
                         <div className="provider-discovery-footer">
-                          <span>已选择 {discoverySelected.size} 个</span>
-                          <div className="provider-discovery-actions">
-                            <button
-                              type="button"
-                              className="provider-discovery-selectall"
-                              onClick={toggleSelectAllVisible}
-                              disabled={selectableDiscoveredModels.length === 0}
-                            >
-                              {allVisibleSelected ? "取消全选" : "全选当前"}
-                            </button>
-                            <button
-                              type="button"
-                              className="button button-primary provider-discovery-add"
-                              onClick={addSelectedDiscoveredModels}
-                              disabled={discoverySelected.size === 0}
-                            >
-                              <Plus size={13} />
-                              添加所选
-                              {discoverySelected.size > 0
-                                ? ` (${discoverySelected.size})`
-                                : ""}
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            className="provider-discovery-selectall"
+                            onClick={toggleSelectAllVisible}
+                            disabled={selectableDiscoveredModels.length === 0}
+                          >
+                            {allVisibleSelected ? "取消全选" : "全选当前"}
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-primary provider-discovery-add"
+                            onClick={addSelectedDiscoveredModels}
+                            disabled={discoverySelected.size === 0}
+                          >
+                            <Plus size={13} />
+                            添加所选
+                            {discoverySelected.size > 0
+                              ? ` (${discoverySelected.size})`
+                              : ""}
+                          </button>
                         </div>
                       </div>
                     )}
-
-                    <div className="provider-models">
-                      {draft.models.length === 0 ? (
-                        <div className="provider-model-empty">
-                          <ImageIcon size={18} />
-                          <span>尚未添加模型，添加至少一个图像模型后才能保存。</span>
-                        </div>
-                      ) : (
-                        draft.models.map((model) => (
-                          <div className="provider-model-row" key={model.id}>
-                            <span className="provider-model-icon">
-                              <ImageIcon size={15} />
-                            </span>
-                            <span className="provider-model-copy">
-                              <strong>{model.id}</strong>
-                              <small>{model.label ?? "图像模型"}</small>
-                            </span>
-                            <span className="provider-model-tag">图像</span>
-                            <button
-                              type="button"
-                              className="provider-model-remove"
-                              onClick={() => removeModel(model.id)}
-                              aria-label={`移除模型 ${model.id}`}
-                              title="移除模型"
-                              disabled={saving}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        ))
-                      )}
-                    </div>
 
                     <div className="provider-model-add">
                       <input
@@ -1142,7 +1004,7 @@ export function ProviderSettingsDialog({
                             addModel();
                           }
                         }}
-                        placeholder="输入模型 ID，例如 gpt-image-2"
+                        placeholder="输入模型 ID"
                         spellCheck={false}
                         disabled={saving}
                       />
@@ -1156,28 +1018,83 @@ export function ProviderSettingsDialog({
                         添加模型
                       </button>
                     </div>
-                    <span className="provider-field-hint">
-                      可从供应商的 <code>/v1/models</code> 自动获取模型，也可手动填写 ID。
-                      图像模型会优先显示，并可在创作台的模型菜单中切换。
-                    </span>
+
+                    <div className="provider-models">
+                      {draft.models.length === 0 ? (
+                        <div className="provider-model-empty">
+                          <span>至少添加一个模型后才能保存。</span>
+                        </div>
+                      ) : (
+                        draft.models.map((model) => (
+                          <div className="provider-model-row" key={model.id}>
+                            <span className="provider-model-copy">
+                              <strong>{model.id}</strong>
+                              {model.label && <small>{model.label}</small>}
+                            </span>
+                            <button
+                              type="button"
+                              className="provider-model-remove"
+                              onClick={() => removeModel(model.id)}
+                              aria-label={`移除模型 ${model.id}`}
+                              title="移除模型"
+                              disabled={saving}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
 
+                  <div className="provider-form-section">
+                    <div className="provider-section-title"><h3>高级设置</h3></div>
+                    <div className="provider-advanced-row">
+                      <label className="provider-field">
+                        <span className="provider-field-label">生图超时（秒）</span>
+                        <input
+                          className="provider-input"
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={MAX_PROVIDER_TIMEOUT_SECONDS}
+                          step={1}
+                          placeholder="留空使用全局设置"
+                          value={draft.timeoutSeconds}
+                          disabled={saving}
+                          onChange={(event) => setDraft({ ...draft, timeoutSeconds: event.target.value })}
+                        />
+                      </label>
+                      <label className="provider-field">
+                        <span className="provider-field-label">请求上限（RPM）</span>
+                        <input
+                          className="provider-input"
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={MAX_PROVIDER_RPM}
+                          step={1}
+                          value={draft.rpm}
+                          disabled={saving}
+                          onChange={(event) => setDraft({ ...draft, rpm: event.target.value })}
+                        />
+                      </label>
+                    </div>
+                  </div>
                   </div>
 
                   <div className="provider-form-footer">
-                    <div className="provider-delete-area">
-                      {!isNew && selectedProvider && (
-                        <button
-                          type="button"
-                          className="provider-delete-button"
-                          onClick={() => setDeleteTarget(selectedProvider)}
-                          disabled={saving}
-                        >
-                          <Trash2 size={14} />
-                          删除供应商
-                        </button>
-                      )}
-                    </div>
+                    {!isNew && selectedProvider && (
+                      <button
+                        type="button"
+                        className="provider-delete-button"
+                        onClick={() => setDeleteTarget(selectedProvider)}
+                        disabled={saving}
+                      >
+                        <Trash2 size={14} />
+                        删除供应商
+                      </button>
+                    )}
                     <div className="provider-save-area">
                       {isNew && (
                         <button
@@ -1201,10 +1118,10 @@ export function ProviderSettingsDialog({
                       )}
                       <button
                         type="submit"
-                        className="button button-primary provider-save-button"
+                        className="button button-primary"
                         disabled={saving || !dirty}
                       >
-                        {saving ? <Loader2 size={15} className="spin" /> : <Save size={15} />}
+                        {saving && <Loader2 size={15} className="spin" />}
                         {isNew ? "保存供应商" : "保存更改"}
                       </button>
                     </div>

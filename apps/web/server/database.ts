@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { MAX_PROVIDER_TIMEOUT_SECONDS } from "../shared/types";
 
 export class IrisDatabase {
   readonly sql: DatabaseSync;
@@ -12,9 +13,17 @@ export class IrisDatabase {
     this.sql.function("iris_lower", { deterministic: true }, (value) => String(value).toLowerCase());
     this.sql.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.transaction(() => {
-      const { user_version: version } = this.get<{ user_version: number }>("PRAGMA user_version")!;
-      if (version > 1) throw new Error("Unsupported Iris database schema version");
+      const version = this.get<{ user_version: number }>("PRAGMA user_version")?.user_version;
+      if (version === undefined || version > 2) throw new Error("Unsupported Iris database schema version");
       if (version === 0) this.sql.exec(schema);
+      if (version < 2) {
+        // Keep existing providers on API_TIMEOUT_MS until the user saves an override.
+        this.sql.exec(`
+          ALTER TABLE providers ADD COLUMN timeoutSeconds INTEGER
+            CHECK (timeoutSeconds BETWEEN 1 AND ${MAX_PROVIDER_TIMEOUT_SECONDS});
+          PRAGMA user_version = 2;
+        `);
+      }
     });
   }
 
