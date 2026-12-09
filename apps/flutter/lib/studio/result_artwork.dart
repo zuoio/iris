@@ -152,7 +152,7 @@ class _ResultFooterState extends State<_ResultFooter> {
           'reference',
           page.l('用作参考图', 'Use as reference'),
           Icons.add_photo_alternate_outlined,
-          c.busy(c.activeId) || c.hasRecovery
+          c.hasRecovery || widget.page.submitting
               ? null
               : () async {
                   final session = c.activeId;

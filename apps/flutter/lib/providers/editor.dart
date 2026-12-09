@@ -14,7 +14,8 @@ class _EditorState extends State<_Editor> {
       _key = TextEditingController(),
       _modelInput = TextEditingController(),
       _field = TextEditingController(),
-      _timeout = TextEditingController();
+      _timeout = TextEditingController(),
+      _rpm = TextEditingController();
   // Map order is the order shown in the model menu after saving.
   final _models = <String, String>{};
   static const _limit = 30;
@@ -38,6 +39,7 @@ class _EditorState extends State<_Editor> {
     _modelInput.text,
     _field.text,
     _timeout.text,
+    _rpm.text,
     _enabled,
     for (final e in _models.entries) (e.key, e.value),
   ];
@@ -58,12 +60,13 @@ class _EditorState extends State<_Editor> {
     }
     _field.text = p?.editField ?? 'image[]';
     _timeout.text = '${p?.timeoutSeconds ?? 300}';
+    _rpm.text = '${p?.rpm ?? defaultProviderRpm}';
     _initial = _values;
   }
 
   @override
   void dispose() {
-    for (final c in [_name, _url, _key, _modelInput, _field, _timeout]) {
+    for (final c in [_name, _url, _key, _modelInput, _field, _timeout, _rpm]) {
       c.dispose();
     }
     super.dispose();
@@ -203,6 +206,7 @@ class _EditorState extends State<_Editor> {
         enabled: _enabled,
         editField: _field.text,
         timeoutSeconds: int.tryParse(_timeout.text) ?? -1,
+        rpm: int.tryParse(_rpm.text.trim()) ?? -1,
       );
     });
   }
@@ -559,6 +563,17 @@ class _EditorState extends State<_Editor> {
                                 _timeout,
                                 t('总超时（秒）', 'Total timeout (seconds)'),
                                 type: TextInputType.number,
+                              ),
+                              const SizedBox(height: 12),
+                              _input(
+                                _rpm,
+                                t('每分钟请求数（RPM）', 'Requests per minute (RPM)'),
+                                type: TextInputType.number,
+                                id: 'provider-rpm',
+                                help: t(
+                                  '仅限该供应商的生图请求，默认 3（1–600）。',
+                                  'Image requests for this provider only. Default: 3 (1–600).',
+                                ),
                               ),
                               const SizedBox(height: 12),
                             ],

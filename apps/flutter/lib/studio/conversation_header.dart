@@ -150,7 +150,7 @@ class _PromptTurnState extends State<_PromptTurn> {
                 ),
                 TextButton.icon(
                   style: actionStyle,
-                  onPressed: page.c.busy(page.c.activeId) || page.c.hasRecovery
+                  onPressed: page.c.hasRecovery || page.submitting
                       ? null
                       : () => page.reset(batch),
                   icon: const Icon(Icons.replay, size: 15),

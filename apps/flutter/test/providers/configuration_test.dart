@@ -72,13 +72,31 @@ void main() {
     String url = 'https://mock.invalid/prefix/v1/images/generations/',
     String key = '',
     List<String> models = const ['image-a'],
+    int? rpm,
   }) => service.save(
     id: id,
     name: name,
     baseUrl: url,
     models: models,
     apiKey: key,
+    rpm: rpm,
   );
+  test(
+    'provider RPM defaults, enforces its range, and survives other edits',
+    () async {
+      final p = await save(key: 'mock-only');
+      expect(p.rpm, 3);
+      for (final invalid in [0, -1, maxProviderRpm + 1]) {
+        await expectLater(save(id: p.id, rpm: invalid), failure('rpmSetting'));
+      }
+      expect((await save(id: p.id, rpm: 17)).rpm, 17);
+      expect((await save(id: p.id, name: 'Renamed')).rpm, 17);
+      await service.setEnabled(p.id, false);
+      expect(service.entries.single.rpm, 17);
+      expect(store.get('providers', p.id)?['rpm'], 17);
+    },
+  );
+
   test(
     'origin-scoped credential rotation, recovery journal and replacement',
     () async {

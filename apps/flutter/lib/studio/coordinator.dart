@@ -160,16 +160,79 @@ extension StudioGeneration on StudioController {
     unawaited(protectGeneration!(false).catchError((Object _) {}));
   }
 
-  // This queue is intentionally process-local: no database scan can authorize a POST.
+  static const _rateWindow = 60000;
+
+  List<int> _recentDispatches(String providerId, int now) => [
+    for (final time
+        in (store.get(providerDispatchBucket, providerId)?['times'] as List? ??
+                const [])
+            .whereType<int>())
+      if (time > now - _rateWindow) time,
+  ]..sort();
+
+  int? _nextDispatch(ProviderConfig provider, List<int> times) =>
+      times.length < provider.rpm
+      ? null
+      : times[times.length - provider.rpm] + _rateWindow;
+
+  int? _blockedUntil(String id, int now) {
+    final row = store.get('items', id);
+    final batchId = row?['batchId'];
+    if (batchId is! String) return null;
+    final batch = store.get('batches', batchId);
+    if (batch == null) return null;
+    try {
+      final provider = _providerFor(batch);
+      return _nextDispatch(provider, _recentDispatches(provider.id, now));
+    } on StudioError {
+      // Let the worker surface an invalid provider immediately, even at quota.
+      return null;
+    }
+  }
+
+  // Database rows alone never authorize replay. Scan this process's FIFO for
+  // the first runnable item; a rate-limited provider doesn't reserve a slot.
   void _pump() {
-    while (_workers.length < 2 && _queue.isNotEmpty && !_disposed) {
-      final id = _queue.removeFirst();
+    _rateTimer?.cancel();
+    _rateTimer = null;
+    while (!_disposed &&
+        !_claiming &&
+        _workers.length < 2 &&
+        _queue.isNotEmpty) {
+      final now = dispatchNow();
+      String? candidate;
+      int? earliest;
+      for (final id in _queue) {
+        if (_workers.contains(id)) continue;
+        final wait = _localPermits.containsKey(id)
+            ? null
+            : _blockedUntil(id, now);
+        if (wait == null) {
+          candidate = id;
+          break;
+        }
+        if (earliest == null || wait < earliest) earliest = wait;
+      }
+      if (candidate == null) {
+        if (earliest != null) {
+          _rateTimer = Timer(
+            Duration(
+              milliseconds: (earliest - dispatchNow()).clamp(0, _rateWindow),
+            ),
+            _pump,
+          );
+        }
+        break;
+      }
+      final id = candidate;
       _workers.add(id);
       final permit = _localPermits.remove(id);
       if (permit != null) {
+        _queue.remove(id);
         permit.complete();
         continue;
       }
+      _claiming = true;
       unawaited(
         _work(id).whenComplete(() {
           _workers.remove(id);
@@ -182,35 +245,60 @@ extension StudioGeneration on StudioController {
   }
 
   Future<void> _work(String id) async {
-    var fallback = 'notSent';
+    var fallback = 'notSent', dequeue = true;
     try {
-      final job = await _atomic(() async {
-        final row = store.get('items', id);
-        if (row == null || row['status'] != 'queued') return null;
-        final batch = store.get('batches', row['batchId'])!;
-        _providerFor(batch);
-        for (final ref in studioRefs(batch)) {
-          await _validateRef(ref);
-        }
-        final file = await library.staging(id);
-        // Do not replace a returned result with another paid request.
-        if (store.get('images', id) != null) {
-          await _setState(id, 'success');
-          return null;
-        }
-        if (store.get('mediaWrites', id) != null || await file.exists()) {
-          await _setState(id, 'saveFailed', 'storage');
-          return null;
-        }
-        await store.put('items', id, {
-          ...row,
-          'status': 'sending',
-          'attemptId': newId(),
-          'startedAt': _now(),
+      final (StudioRow, File)? job;
+      try {
+        job = await _atomic(() async {
+          final row = store.get('items', id);
+          if (_disposed ||
+              !_queue.contains(id) ||
+              row == null ||
+              row['status'] != 'queued') {
+            return null;
+          }
+          final batch = store.get('batches', row['batchId'])!;
+          _providerFor(batch);
+          for (final ref in studioRefs(batch)) {
+            await _validateRef(ref);
+          }
+          final file = await library.staging(id);
+          // Do not replace a returned result with another paid request.
+          if (store.get('images', id) != null) {
+            await _setState(id, 'success');
+            return null;
+          }
+          if (store.get('mediaWrites', id) != null || await file.exists()) {
+            await _setState(id, 'saveFailed', 'storage');
+            return null;
+          }
+          if (_disposed) return null;
+          final provider = _providerFor(batch), now = dispatchNow();
+          final times = _recentDispatches(provider.id, now);
+          if (_nextDispatch(provider, times) != null) {
+            // Settings may have changed during reference validation. Preserve FIFO.
+            dequeue = false;
+            return null;
+          }
+          await store.batch([
+            StoreChange.put('items', id, {
+              ...row,
+              'status': 'sending',
+              'attemptId': newId(),
+              'startedAt': now,
+            }),
+            StoreChange.put(providerDispatchBucket, provider.id, {
+              'times': [...times, now],
+            }),
+          ]);
+          return (batch, file);
         });
-        return (batch, file);
-      });
-      if (job == null) return;
+      } finally {
+        if (dequeue) _queue.remove(id);
+        _claiming = false;
+        _pump();
+      }
+      if (job == null || _disposed) return;
       final (batch, file) = job;
       fallback = 'uncertain';
       final staged = await providers.generate(

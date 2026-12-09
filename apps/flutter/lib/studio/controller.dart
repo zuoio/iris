@@ -43,11 +43,21 @@ class StudioController extends ChangeNotifier {
     this.providers,
     this.library, {
     this.protectGeneration,
+    this.dispatchNow = _now,
   }) {
     activeId = _newComposerId();
-    store.addListener(_changed);
+    store.addListener(_storeChanged);
   }
   final Future<void> Function(bool active)? protectGeneration;
+  final int Function() dispatchNow;
+  bool _claiming = false;
+  Timer? _rateTimer;
+
+  void _storeChanged() {
+    _changed();
+    if (_rateTimer != null) _pump();
+  }
+
   Future<void>? _backgroundStart;
   int _backgroundPreparations = 0;
   final IrisStore store;
@@ -294,7 +304,6 @@ class StudioController extends ChangeNotifier {
 
   void _editable(String target) {
     if (activeId != target) throw const StudioError('draftChanged');
-    if (busy(target)) throw const StudioError('busy');
     if (hasRecovery) throw const StudioError('protectedDraft');
   }
 
@@ -477,12 +486,13 @@ class StudioController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _rateTimer?.cancel();
     _releaseBackgroundIfIdle();
     for (final permit in _localPermits.values) {
       permit.completeError(const StudioError('busy'));
     }
     _localPermits.clear();
-    store.removeListener(_changed);
+    store.removeListener(_storeChanged);
     super.dispose();
   }
 }

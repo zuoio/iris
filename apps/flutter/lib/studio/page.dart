@@ -595,7 +595,7 @@ class _StudioPageState extends State<StudioPage> {
 
   Widget _notices() {
     final refs = c.references;
-    final editable = !c.busy(c.activeId) && !c.hasRecovery && !submitting;
+    final editable = !c.hasRecovery && !submitting;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -684,11 +684,8 @@ class _StudioPageState extends State<StudioPage> {
     final s = c.settings,
         refs = c.references,
         cs = Theme.of(context).colorScheme;
-    final busy = c.busy(c.activeId),
-        editable = !busy && !c.hasRecovery && !submitting;
-    final sendLabel = busy
-        ? l('本会话正在处理', 'Session in progress')
-        : l('生成 ${s['count']} 张', 'Generate ${s['count']}');
+    final editable = !c.hasRecovery && !submitting;
+    final sendLabel = l('生成 ${s['count']} 张', 'Generate ${s['count']}');
     final canSend =
         editable &&
         !picking &&
