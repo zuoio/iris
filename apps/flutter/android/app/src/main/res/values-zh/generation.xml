@@ -1,0 +1,4 @@
+<resources>
+    <string name="generation_notification_title">Iris 生图任务</string>
+    <string name="generation_notification_body">Iris 在后台继续处理生图队列。</string>
+</resources>

@@ -247,6 +247,30 @@ void main() {
   }
 
   test(
+    'background startup failure preserves the draft without sending',
+    () async {
+      c.dispose();
+      final protection = <bool>[];
+      c = StudioController(
+        db,
+        provider,
+        media,
+        protectGeneration: (active) async {
+          protection.add(active);
+          if (active) throw StateError('simulated service launch rejection');
+        },
+      );
+      await c.initialize();
+      await c.setPrompt('keep this prompt');
+      await expectLater(c.submit(), code('backgroundUnavailable'));
+      expect(c.prompt, 'keep this prompt');
+      expect(db.all('items'), isEmpty);
+      expect(provider.calls, isEmpty);
+      expect(protection, [true, false]);
+    },
+  );
+
+  test(
     'new title uses the first 15 graphemes of the single-line prompt',
     () async {
       const prompt = '  春日\r\n Iris\t工作室e\u0301海边👩🏽‍🎨余下的文字  ';

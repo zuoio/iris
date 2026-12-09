@@ -4,7 +4,7 @@
 # Flutter/Pub/Gradle/Android SDK caches (works offline; do not fetch dependencies here).
 # No pub get, normal app launch, key events, screenshots, logcat, backup or pm clear.
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidatePattern('^emulator-[0-9]+$')][string]$Serial, [switch]$RunFixture)
+param([Parameter(Mandatory)][ValidatePattern('^emulator-[0-9]+$')][string]$Serial, [switch]$RunFixture, [switch]$Background)
 $ErrorActionPreference = 'Stop'
 if (!$RunFixture) { throw 'Opt in with -RunFixture on a disposable emulator.' }
 $root = Split-Path $PSScriptRoot -Parent
@@ -44,6 +44,7 @@ $fixture = "files/probe-$id"
 $init = Join-Path ([IO.Path]::GetTempPath()) "iris-qa-$id.gradle"
 $apk = Join-Path ([IO.Path]::GetTempPath()) "iris-qa-$id.apk"
 $installed = $false
+$screenOff = $false
 function Require-Home {
     $resolved = Device @('shell','cmd','package','resolve-activity','--brief','--user','0','-a','android.intent.action.MAIN','-c','android.intent.category.HOME')
     if ($resolved -notmatch '(?m)^([\w.]+)/[\w.]+$') { throw 'Cannot identify emulator launcher.' }
@@ -76,6 +77,9 @@ try {
     }
 "@ | Set-Content -LiteralPath $init -Encoding ascii
     $define = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("IRIS_INTERRUPTION_RUN=$id"))
+    if ($Background) {
+        $define += ',' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('IRIS_BACKGROUND_RUN=true'))
+    }
     # Offline Gradle does not configure child Dart processes (analytics / asset hooks).
     $buildEnv = @{ FLUTTER_SUPPRESS_ANALYTICS='true'; DART_SUPPRESS_ANALYTICS='true'; HTTP_PROXY='http://127.0.0.1:1'; HTTPS_PROXY='http://127.0.0.1:1'; NO_PROXY='localhost,127.0.0.1,::1' }
     $oldEnv = @{}
@@ -100,6 +104,31 @@ try {
     if ((Device @('install','--user','0',$apk)) -notmatch '(?m)^Success$') { throw 'QA install failed.' }
     $installed = $true
     Device @('shell','am','start','--user','0','-n',$activity) | Out-Null
+    if ($Background) {
+        Wait-Marker ready-1
+        Wait-Marker ready-2
+        function Foreground-Service {
+            (Device @('shell','dumpsys','activity','services',"$pkg/com.example.iris_mobile.GenerationService")) -match 'isForeground=true'
+        }
+        if (!(Foreground-Service)) { throw 'Generation foreground service not active.' }
+        Device @('shell','input','keyevent','KEYCODE_HOME') | Out-Null
+        Start-Sleep -Seconds 2
+        Require-Home
+        Device @('shell','run-as',$pkg,'touch',"$fixture/release-1") | Out-Null
+        Wait-Marker saved-1
+        Device @('shell','input','keyevent','KEYCODE_SLEEP') | Out-Null
+        $screenOff = $true
+        Start-Sleep -Seconds 2
+        if ((Device @('shell','dumpsys power | grep -m 1 mWakefulness=')) -notmatch 'Asleep|Dozing') {
+            throw 'Display did not go to sleep.'
+        }
+        Device @('shell','run-as',$pkg,'touch',"$fixture/release-2") | Out-Null
+        Wait-Marker pass
+        Start-Sleep -Seconds 2
+        if (Foreground-Service) { throw 'Generation service left running after the queue emptied.' }
+        Write-Output 'PASS: both images saved after Home and screen-off; foreground service released.'
+        return
+    }
     Wait-Marker ready
     if ((Device @('shell','run-as',$pkg,'cat',"$fixture/posts")) -cne 'P') { throw 'Expected one fixture POST.' }
     Device @('shell','am','force-stop','--user','0',$pkg) | Out-Null
@@ -109,7 +138,10 @@ try {
         (Device @('shell','run-as',$pkg,'cat',"$fixture/posts")) -cne 'P') { throw 'Recovery evidence mismatch.' }
     Write-Output 'PASS: interrupted attempt recovered as uncertain; one POST across both launches.'
 } finally {
-    try { if ($installed) { Device @('uninstall',$pkg) | Out-Null } }
+    try {
+        if ($screenOff) { Device @('shell','input','keyevent','KEYCODE_WAKEUP') | Out-Null }
+        if ($installed) { Device @('uninstall',$pkg) | Out-Null }
+    }
     finally {
         foreach ($file in @($init,$apk)) {
             if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }

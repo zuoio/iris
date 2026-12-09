@@ -14,6 +14,10 @@ part of 'controller.dart';
     'Restore or discard the saved draft first.',
   ),
   'draftChanged' => ('当前草稿已更改，请重新操作。', 'The active draft changed. Try again.'),
+  'backgroundUnavailable' => (
+    'Android 无法启动后台生图服务。回到创作台后重试；这次请求尚未发送。',
+    'Android could not start the background service. Return to Studio and try again. The request was not sent.',
+  ),
   'busy' => ('任务正在处理中。', 'A task is already in progress.'),
   'provider' => (
     '原供应商或模型不可用，请检查供应商设置。',

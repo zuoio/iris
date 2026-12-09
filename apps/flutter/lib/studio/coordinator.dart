@@ -32,9 +32,6 @@ extension StudioGeneration on StudioController {
       }
       final options = settings, refs = references;
       if (refs.length > 4) throw const StudioError('refLimit');
-      for (final ref in refs) {
-        await _validateRef(ref);
-      }
       final provider = _providerFor(options), batchId = newId(), now = _now();
       final count = options['count'] as int;
       if (count < 1 || count > 4) throw const StudioError('settings');
@@ -54,29 +51,33 @@ extension StudioGeneration on StudioController {
         'size': studioSize(options['ratio'], options['resolution']),
       };
       final ids = List.generate(count, (_) => newId());
-      await store.batch([
-        StoreChange.put('sessions', target, {
-          ...?session,
-          'id': target,
-          if (session == null) 'title': _initialSessionTitle(text),
-          'createdAt': session?['createdAt'] ?? now,
-          'updatedAt': now,
-          'sequence': sequence,
-        }),
-        StoreChange.put('batches', batchId, batch),
-        for (var i = 0; i < count; i++)
-          StoreChange.put('items', ids[i], {
-            'id': ids[i],
-            'sessionId': target,
-            'batchId': batchId,
-            'index': i,
-            'status': 'queued',
+      await _withBackgroundWork(() async {
+        for (final ref in refs) {
+          await _validateRef(ref);
+        }
+        await store.batch([
+          StoreChange.put('sessions', target, {
+            ...?session,
+            'id': target,
+            if (session == null) 'title': _initialSessionTitle(text),
+            'createdAt': session?['createdAt'] ?? now,
+            'updatedAt': now,
+            'sequence': sequence,
           }),
-        StoreChange.remove('drafts', slot),
-        StoreChange.put('studio', 'settings', options),
-      ]);
+          StoreChange.put('batches', batchId, batch),
+          for (var i = 0; i < count; i++)
+            StoreChange.put('items', ids[i], {
+              'id': ids[i],
+              'sessionId': target,
+              'batchId': batchId,
+              'index': i,
+              'status': 'queued',
+            }),
+          StoreChange.remove('drafts', slot),
+          StoreChange.put('studio', 'settings', options),
+        ]);
+      }, () => _queue.addAll(ids));
       editorVersion++;
-      _queue.addAll(ids);
       _changed();
       _pump();
     });
@@ -103,24 +104,61 @@ extension StudioGeneration on StudioController {
         throw const StudioError('draftChanged');
       }
       _providerFor(batch);
-      for (final ref in studioRefs(batch)) {
-        await _validateRef(ref);
-      }
-      await store.put('items', id, {
-        ...row,
-        'status': 'queued',
-        'startedAt': null,
-        'attemptId': null,
-        'error': null,
-        'endedAt': null,
-      });
+      await _withBackgroundWork(() async {
+        for (final ref in studioRefs(batch)) {
+          await _validateRef(ref);
+        }
+        await store.put('items', id, {
+          ...row,
+          'status': 'queued',
+          'startedAt': null,
+          'attemptId': null,
+          'error': null,
+          'endedAt': null,
+        });
+      }, () => _queue.add(id));
       _writeFailures.remove(id);
       _diagnostics.remove(id);
-      _queue.add(id);
       _pump();
       _changed();
     },
   );
+
+  // Keep the service across idle RPM waits as well as active transfers. Starting
+  // it at the UI action (not from a worker) avoids background launch restrictions.
+  Future<void> _withBackgroundWork(
+    Future<void> Function() persist,
+    void Function() enqueue,
+  ) async {
+    _backgroundPreparations++;
+    try {
+      final protect = protectGeneration;
+      if (protect != null) {
+        try {
+          await (_backgroundStart ??= protect(true));
+        } catch (_) {
+          throw const StudioError('backgroundUnavailable');
+        }
+      }
+      if (_disposed) throw const StudioError('busy');
+      await persist();
+      enqueue();
+    } finally {
+      _backgroundPreparations--;
+      _releaseBackgroundIfIdle();
+    }
+  }
+
+  void _releaseBackgroundIfIdle() {
+    if (_backgroundStart == null ||
+        _backgroundPreparations != 0 ||
+        (!_disposed && (_queue.isNotEmpty || _workers.isNotEmpty))) {
+      return;
+    }
+    _backgroundStart = null;
+    // Android also stops the service when the engine is torn down.
+    unawaited(protectGeneration!(false).catchError((Object _) {}));
+  }
 
   // This queue is intentionally process-local: no database scan can authorize a POST.
   void _pump() {
@@ -140,6 +178,7 @@ extension StudioGeneration on StudioController {
         }),
       );
     }
+    _releaseBackgroundIfIdle();
   }
 
   Future<void> _work(String id) async {
@@ -298,11 +337,12 @@ extension StudioGeneration on StudioController {
 
   // Saving/decoding and download-only retries consume the same bounded budget
   // as generation, but are never routed through generate().
-  Future<void> _reserveLocal(String id) {
-    if (_disposed) throw const StudioError('busy');
+  Future<void> _reserveLocal(String id) async {
     final ticket = Completer<void>();
-    _localPermits[id] = ticket;
-    _queue.add(id);
+    await _withBackgroundWork(() async {}, () {
+      _localPermits[id] = ticket;
+      _queue.add(id);
+    });
     _pump();
     _changed();
     return ticket.future;
@@ -470,6 +510,7 @@ extension StudioGeneration on StudioController {
       activeId = history.firstOrNull?['id'] ?? _newComposerId();
       editorVersion++;
     }
+    _pump();
     _changed();
   });
 }

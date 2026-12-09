@@ -1,0 +1,4 @@
+<resources>
+    <string name="generation_notification_title">Iris image generation</string>
+    <string name="generation_notification_body">Queued images continue while Iris is in the background.</string>
+</resources>

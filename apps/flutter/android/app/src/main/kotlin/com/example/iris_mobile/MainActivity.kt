@@ -21,17 +21,21 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private data class Request(val source: File, val name: String, val mime: String, val result: MethodChannel.Result)
     private val io = Executors.newSingleThreadExecutor()
+    private var generationChannel: MethodChannel? = null
     private var channel: MethodChannel? = null
     private var pending: Request? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        generationChannel = GenerationService.connect(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "iris/media").also {
             it.setMethodCallHandler(::handle)
         }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        generationChannel?.setMethodCallHandler(null)
+        GenerationService.stop(applicationContext)
         channel?.setMethodCallHandler(null)
         pending?.result?.error("interrupted", "操作已中断，请重试。", null)
         pending = null

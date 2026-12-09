@@ -38,10 +38,18 @@ const _busyStates = {'queued', 'sending', 'saving', 'downloading'};
 int _now() => DateTime.now().millisecondsSinceEpoch;
 
 class StudioController extends ChangeNotifier {
-  StudioController(this.store, this.providers, this.library) {
+  StudioController(
+    this.store,
+    this.providers,
+    this.library, {
+    this.protectGeneration,
+  }) {
     activeId = _newComposerId();
     store.addListener(_changed);
   }
+  final Future<void> Function(bool active)? protectGeneration;
+  Future<void>? _backgroundStart;
+  int _backgroundPreparations = 0;
   final IrisStore store;
   final ProviderService providers;
   final MediaLibrary library;
@@ -469,6 +477,7 @@ class StudioController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _releaseBackgroundIfIdle();
     for (final permit in _localPermits.values) {
       permit.completeError(const StudioError('busy'));
     }
