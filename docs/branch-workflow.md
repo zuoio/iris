@@ -30,3 +30,5 @@ git switch -c web/retry-generation origin/main
 ## 发布
 
 只在确实需要标记交付版本时打 Tag，指向已构建并验证的交付物对应的提交。Web 与 Android 可分别使用 `web-vX.Y.Z` 和 `android-vX.Y.Z`，不要求同步发布。Android 发布前另行构建并验证 APK；Flutter CI 通过不代表 APK 已构建。普通开发合并不必打 Tag，也不需要发布分支。
+
+两端使用同一版本号且同步交付时，可用一个 `vX.Y.Z` Tag 和一份 GitHub Release，分别附上同一提交构建的 Web 预构建包和 Android APK。这不改变两端可以独立发布的规则。
