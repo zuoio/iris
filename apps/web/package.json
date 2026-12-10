@@ -1,7 +1,7 @@
 {
   "name": "iris-image-studio",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "A local-first GPT Image studio built with React, TypeScript and Express.",
   "scripts": {
