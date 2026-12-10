@@ -44,7 +44,14 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   const success = (res) => reply(res, 200, { data: [{ b64_json: png.toString("base64") }] });
   const calls = [];
   const held = new Map();
+  const downloads = [];
   const mock = createServer(async (req, res) => {
+    if (req.url === "/slow-download.png") {
+      downloads.push(req.headers.authorization);
+      res.writeHead(200, { "Content-Type": "image/png" });
+      res.write(png.subarray(0, 8)); // Leave the body incomplete after sending response headers.
+      return;
+    }
     if (req.url.endsWith("/probe-failure/models")) {
       return reply(res, 401, { error: { message: `Unauthorized ${key}` } });
     }
@@ -57,6 +64,18 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
     const text = req.url.endsWith("/edits") ? "edit" : JSON.parse(body).prompt;
     calls.push({ url: req.url, text, body, authorization: req.headers.authorization });
     if (text.startsWith("hold")) return held.set(text, res);
+    if (text === "slow-response") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.write('{"data":');
+      return;
+    }
+    if (text === "slow-download") {
+      return reply(res, 200, { data: [{ url: `http://${host}:${mock.address().port}/slow-download.png` }] });
+    }
+    if (text === "use-default-timeout") {
+      await delay(1250);
+      return success(res);
+    }
     if (text === "bad-key" && calls.filter((call) => call.text === text).length === 1) {
       return reply(res, 401, { error: { message: `Unauthorized ${key}` } });
     }
@@ -128,6 +147,14 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   await start();
   const { providers: [a] } = await api("/api/providers", 200);
   assert.equal(a.rpm, 3);
+  assert.equal(a.timeoutSeconds, null);
+  await stop();
+  const v1 = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  // Recreate the previous schema with populated provider and media tables.
+  v1.exec("ALTER TABLE providers DROP COLUMN timeoutSeconds; PRAGMA user_version = 1");
+  v1.close();
+  await start();
+  assert.deepEqual((await api("/api/providers", 200)).providers, [a]);
   const { items: [imported] } = await api("/api/images?favorite=1&q=" + encodeURIComponent("雪中"), 200);
   assert.equal(imported.references[0].id, legacyReference.id);
   assert.equal((await fetch(`${base}${imported.url}`)).status, 200);
@@ -226,5 +253,36 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   assert.equal((await assistant("one")).items[1].image.providerName, a.name);
   assert.ok(!(await api("/api/providers", 200)).providers.some(({ id }) => id === a.id));
   assert.equal(JSON.parse(await readFile(path.join(dir, "providers.json"), "utf8"))[0].id, a.id);
+  const timeoutProviderInput = {
+    name: "超时测试", baseUrl: `${mockUrl}/timeout`, rpm: 10, apiKey: key, models: [{ id: model }],
+  };
+  for (const timeoutSeconds of [0, 901, 1.5, "1"]) {
+    const invalid = await api("/api/providers", 400, { method: "POST", body: { ...timeoutProviderInput, timeoutSeconds } });
+    assert.equal(invalid.error.code, "INVALID_PROVIDER_TIMEOUT");
+  }
+  const { provider: timed } = await api("/api/providers", 201, { method: "POST", body: { ...timeoutProviderInput, timeoutSeconds: 1 } });
+  assert.equal(timed.timeoutSeconds, 1);
+  const providerUrl = `/api/providers/${timed.id}`;
+  const unchanged = await api(providerUrl, 200, { method: "PATCH", body: timeoutProviderInput });
+  assert.equal(unchanged.provider.timeoutSeconds, 1, "omitting the field preserves the override");
+  await stop();
+  await start();
+  const afterRestart = (await api("/api/providers", 200)).providers.find(({ id }) => id === timed.id);
+  assert.equal(afterRestart.timeoutSeconds, 1);
+  assert.ok(!JSON.stringify(await api("/api/config", 200)).includes("timeoutSeconds"));
+  await submit("response-timeout", timed.id, { prompt: "slow-response" });
+  await submit("download-timeout", timed.id, { prompt: "slow-download" });
+  await waitStatus("response-timeout", "error");
+  await waitStatus("download-timeout", "error");
+  assert.match((await assistant("response-timeout")).items[0].error.message, /^图像服务响应超时/);
+  assert.match((await assistant("download-timeout")).items[0].error.message, /^下载生成图片超时/);
+  assert.equal(calls.filter(({ text }) => text === "slow-response").length, 1);
+  assert.equal(calls.filter(({ text }) => text === "slow-download").length, 1);
+  assert.deepEqual(downloads, [undefined], "result downloads do not reuse provider credentials");
+
+  const cleared = await api(providerUrl, 200, { method: "PATCH", body: { ...timeoutProviderInput, timeoutSeconds: null } });
+  assert.equal(cleared.provider.timeoutSeconds, null);
+  await submit("use-default-timeout", timed.id, { prompt: "use-default-timeout" });
+  await waitStatus("use-default-timeout", "done");
   assert.ok(!logs.includes(key));
 });

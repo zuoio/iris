@@ -14,6 +14,7 @@ export interface ProviderSummary {
   apiFormat: ApiFormat;
   enabled: boolean;
   rpm: number;
+  timeoutSeconds: number | null;
   hasApiKey: boolean;
   keyHint?: string;
   models: ProviderModel[];
@@ -27,6 +28,8 @@ export interface ProviderInput {
   apiFormat?: ApiFormat;
   enabled?: boolean;
   rpm?: number;
+  /** Omit to keep the current value; null inherits the server default. */
+  timeoutSeconds?: number | null;
   apiKey?: string;
   clearApiKey?: boolean;
   models: ProviderModel[];
@@ -157,6 +160,7 @@ export interface ActiveGeneration {
 
 export const DEFAULT_PROVIDER_RPM = 3;
 export const MAX_PROVIDER_RPM = 600;
+export const MAX_PROVIDER_TIMEOUT_SECONDS = 900;
 
 export interface UploadReferencesResponse {
   references: ImageReference[];

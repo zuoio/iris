@@ -83,24 +83,24 @@ function toUpstreamError(status: number, body: { message?: string; code?: string
   return new AppError(502, "UPSTREAM_ERROR", "图像服务暂时不可用，请稍后重试。", detail);
 }
 
-async function downloadResult(url: string): Promise<Buffer> {
-  let response: Response;
+async function downloadResult(url: string, timeoutMs: number): Promise<Buffer> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let arrayBuffer: ArrayBuffer;
   try {
-    response = await fetch(url, {
-      signal: AbortSignal.timeout(serverConfig.apiTimeoutMs),
-    });
-  } catch (error) {
-    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-      throw new AppError(504, "UPSTREAM_TIMEOUT", "下载生成图片超时，请稍后重试。");
+    const response = await fetch(url, { signal });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new AppError(502, "UPSTREAM_DOWNLOAD_FAILED", "无法下载图像服务返回的图片。");
     }
+    arrayBuffer = await response.arrayBuffer();
+  } catch (error) {
+    if (signal.aborted) {
+      throw new AppError(504, "UPSTREAM_TIMEOUT", "下载生成图片超时，可在供应商的高级设置中调整超时时间。");
+    }
+    if (error instanceof AppError) throw error;
     throw new AppError(502, "UPSTREAM_DOWNLOAD_FAILED", "无法下载图像服务返回的图片。");
   }
 
-  if (!response.ok) {
-    throw new AppError(502, "UPSTREAM_DOWNLOAD_FAILED", "无法下载图像服务返回的图片。");
-  }
-
-  const arrayBuffer = await response.arrayBuffer();
   if (arrayBuffer.byteLength === 0) {
     throw new AppError(502, "EMPTY_UPSTREAM_IMAGE", "图像服务返回了空文件。");
   }
@@ -147,39 +147,38 @@ export async function requestImage(
     });
   }
 
-  let response: Response;
+  const timeoutSeconds = provider.provider.timeoutSeconds;
+  const timeoutMs = timeoutSeconds === null ? serverConfig.apiTimeoutMs : timeoutSeconds * 1000;
+  const signal = AbortSignal.timeout(timeoutMs);
+  let responseText: string;
   try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body,
-      signal: AbortSignal.timeout(serverConfig.apiTimeoutMs),
-    });
-  } catch (error) {
-    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-      throw new AppError(504, "UPSTREAM_TIMEOUT", "图像服务响应超时，请稍后重试。");
+    const response = await fetch(endpoint, { method: "POST", headers, body, signal });
+    if (!response.ok) {
+      const text = await response.text().catch(() => {
+        signal.throwIfAborted();
+        return "";
+      });
+      throw toUpstreamError(response.status, parseErrorBody(text, provider.apiKey));
     }
+
+    // Some compatible gateways return the image bytes directly instead of JSON.
+    if (response.headers.get("content-type")?.toLowerCase().startsWith("image/")) {
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength === 0) {
+        throw new AppError(502, "EMPTY_UPSTREAM_IMAGE", "图像服务返回了空文件。");
+      }
+      return { buffer: Buffer.from(bytes) };
+    }
+    responseText = await response.text();
+  } catch (error) {
+    if (signal.aborted) {
+      throw new AppError(504, "UPSTREAM_TIMEOUT", "图像服务响应超时，可在供应商的高级设置中调整超时时间。");
+    }
+    if (error instanceof AppError) throw error;
     const reason = error instanceof Error ? cleanDetail(error.message, provider.apiKey) : undefined;
     throw new AppError(502, "UPSTREAM_UNREACHABLE", "无法连接图像服务，请检查网络与接口地址。", reason);
   }
 
-  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw toUpstreamError(response.status, parseErrorBody(text, provider.apiKey));
-  }
-
-  // Some compatible gateways return the image bytes directly instead of JSON.
-  if (contentType.startsWith("image/")) {
-    const arrayBuffer = await response.arrayBuffer();
-    if (arrayBuffer.byteLength === 0) {
-      throw new AppError(502, "EMPTY_UPSTREAM_IMAGE", "图像服务返回了空文件。");
-    }
-    return { buffer: Buffer.from(arrayBuffer) };
-  }
-
-  const responseText = await response.text();
   let payload: {
     data?: Array<{ b64_json?: string; url?: string; revised_prompt?: string }>;
     error?: { message?: string; code?: string };
@@ -219,7 +218,7 @@ export async function requestImage(
       throw new AppError(502, "EMPTY_UPSTREAM_IMAGE", "图像服务返回了空文件。");
     }
   } else if (item.url) {
-    buffer = await downloadResult(item.url);
+    buffer = await downloadResult(item.url, timeoutMs);
   } else {
     throw new AppError(502, "EMPTY_UPSTREAM_IMAGE", "图像服务返回的数据中没有图片。");
   }

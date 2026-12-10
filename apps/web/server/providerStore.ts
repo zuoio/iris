@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { DEFAULT_PROVIDER_RPM, MAX_PROVIDER_RPM } from "../shared/types";
+import { DEFAULT_PROVIDER_RPM, MAX_PROVIDER_RPM, MAX_PROVIDER_TIMEOUT_SECONDS } from "../shared/types";
 import { IrisDatabase, readLegacyArray } from "./database";
 import { serverConfig } from "./config";
 import { AppError } from "./errors";
@@ -20,6 +20,7 @@ interface StoredProvider {
   apiFormat: ApiFormat;
   enabled: boolean;
   rpm: number;
+  timeoutSeconds: number | null;
   apiKey: string;
   models: ProviderModel[];
   createdAt: string;
@@ -144,6 +145,7 @@ function toSummary(provider: StoredProvider): ProviderSummary {
     apiFormat: provider.apiFormat,
     enabled: provider.enabled,
     rpm: provider.rpm,
+    timeoutSeconds: provider.timeoutSeconds,
     hasApiKey: Boolean(provider.apiKey),
     keyHint: keyHint(provider.apiKey),
     models: provider.models.map((model) => ({ ...model })),
@@ -155,6 +157,14 @@ function toSummary(provider: StoredProvider): ProviderSummary {
 function normalizeRpm(value: unknown): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_PROVIDER_RPM) {
     throw new AppError(400, "INVALID_RPM", `每分钟请求数须为 1–${MAX_PROVIDER_RPM} 的整数。`);
+  }
+  return value;
+}
+
+function normalizeTimeoutSeconds(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_PROVIDER_TIMEOUT_SECONDS) {
+    throw new AppError(400, "INVALID_PROVIDER_TIMEOUT", `超时时间须为 1–${MAX_PROVIDER_TIMEOUT_SECONDS} 秒的整数，或留空使用全局设置。`);
   }
   return value;
 }
@@ -188,6 +198,7 @@ function parseStoredProviders(parsed: unknown[]): StoredProvider[] {
       apiFormat: "openai-images",
       enabled: value.enabled !== false,
       rpm: value.rpm === undefined ? DEFAULT_PROVIDER_RPM : normalizeRpm(value.rpm),
+      timeoutSeconds: value.timeoutSeconds === undefined ? null : normalizeTimeoutSeconds(value.timeoutSeconds),
       apiKey: typeof value.apiKey === "string" ? value.apiKey : "",
       models,
       createdAt: value.createdAt,
@@ -213,12 +224,12 @@ export class ProviderStore {
   }
 
   private writeProvider(provider: StoredProvider): void {
-    this.db.run(`INSERT INTO providers (id, name, baseUrl, apiFormat, enabled, apiKey, rpm, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,
+    this.db.run(`INSERT INTO providers (id, name, baseUrl, apiFormat, enabled, apiKey, rpm, timeoutSeconds, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,
       baseUrl=excluded.baseUrl, apiFormat=excluded.apiFormat, enabled=excluded.enabled,
-      apiKey=excluded.apiKey, rpm=excluded.rpm, updatedAt=excluded.updatedAt`,
+      apiKey=excluded.apiKey, rpm=excluded.rpm, timeoutSeconds=excluded.timeoutSeconds, updatedAt=excluded.updatedAt`,
     provider.id, provider.name, provider.baseUrl, provider.apiFormat, Number(provider.enabled),
-    provider.apiKey, provider.rpm, provider.createdAt, provider.updatedAt);
+    provider.apiKey, provider.rpm, provider.timeoutSeconds, provider.createdAt, provider.updatedAt);
     this.db.run("DELETE FROM provider_models WHERE providerId = ?", provider.id);
     provider.models.forEach((model, position) => this.db.run(
       "INSERT INTO provider_models VALUES (?, ?, ?, ?)", provider.id, model.id, model.label ?? null, position,
@@ -233,7 +244,8 @@ export class ProviderStore {
         const now = new Date().toISOString();
         this.writeProvider({
           id: randomUUID(), name: serverConfig.seed.name, baseUrl: serverConfig.seed.baseUrl,
-          apiFormat: "openai-images", enabled: true, rpm: DEFAULT_PROVIDER_RPM, apiKey: serverConfig.seed.apiKey,
+          apiFormat: "openai-images", enabled: true, rpm: DEFAULT_PROVIDER_RPM, timeoutSeconds: null,
+          apiKey: serverConfig.seed.apiKey,
           models: serverConfig.seed.models.map((model) => ({ ...model })), createdAt: now, updatedAt: now,
         });
         console.info("[providers] seeded initial provider from .env");
@@ -374,6 +386,9 @@ export class ProviderStore {
     }
 
     const rpm = input.rpm === undefined ? (existing?.rpm ?? DEFAULT_PROVIDER_RPM) : normalizeRpm(input.rpm);
-    return { name, baseUrl, apiFormat, enabled, models, apiKey, rpm };
+    const timeoutSeconds = input.timeoutSeconds === undefined
+      ? (existing?.timeoutSeconds ?? null)
+      : normalizeTimeoutSeconds(input.timeoutSeconds);
+    return { name, baseUrl, apiFormat, enabled, models, apiKey, rpm, timeoutSeconds };
   }
 }
