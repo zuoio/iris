@@ -1,14 +1,15 @@
 import {
-  DEFAULT_CREATIVE_SETTINGS, GALLERY_PAGE_SIZE, invalidPlaceholder, isMaterialCategory, MATERIAL_DESCRIPTION_LIMIT,
+  DEFAULT_CREATIVE_SETTINGS, GALLERY_FACETS, GALLERY_PAGE_SIZE, GALLERY_VIEW_ORDER, invalidPlaceholder, isMaterialCategory, MATERIAL_DESCRIPTION_LIMIT,
   MAX_CREATIVE_ITEMS, renderGalleryPrompt, STYLE_LIMIT, TEMPLATE_LIMIT,
 } from "../shared/gallery";
 import {
   MATERIAL_CATEGORIES, type CreativeSettings, type GalleryDraft, type GalleryMaterial,
-  type GalleryMaterialsResponse, type ImageReference, type MaterialCategory,
+  type GalleryFilterOptions, type GalleryFilters, type GalleryMaterialGroup, type GalleryMaterialsResponse,
+  type ImageReference, type MaterialCategory, type PoseImageKind,
 } from "../shared/types";
 import type { IrisDatabase } from "./database";
 import { AppError } from "./errors";
-import { downloadGalleryImage, type BuiltinCatalog, type BuiltinMaterial } from "./galleryCatalog";
+import { downloadGalleryImage, type BuiltinCatalog, type BuiltinMaterial, type CatalogMaterial } from "./galleryCatalog";
 import type { LibraryStore } from "./store";
 
 type LocalMaterial = Pick<GalleryMaterial, "id" | "category" | "name" | "description">;
@@ -28,18 +29,50 @@ export class GalleryStore {
 
   private localMaterial(row: LocalMaterial): GalleryMaterial | undefined {
     const reference = this.library.getReference(row.id);
-    return reference && { ...row, source: "local", thumbnailUrl: reference.url };
+    return reference && { ...row, source: "local", thumbnailUrl: reference.url, originalUrl: reference.url };
   }
 
-  list(category: MaterialCategory, q: string, localOnly: boolean, showSensitive: boolean, offset: number): GalleryMaterialsResponse {
+  list({ category, q, localOnly, offset, filters, poseImage }: {
+    category: MaterialCategory; q: string; localOnly: boolean; offset: number; filters: GalleryFilters; poseImage: PoseImageKind;
+  }): GalleryMaterialsResponse {
     const rows = this.db.all<LocalMaterial>(`SELECT m.* FROM gallery_materials m JOIN image_references r ON r.id = m.id
       WHERE m.category = ? ORDER BY r.createdAt DESC, m.id`, category);
-    const locals = rows.flatMap((row) => { const material = this.localMaterial(row); return material ? [material] : []; });
-    const matches = (material: GalleryMaterial) => material.category === category && (showSensitive || !material.sensitive)
-      && `${material.name}\n${material.description}`.toLowerCase().includes(q.toLowerCase());
-    const all = localOnly ? locals : [...locals, ...Array.from(this.catalog.entries.values(), ({ material }) => material)];
-    const filtered = all.filter(matches);
-    return { materials: filtered.slice(offset, offset + GALLERY_PAGE_SIZE), total: filtered.length, builtinStatus: this.catalog.status };
+    const entries: CatalogMaterial[] = rows.flatMap((row) => {
+      const material = this.localMaterial(row);
+      return material ? [{ material, groupId: material.id, groupName: material.name, facets: {}, searchText: "" }] : [];
+    });
+    if (!localOnly) {
+      for (const entry of this.catalog.entries.values()) if (entry.material.category === category) entries.push(entry);
+    }
+
+    const byGroup = new Map<string, CatalogMaterial[]>();
+    for (const entry of entries) {
+      const current = byGroup.get(entry.groupId);
+      if (current) current.push(entry);
+      else byGroup.set(entry.groupId, [entry]);
+    }
+    const viewRank = (name?: string) => {
+      const index = (GALLERY_VIEW_ORDER as readonly string[]).indexOf(name ?? "");
+      return index < 0 ? GALLERY_VIEW_ORDER.length : index;
+    };
+    const inMode = (entry: CatalogMaterial) => category !== "pose" || (entry.material.poseImage ?? "model") === poseImage;
+    const query = q.toLowerCase();
+    const matches = (entry: CatalogMaterial) => inMode(entry)
+      && GALLERY_FACETS[category].every((key) => !filters[key] || entry.facets[key]?.some((value) => value === filters[key]))
+      && `${entry.material.name} ${entry.material.description} ${entry.searchText}`.toLowerCase().includes(query);
+    const options: GalleryFilterOptions = {};
+    for (const key of GALLERY_FACETS[category]) {
+      const values = [...new Set(entries.filter(inMode).flatMap((entry) => entry.facets[key] ?? []).filter(Boolean))];
+      values.sort((a, b) => (key === "view" ? viewRank(a) - viewRank(b) : 0) || a.localeCompare(b, "zh-CN"));
+      options[key] = values;
+    }
+    const choices: GalleryMaterialGroup[] = [];
+    for (const [id, group] of byGroup) {
+      if (category === "pose") group.sort((a, b) => viewRank(a.material.view) - viewRank(b.material.view));
+      const first = group.find(matches);
+      if (first) choices.push({ id, name: first.groupName, defaultId: first.material.id, variants: group.map(({ material }) => material) });
+    }
+    return { groups: choices.slice(offset, offset + GALLERY_PAGE_SIZE), total: choices.length, options, builtinStatus: this.catalog.status };
   }
 
   async upload(input: unknown, file: Express.Multer.File): Promise<GalleryMaterial> {
@@ -52,7 +85,7 @@ export class GalleryStore {
     const [reference] = await this.library.addReferences([{ buffer: file.buffer, originalName: name }], ([item]) => {
       this.db.run("INSERT INTO gallery_materials VALUES (?, ?, ?, ?)", item.id, category, name, description);
     });
-    return { id: reference.id, category, name, description, source: "local", thumbnailUrl: reference.url };
+    return { id: reference.id, category, name, description, source: "local", thumbnailUrl: reference.url, originalUrl: reference.url };
   }
 
   settings(): CreativeSettings {
@@ -109,7 +142,8 @@ export class GalleryStore {
     if (pending) return pending;
     const work = (async () => {
       const buffer = await downloadGalleryImage(entry, this.maxUploadBytes);
-      const [saved] = await this.library.addReferences([{ buffer, originalName: entry.material.name }], ([item]) => {
+      const originalName = entry.material.poseImage === "depth" ? `${entry.material.name} · 深度图` : entry.material.name;
+      const [saved] = await this.library.addReferences([{ buffer, originalName }], ([item]) => {
         this.db.run("INSERT INTO gallery_reference_cache VALUES (?, ?)", cacheKey, item.id);
       });
       return saved;

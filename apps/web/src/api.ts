@@ -13,7 +13,7 @@ import type {
   ProviderSummary,
   ProvidersResponse,
   UploadReferencesResponse,
-  CreativeSettings, GalleryDraft, GalleryMaterial, GalleryMaterialsResponse, MaterialCategory, PrepareGalleryDraft,
+  CreativeSettings, GalleryDraft, GalleryFilters, GalleryMaterial, GalleryMaterialsResponse, MaterialCategory, PoseImageKind, PrepareGalleryDraft,
 } from "../shared/types";
 
 export class ClientApiError extends Error {
@@ -197,10 +197,12 @@ export function deleteImages(ids: string[]): Promise<{ deletedIds: string[] }> {
 }
 
 export function fetchGalleryMaterials(options: {
-  category: MaterialCategory; q: string; offset: number; localOnly: boolean; showSensitive: boolean;
+  category: MaterialCategory; q: string; offset: number; localOnly: boolean;
+  filters: GalleryFilters; poseImage: PoseImageKind;
 }, signal?: AbortSignal): Promise<GalleryMaterialsResponse> {
-  const query = new URLSearchParams({ ...options, offset: String(options.offset), localOnly: String(options.localOnly),
-    showSensitive: String(options.showSensitive) });
+  const { category, q, offset, localOnly, filters, poseImage } = options;
+  const query = new URLSearchParams({ category, q, offset: String(offset), localOnly: String(localOnly), poseImage });
+  for (const [field, value] of Object.entries(filters)) if (value) query.set(field, value);
   return requestJson<GalleryMaterialsResponse>(`/api/gallery/materials?${query}`, { signal, cache: "no-store" });
 }
 

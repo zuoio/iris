@@ -21,7 +21,8 @@ import { GenerationWorker } from "./generationWorker";
 import { StudioStore } from "./studioStore";
 import { parseLegacySession, parseLocalId } from "./legacyHistory";
 
-import { isMaterialCategory } from "../shared/gallery";
+import { GALLERY_FACETS, isMaterialCategory } from "../shared/gallery";
+import type { GalleryFilters } from "../shared/types";
 import { openBuiltinCatalog } from "./galleryCatalog";
 import { GalleryStore } from "./galleryStore";
 
@@ -168,13 +169,19 @@ app.delete(
 );
 
 app.get("/api/gallery/materials", (req, res) => {
-  const { category, q = "", offset = "0", localOnly, showSensitive } = req.query;
+  const { category, q = "", offset = "0", localOnly, poseImage = "model" } = req.query;
+  const invalidQuery = () => new AppError(400, "INVALID_GALLERY_QUERY", "素材筛选参数不正确，请重新选择分类。");
   if (!isMaterialCategory(category) || typeof q !== "string" || q.length > 100
-    || typeof offset !== "string" || !/^\d{1,6}$/.test(offset)) {
-    throw new AppError(400, "INVALID_GALLERY_QUERY", "素材筛选参数不正确，请重新选择分类。");
+    || typeof offset !== "string" || !/^\d{1,6}$/.test(offset) || (poseImage !== "model" && poseImage !== "depth")) throw invalidQuery();
+  const filters: GalleryFilters = {};
+  for (const field of GALLERY_FACETS[category]) {
+    const value = req.query[field];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.length > 160) throw invalidQuery();
+    if (value.trim()) filters[field] = value.trim();
   }
   res.setHeader("Cache-Control", "no-store");
-  res.json(gallery.list(category, q.trim(), localOnly === "true", showSensitive === "true", Number(offset)));
+  res.json(gallery.list({ category, q: q.trim(), localOnly: localOnly === "true", offset: Number(offset), filters, poseImage }));
 });
 
 app.post("/api/gallery/materials", upload.single("file"), asyncRoute(async (req, res) => {

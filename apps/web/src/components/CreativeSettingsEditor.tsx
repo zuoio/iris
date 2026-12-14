@@ -114,6 +114,7 @@ export function CreativeSettingsEditor({ section, onStatus, onSaved }: {
           <summary>可用占位符</summary>
           <p>用 <code>{"${pose.description}"}</code> 引用姿势描述。<code>person</code>、<code>pose</code>、<code>costume</code> 可使用 <code>name</code>、<code>description</code>、<code>image</code>（如「图2」）、<code>instruction</code>（含序号的完整说明）。</p>
           <p>画风可使用 <code>{"${style.name}"}</code>、<code>{"${style.description}"}</code>、<code>{"${style.instruction}"}</code>。如果模板未引用画风，选中的画风会附加在末尾。</p>
+          <p><code>{"${recipe.intro}"}</code> 生成参考图引导语；<code>{"${recipe.faceless}"}</code> 仅在选择姿势和服饰但没有人物时生成无脸展示说明。</p>
         </details>}
         <div className="creative-item-actions">
           {templates && (draft.activeTemplateId === selected.id ? <span>正在使用此模板</span>

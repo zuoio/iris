@@ -1,30 +1,54 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Check, ImageOff, ImagePlus, Loader2, Search, X } from "lucide-react";
-import { GALLERY_PAGE_SIZE, MATERIAL_DESCRIPTION_LIMIT, MATERIAL_LABELS } from "../../shared/gallery";
+import { ArrowLeft, ArrowRight, Check, Expand, ImageOff, ImagePlus, Loader2, Search, X } from "lucide-react";
+import { DEFAULT_GALLERY_STYLE_ID, GALLERY_FACETS, GALLERY_FACET_LABELS, GALLERY_PAGE_SIZE, MATERIAL_DESCRIPTION_LIMIT, MATERIAL_LABELS } from "../../shared/gallery";
 import {
-  MATERIAL_CATEGORIES, type CreativeSettings, type GalleryDraft, type GalleryMaterial,
-  type GalleryMaterialsResponse, type MaterialCategory,
+  MATERIAL_CATEGORIES, type CreativeSettings, type GalleryDraft, type GalleryFilters, type GalleryMaterial,
+  type GalleryMaterialGroup, type GalleryMaterialsResponse, type MaterialCategory, type PoseImageKind,
 } from "../../shared/types";
 import { ClientApiError, fetchCreativeSettings, fetchGalleryMaterials, prepareGalleryDraft, uploadGalleryMaterial } from "../api";
 import { errorMessage, isAbortError } from "../lib/format";
 import { WorkspaceTabs } from "./WorkspaceTabs";
+import { MaterialPreview, materialChoiceLabel } from "./MaterialPreview";
 
 const TABS = MATERIAL_CATEGORIES.map((id) => ({ id, label: MATERIAL_LABELS[id] }));
 
-function GalleryCard({ material, selected, disabled, onSelect }: { material: GalleryMaterial; selected: boolean; disabled: boolean; onSelect: () => void }) {
+function GalleryThumbnail({ material }: { material: GalleryMaterial }) {
   const [failed, setFailed] = useState(false);
+  return failed ? <span className="material-image-error"><ImageOff size={21} />图片暂不可用</span>
+    : <img src={material.thumbnailUrl} loading="lazy" decoding="async" referrerPolicy="no-referrer" alt="" onError={() => setFailed(true)} />;
+}
+
+function GalleryCard({ group, selectedId, view, disabled, onSelect, onPreview }: {
+  group: GalleryMaterialGroup; selectedId?: string; view?: string; disabled: boolean;
+  onSelect: (item: GalleryMaterial) => void; onPreview: (item: GalleryMaterial) => void;
+}) {
+  const [activeId, setActiveId] = useState("");
+  const fallback = group.variants.find(({ id }) => id === group.defaultId) ?? group.variants[0];
+  const angles = group.variants.filter((item) => item.poseImage === fallback.poseImage && (!view || view === item.view));
+  const material = angles.find(({ id }) => id === activeId) ?? angles.find(({ id }) => id === selectedId) ?? fallback;
+  const selected = material.id === selectedId;
+  const detail = material.description || (material.source === "local" ? "我的素材" : "预置素材");
+  const caption = material.view && !detail.split(" · ").includes(material.view) ? `${material.view} · ${detail}` : detail;
   return (
-    <button type="button" className="material-card" disabled={disabled} aria-pressed={selected} onClick={onSelect}>
-      <span className="material-card-media">
-        {failed ? <span className="material-image-error"><ImageOff size={21} />图片暂不可用</span>
-          : <img src={material.thumbnailUrl} loading="lazy" decoding="async" referrerPolicy="no-referrer" alt="" onError={() => setFailed(true)} />}
-        {selected && <span className="material-card-check"><Check size={15} /></span>}
-      </span>
-      <span className="material-card-copy">
-        <strong>{material.name}</strong>
-        <small>{material.description || (material.source === "local" ? "我的素材" : "预置素材")}</small>
-      </span>
-    </button>
+    <article className="material-card" data-selected={selected || undefined}>
+      <button type="button" className="material-card-pick" disabled={disabled} aria-pressed={selected} onClick={() => onSelect(material)}>
+        <span className="material-card-media"><GalleryThumbnail key={material.id} material={material} />
+          {selected && <span className="material-card-check"><Check size={15} /></span>}
+        </span>
+        <span className="material-card-copy">
+          <strong>{group.name}</strong>
+          <small>{caption}</small>
+        </span>
+      </button>
+      <div className="material-card-actions">
+        {angles.length > 1 && <select aria-label={`${group.name}的视角`} value={material.id} onChange={(event) => setActiveId(event.target.value)}>
+          {angles.map((item) => <option key={item.id} value={item.id}>{item.view || item.name}</option>)}
+        </select>}
+        <button type="button" className="icon-button" aria-label={`查看大图：${materialChoiceLabel(material)}`} onClick={() => onPreview(material)}>
+          <Expand size={16} /><span>大图</span>
+        </button>
+      </div>
+    </article>
   );
 }
 
@@ -36,7 +60,9 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [localOnly, setLocalOnly] = useState(false);
-  const [showSensitive, setShowSensitive] = useState(false);
+  const [filters, setFilters] = useState<GalleryFilters>({});
+  const [poseImage, setPoseImage] = useState<PoseImageKind>("model");
+  const [preview, setPreview] = useState<{ group: GalleryMaterialGroup; initial: GalleryMaterial } | null>(null);
   const [reload, setReload] = useState(0);
   const [reloadStyles, setReloadStyles] = useState(0);
   const [data, setData] = useState<GalleryMaterialsResponse | null>(null);
@@ -44,7 +70,7 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
   const [loadError, setLoadError] = useState("");
   const [settings, setSettings] = useState<CreativeSettings | null>(null);
   const [settingsError, setSettingsError] = useState("");
-  const [styleId, setStyleId] = useState("");
+  const [styleId, setStyleId] = useState<string>();
   const [selected, setSelected] = useState<Partial<Record<MaterialCategory, GalleryMaterial>>>({});
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -65,19 +91,22 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
     const controller = new AbortController();
     setLoading(true);
     setLoadError("");
-    void fetchGalleryMaterials({ category, q: query, offset, localOnly, showSensitive }, controller.signal)
+    void fetchGalleryMaterials({ category, q: query, offset, localOnly, filters, poseImage }, controller.signal)
       .then(setData).catch((error: unknown) => {
         if (!isAbortError(error)) setLoadError(errorMessage(error));
       }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [category, query, offset, localOnly, showSensitive, reload]);
+  }, [category, query, offset, localOnly, filters, poseImage, reload]);
 
   useEffect(() => {
     const controller = new AbortController();
     setSettingsError("");
     void fetchCreativeSettings(controller.signal).then((next) => {
       setSettings(next);
-      setStyleId((current) => next.styles.some(({ id }) => id === current) ? current : "");
+      setStyleId((current) => {
+        const choice = current ?? DEFAULT_GALLERY_STYLE_ID;
+        return next.styles.some(({ id }) => id === choice) ? choice : "";
+      });
     }).catch((error: unknown) => {
       if (!isAbortError(error)) setSettingsError(errorMessage(error));
     });
@@ -110,12 +139,16 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
       setPrepareError("");
       setUploadOpen(false);
       setQuery("");
+      setFilters({});
+      setPoseImage("model");
       changePage(0);
       setReload((value) => value + 1);
     } catch (error) { if (mounted.current) setUploadError(errorMessage(error)); }
     finally { uploadLock.current = false; if (mounted.current) setUploading(false); }
   };
 
+  const hasFilters = Boolean(query || Object.values(filters).some(Boolean));
+  const resetFilters = () => { setQuery(""); setFilters({}); changePage(0); };
   const chosen = MATERIAL_CATEGORIES.flatMap((id) => { const material = selected[id]; return material ? [material] : []; });
   const handleNext = async () => {
     if (prepareLock.current || !chosen.length || !settings) return;
@@ -138,7 +171,8 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
         <div className="material-toolbar-top">
           <WorkspaceTabs id="material-tabs" label="素材类别" choices={TABS} active={category} onSelect={(next) => {
             if (uploadLock.current) return;
-            setCategory(next); setQuery(""); changePage(0); setUploadOpen(false); setUploadError("");
+            if (next === category) return;
+            setCategory(next); setPoseImage("model"); resetFilters(); setUploadOpen(false); setUploadError("");
           }} />
           <button type="button" className="button button-secondary material-upload-toggle" disabled={uploading || preparing}
             aria-expanded={uploadOpen} onClick={() => { setUploadOpen(!uploadOpen); setUploadError(""); }}>
@@ -149,15 +183,34 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
           <label className="material-search"><Search size={16} /><input type="search" aria-label="搜索素材" placeholder="按名称或描述搜索"
             maxLength={100} value={query} onChange={(event) => { changePage(0); setQuery(event.target.value); }} /></label>
           <label className="material-filter-check"><input type="checkbox" checked={localOnly} onChange={(event) => {
-            setLocalOnly(event.target.checked); changePage(0);
+            setLocalOnly(event.target.checked); setFilters({}); setPoseImage("model"); changePage(0);
           }} />仅我的素材</label>
-          {!localOnly && data?.builtinStatus === "ready" && (
-            <label className="material-filter-check"><input type="checkbox" role="switch" checked={showSensitive} onChange={(event) => {
-              setShowSensitive(event.target.checked); changePage(0);
-              if (!event.target.checked) setSelected((current) => Object.fromEntries(Object.entries(current).filter(([, item]) => !item?.sensitive)));
-            }} />显示敏感素材</label>
+          {category === "pose" && !localOnly && data?.builtinStatus === "ready" && (
+            <div className="material-mode-buttons" role="group" aria-label="姿势图类型">
+              {(["model", "depth"] as const).map((kind) => <button type="button" key={kind}
+                className="button button-secondary" aria-pressed={poseImage === kind}
+                onClick={() => { setPoseImage(kind); changePage(0); }}>{kind === "depth" ? "深度图" : "素体白模"}</button>)}
+            </div>
           )}
         </div>
+        {!localOnly && data?.builtinStatus === "ready" && <div className="material-facets" aria-label="素材筛选">
+          {GALLERY_FACETS[category].map((field) => {
+            const options = data.options[field] ?? [];
+            const active = filters[field] ?? "";
+            if (!options.length && !active) return null;
+            const label = GALLERY_FACET_LABELS[field];
+            return <select key={field} aria-label={label} value={active} onChange={(event) => {
+              const value = event.target.value;
+              setFilters((current) => ({ ...current, [field]: value })); changePage(0);
+            }}>
+              <option value="">全部{label}</option>
+              {active && !options.includes(active) && <option>{active}</option>}
+              {options.map((option) => <option key={option}>{option}</option>)}
+            </select>;
+          })}
+          {hasFilters && <button type="button" className="button button-secondary" onClick={resetFilters}>重置筛选</button>}
+        </div>}
+
       </div>
       <div className="material-scroll" ref={scrollRef} role="tabpanel" id="material-tabs-panel" aria-labelledby={`material-tabs-${category}`}>
         {uploadOpen && (
@@ -180,11 +233,12 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
         )}
         {loading ? <p className="material-empty" role="status"><Loader2 size={18} className="spin" />正在加载素材…</p>
           : loadError ? <div className="material-empty"><p role="alert">{loadError}</p><button type="button" className="button button-secondary" onClick={() => setReload((value) => value + 1)}>重试</button></div>
-          : !data?.materials.length ? <p className="material-empty">{query ? "没有符合搜索条件的素材。" : "这里还没有素材，可上传自己的图片。"}</p>
+          : !data?.groups.length ? <p className="material-empty">{hasFilters ? "没有符合筛选条件的素材。" : poseImage === "depth" ? "没有可用的姿势深度图。" : "这里还没有素材，可上传自己的图片。"}</p>
           : <>
             <div className="material-grid">
-              {data.materials.map((material) => <GalleryCard key={material.id} material={material}
-                selected={selected[category]?.id === material.id} disabled={preparing} onSelect={() => select(material)} />)}
+              {data.groups.map((group) => <GalleryCard key={`${group.id}:${group.defaultId}`} group={group} view={filters.view}
+                selectedId={selected[category]?.id} disabled={preparing} onSelect={select}
+                onPreview={(initial) => setPreview({ group, initial })} />)}
             </div>
             {data.total > GALLERY_PAGE_SIZE && <nav className="material-pages" aria-label="素材分页">
               <button type="button" className="icon-button" aria-label="上一页" disabled={offset === 0} onClick={() => changePage(offset - GALLERY_PAGE_SIZE)}><ArrowLeft size={16} /></button>
@@ -195,16 +249,16 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
       </div>
       <footer className="material-footer">
         <div className="material-selection" aria-label="已选素材">
-          {MATERIAL_CATEGORIES.map((id) => <span key={id} className="material-chip">
-            {selected[id] ? <button type="button" disabled={preparing} onClick={() => setSelected((current) => ({ ...current, [id]: undefined }))}
-              aria-label={`移除${MATERIAL_LABELS[id]}：${selected[id]?.name}`} title={selected[id]?.name}>
-              <span>{MATERIAL_LABELS[id]}：{selected[id]?.name}</span><X size={13} />
+          {MATERIAL_CATEGORIES.map((id) => { const item = selected[id]; return <span key={id} className="material-chip">
+            {item ? <button type="button" disabled={preparing} onClick={() => setSelected((current) => ({ ...current, [id]: undefined }))}
+              aria-label={`移除${MATERIAL_LABELS[id]}：${materialChoiceLabel(item)}`} title={materialChoiceLabel(item)}>
+              <span>{MATERIAL_LABELS[id]}：{materialChoiceLabel(item)}</span><X size={13} />
             </button> : <span>{MATERIAL_LABELS[id]}未选</span>}
-          </span>)}
+          </span>; })}
         </div>
         <div className="material-next-row">
-          <label>画风预设<select aria-label="画风预设" value={styleId} disabled={!settings || preparing} onChange={(event) => { setStyleId(event.target.value); setPrepareError(""); }}>
-            <option value="">跟随参考图</option>
+          <label>画风预设<select aria-label="画风预设" value={styleId ?? ""} disabled={!settings || preparing} onChange={(event) => { setStyleId(event.target.value); setPrepareError(""); }}>
+            <option value="">无预设（跟随参考图）</option>
             {settings?.styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
           </select></label>
           <button type="button" className="button button-primary" disabled={!chosen.length || !settings || preparing || uploading}
@@ -214,6 +268,8 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
           : prepareError ? <p className="material-error" role="alert">{prepareError}</p>
           : <p className="material-footnote">每类可选一张。下一步只填充新的创作草稿，不会提交生成。</p>}
       </footer>
+      {preview && <MaterialPreview group={preview.group} initial={preview.initial} selectedId={selected[category]?.id}
+        onClose={() => setPreview(null)} onSelect={(item) => { select(item); setPreview(null); }} />}
     </section>
   );
 }

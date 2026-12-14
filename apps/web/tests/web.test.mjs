@@ -292,6 +292,7 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
 test("Material gallery persists local uploads and settings; preparation only stages editable references", { timeout: 30_000 }, async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-web-test-"));
   const png = await sharp({ create: { width: 19, height: 17, channels: 3, background: "blue" } }).png().toBuffer();
+  const depth = await sharp(png).webp().toBuffer();
   const sha256 = createHash("sha256").update(png).digest("hex");
   const providerCalls = [];
   const mock = createServer(async (req, res) => {
@@ -308,24 +309,43 @@ test("Material gallery persists local uploads and settings; preparation only sta
   catalog.exec(`CREATE TABLE gallery_source (id INTEGER PRIMARY KEY, public_base_url TEXT, object_prefix TEXT);
     INSERT INTO gallery_source VALUES (1, 'https://gallery.example.test/media', 'iris/gallery/');
     CREATE TABLE gallery_asset (relative_path TEXT, collection TEXT, variant TEXT, content_type TEXT, byte_size INTEGER, sha256 TEXT);`);
-  const publicPaths = ["img/测试 #.png", "img/sensitive.png", "img/bad.png", "thumbs/测试 #.png"];
-  publicPaths.forEach((relative, index) => catalog.prepare("INSERT INTO gallery_asset VALUES (?, 'pose', ?, 'image/png', ?, ?)")
-    .run(relative, index === 3 ? "thumbnail" : "image", png.length, index === 2 ? "0".repeat(64) : sha256));
+  const front = "img/测试 #.png";
+  const listedAssets = [
+    [front, "pose"], ["img/overhead.png", "pose"], ["img/sensitive.png", "pose"], ["img/bad.png", "pose"],
+    ["thumbs/测试 #.png", "pose"], ["img/depth/测试 #.webp", "pose_depth"], ["thumbs/depth/测试 #.webp", "pose_depth"],
+    ["img/depth/overhead.webp", "pose_depth"], ["img/portrait/test.png", "portrait"],
+    ["img/costumes/shisei/front.png", "costume_shisei"], ["img/costumes/shisei/back.png", "costume_shisei"],
+  ];
+  for (const [relative, collection] of listedAssets) {
+    const data = collection === "pose_depth" ? depth : png;
+    catalog.prepare("INSERT INTO gallery_asset VALUES (?, ?, ?, ?, ?, ?)").run(relative, collection,
+      relative.startsWith("thumbs/") ? "thumbnail" : "image", collection === "pose_depth" ? "image/webp" : "image/png",
+      data.length, relative === "img/bad.png" ? "0".repeat(64) : createHash("sha256").update(data).digest("hex"));
+  }
   catalog.close();
   await mkdir(metadata);
   await Promise.all([
     ["pose-zh.json", [
-      { 姿势名称: "托腮", 体系: "上半身单人", 角度: "侧面", 分类: "坐姿", 原图: publicPaths[0], 缩略图: publicPaths[3] },
-      { 姿势名称: "仅在敏感模式显示", 体系: "双人缠绵", 原图: publicPaths[1] },
-      { 姿势名称: "坏图", 原图: publicPaths[2] },
-    ]], ["costume-zh.json", []], ["costume-shisei-zh.json", []], ["portrait-zh.json", []],
+      { 姿势编号: "P001", 姿势名称: "托腮", 体系: "上半身单人", 角度: "正面", 分类: "坐姿", 原图: front, 缩略图: "thumbs/测试 #.png" },
+      { 姿势编号: "P001", 姿势名称: "托腮", 体系: "上半身单人", 角度: "俯视", 分类: "坐姿", 原图: "img/overhead.png" },
+      { 姿势名称: "原图库曾隐藏", 体系: "双人缠绵", 原图: "img/sensitive.png" },
+      { 姿势名称: "坏图", 原图: "img/bad.png" },
+    ]], ["costume-zh.json", []], ["costume-shisei-zh.json", [
+      { id: "sample", 服装名称: "测试衣装", 分类: "中国历代", 标签: ["织物"], views: [
+        { label: "正面", 原图: "img/costumes/shisei/front.png" }, { label: "背面", 原图: "img/costumes/shisei/back.png" },
+      ] },
+    ]], ["portrait-zh.json", [
+      { id: "portrait-test", 标题: "短发样张", 分区: "正脸参考", 发长: "短发", 发型名称: "波波头", 原图: "img/portrait/test.png" },
+    ]],
   ].map(([name, entries]) => writeFile(path.join(metadata, name), JSON.stringify(entries))));
   await writeFile(preload, `const realFetch = globalThis.fetch;
     globalThis.fetch = (url, options) => {
       if (typeof url !== 'string' || !url.startsWith('https://gallery.example.test/')) return realFetch(url, options);
       if (options.headers || options.redirect !== 'error') throw new Error('Unexpected gallery request options');
       if (!url.startsWith('https://gallery.example.test/media/iris/gallery/img/')) throw new Error('Unjoined gallery key');
-      return Promise.resolve(new Response(Buffer.from('${png.toString("base64")}', 'base64'), { headers: { 'content-type': 'image/png' } }));
+      const isDepth = url.includes('/depth/');
+      const data = isDepth ? '${depth.toString("base64")}' : '${png.toString("base64")}';
+      return Promise.resolve(new Response(Buffer.from(data, 'base64'), { headers: { 'content-type': isDepth ? 'image/webp' : 'image/png' } }));
     };`);
   let server;
   async function stop() {
@@ -368,34 +388,99 @@ test("Material gallery persists local uploads and settings; preparation only sta
   }
 
   await start();
+  const fresh = await api("/api/creative-settings");
+  assert.equal(fresh.styles.length, 11);
+  assert.equal(fresh.styles[0].name, "写实人像写真");
+  assert.match(fresh.styles.find(({ id }) => id === "manga").description, /日本黑白漫画原稿风格/);
+  assert.match(fresh.templates[0].body, /画面中没有任何文字、标志或水印/);
+  await stop();
+  const old = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  const legacy = {
+    activeTemplateId: "kept", templates: [
+      { id: "kept", name: "我的旧模板", body: "自定义 ${pose.description}" },
+      { id: "reference-scene", name: "按参考图创作", body: "请结合参考图创作一张构图自然、细节清晰的独立画面。\n${person.instruction}\n${pose.instruction}\n${costume.instruction}\n${style.instruction}" },
+    ], styles: [
+      { id: "portrait-photo", name: "写实人像", description: "自然柔和的光线，真实的肌肤和织物纹理，85mm 人像摄影质感。" },
+      { id: "editorial", name: "保留我改过的画风", description: "手调颜色" },
+    ],
+  };
+  old.exec("ALTER TABLE gallery_reference_cache RENAME COLUMN cacheKey TO sha256; PRAGMA user_version = 3");
+  old.prepare("INSERT INTO creative_settings VALUES (1, 7, ?)").run(JSON.stringify(legacy));
+  old.prepare("INSERT INTO image_references VALUES ('old-cached-ref', 'old-cache.png', 'image/png', 19, 17, '旧引用', ?)").run(now);
+  old.prepare("INSERT INTO gallery_reference_cache VALUES (?, 'old-cached-ref')").run(sha256);
+  old.close();
+  await writeFile(path.join(dir, "references", "old-cache.png"), png);
+  await start();
+  const defaults = await api("/api/creative-settings");
+  assert.equal(defaults.revision, 8);
+  assert.equal(defaults.activeTemplateId, "kept");
+  assert.deepEqual(defaults.templates[0], legacy.templates[0]);
+  assert.deepEqual(defaults.templates[1], fresh.templates[0]);
+  assert.equal(defaults.styles[0].name, "写实人像写真");
+  assert.deepEqual(defaults.styles[1], legacy.styles[1]);
+  assert.ok(!defaults.styles.some(({ id }) => id === "film"), "a previously removed preset stays removed");
+  assert.ok(defaults.styles.some(({ id }) => id === "manga"), "new source presets are present");
+  assert.equal((await fetch(`${base}/files/references/old-cache.png`)).status, 200);
+  const reopened = new DatabaseSync(path.join(dir, "iris.sqlite"), { readOnly: true });
+  assert.equal(reopened.prepare("PRAGMA user_version").get().user_version, 4);
+  assert.deepEqual(reopened.prepare("PRAGMA table_info(gallery_reference_cache)").all().map(({ name }) => name), ["cacheKey", "referenceId"]);
+  assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM gallery_reference_cache").get().n, 0);
+  assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM image_references WHERE id = 'old-cached-ref'").get().n, 1);
+  reopened.close();
+
   const listed = await api("/api/gallery/materials?category=pose");
   assert.equal(listed.builtinStatus, "ready");
-  assert.equal(listed.total, 2);
-  const [pose, bad] = listed.materials;
+  assert.equal(listed.total, 3);
+  assert.ok(listed.groups.some(({ name }) => name === "原图库曾隐藏"));
+  const [group, , badGroup] = listed.groups;
+  const pose = group.variants.find(({ id }) => id === group.defaultId);
+  const bad = badGroup.variants[0];
+  assert.equal(group.variants.length, 4, "each view supplies its model and depth image");
+  assert.deepEqual(listed.options.view, ["正面", "俯视"]);
   assert.equal(pose.thumbnailUrl, "https://gallery.example.test/media/iris/gallery/thumbs/%E6%B5%8B%E8%AF%95%20%23.png");
+  assert.equal(pose.originalUrl, "https://gallery.example.test/media/iris/gallery/img/%E6%B5%8B%E8%AF%95%20%23.png");
+  const depthList = await api(`/api/gallery/materials?${new URLSearchParams({ category: "pose", system: "上半身单人", classification: "坐姿", view: "俯视", poseImage: "depth" })}`);
+  assert.equal(depthList.total, 1);
+  const depthMatch = depthList.groups[0].variants.find(({ id }) => id === depthList.groups[0].defaultId);
+  assert.equal(depthMatch.poseImage, "depth");
+  assert.equal(depthMatch.view, "俯视");
+  const headshot = await api(`/api/gallery/materials?${new URLSearchParams({ category: "person", section: "正脸参考", hairLength: "短发", hairStyle: "波波头" })}`);
+  assert.equal(headshot.total, 1);
+  const dress = await api(`/api/gallery/materials?${new URLSearchParams({ category: "costume", collection: "Shisei 中国历代服饰", classification: "中国历代", tag: "织物", view: "背面" })}`);
+  assert.equal(dress.total, 1);
+  assert.equal(dress.groups[0].variants.find(({ id }) => id === dress.groups[0].defaultId).view, "背面");
   assert.match((await fetch(`${base}/api/health`)).headers.get("content-security-policy"), /img-src[^;]+https:\/\/gallery\.example\.test;/);
-  assert.equal((await api("/api/gallery/materials?category=pose&showSensitive=true")).total, 3);
-  assert.equal((await api("/api/gallery/materials?category=pose&offset=36")).materials.length, 0);
+  assert.equal((await api("/api/gallery/materials?category=pose&offset=36")).groups.length, 0);
   await api("/api/gallery/materials?category=unknown", 400);
+  await api("/api/gallery/materials?category=pose&poseImage=invalid", 400);
   const person = await upload("person", "我的人物", "短发，金丝眼镜");
   const costume = await upload("costume", "自制外套", "深绿羊毛");
-  assert.deepEqual((await api(`/api/gallery/materials?category=person&localOnly=true&q=${encodeURIComponent("金丝")}`)).materials, [person]);
+  assert.deepEqual((await api(`/api/gallery/materials?category=person&localOnly=true&q=${encodeURIComponent("金丝")}`)).groups[0].variants, [person]);
   assert.equal((await api("/api/gallery/materials?category=costume&localOnly=true")).total, 1);
   const served = await fetch(`${base}${person.thumbnailUrl}`);
   assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
 
-  const defaults = await api("/api/creative-settings");
-  const updated = { ...defaults, activeTemplateId: "my-template", templates: [...defaults.templates, {
+  const sourceSettings = await api("/api/creative-settings", 200, { ...defaults, activeTemplateId: "reference-scene" }, "PUT");
+  const sample = await api("/api/gallery/prepare", 200, { materialIds: [depthMatch.id, costume.id], styleId: "portrait-photo" });
+  assert.match(sample.prompt, /提供的 2 张参考图.*人物穿搭展示图/);
+  assert.match(sample.prompt, /图1深度图/);
+  assert.match(sample.prompt, /穿着图2的服装/);
+  assert.match(sample.prompt, /无脸展示/);
+  assert.match(sample.prompt, /写实商业摄影级质感/);
+  assert.match(sample.prompt, /画面中没有任何文字、标志或水印/);
+  assert.match(sample.references[0].originalName, /俯视.*深度图/);
+  assert.deepEqual(Buffer.from(await (await fetch(`${base}${sample.references[0].url}`)).arrayBuffer()), depth);
+  const updated = { ...sourceSettings, activeTemplateId: "my-template", templates: [...defaults.templates, {
     id: "my-template", name: "分镜模板", body: "人物 ${person.image} ${person.description}\n姿势 ${pose.image} ${pose.description}\n服饰 ${costume.image} ${costume.name}\n风格 ${style.name} ${style.description}",
   }], styles: [{ id: "custom-style", name: "手绘", description: "轻透水彩" }] };
   const saved = await api("/api/creative-settings", 200, updated, "PUT");
-  assert.equal(saved.revision, 1);
+  assert.equal(saved.revision, sourceSettings.revision + 1);
   assert.equal((await api("/api/creative-settings", 409, updated, "PUT")).error.code, "CREATIVE_SETTINGS_CHANGED");
   assert.equal((await api("/api/creative-settings", 400, { ...saved, templates: [{ id: "bad", name: "错误", body: "${process.env}" }] }, "PUT")).error.code,
     "INVALID_PROMPT_TEMPLATE");
   const selection = { materialIds: [costume.id, pose.id, person.id], styleId: "custom-style" };
   const draft = await api("/api/gallery/prepare", 200, selection);
-  assert.equal(draft.prompt, "人物 图1 短发，金丝眼镜\n姿势 图2 上半身单人 · 坐姿 · 侧面\n服饰 图3 自制外套\n风格 手绘 轻透水彩");
+  assert.equal(draft.prompt, "人物 图1 短发，金丝眼镜\n姿势 图2 上半身单人 · 坐姿 · 正面\n服饰 图3 自制外套\n风格 手绘 轻透水彩");
   assert.deepEqual(draft.references.map(({ originalName }) => originalName), [person.name, pose.name, costume.name]);
   assert.deepEqual(Buffer.from(await (await fetch(`${base}${draft.references[1].url}`)).arrayBuffer()), png);
   assert.deepEqual(await api("/api/gallery/prepare", 200, selection), draft, "reuse cached reference without making another copy");
@@ -408,7 +493,7 @@ test("Material gallery persists local uploads and settings; preparation only sta
 
   await stop(); await start();
   assert.deepEqual(await api("/api/creative-settings"), saved);
-  assert.deepEqual((await api("/api/gallery/materials?category=person&localOnly=true")).materials, [person]);
+  assert.deepEqual((await api("/api/gallery/materials?category=person&localOnly=true")).groups[0].variants, [person]);
   assert.deepEqual(await api("/api/gallery/prepare", 200, selection), draft);
   const { provider } = await api("/api/providers", 201, { name: "gallery test", baseUrl: `http://${host}:${mockPort}/v1`,
     apiKey: key, rpm: 10, models: [{ id: model }] });

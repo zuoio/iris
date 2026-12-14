@@ -1,4 +1,5 @@
-import { MATERIAL_CATEGORIES, type CreativeSettings, type GalleryMaterial, type MaterialCategory, type StylePreset } from "./types";
+import { MATERIAL_CATEGORIES, type GalleryFilterField, type GalleryMaterial, type MaterialCategory, type StylePreset } from "./types";
+export { DEFAULT_CREATIVE_SETTINGS, DEFAULT_GALLERY_STYLE_ID } from "./galleryDefaults";
 
 export const GALLERY_PAGE_SIZE = 36;
 export const MAX_CREATIVE_ITEMS = 24;
@@ -7,29 +8,23 @@ export const STYLE_LIMIT = 1200;
 export const MATERIAL_DESCRIPTION_LIMIT = 600;
 
 export const MATERIAL_LABELS = { person: "人物", pose: "姿势", costume: "服饰" } as const;
+export const GALLERY_FACETS: Record<MaterialCategory, readonly GalleryFilterField[]> = {
+  person: ["section", "hairLength", "hairStyle"],
+  pose: ["system", "classification", "view"],
+  costume: ["collection", "classification", "tag", "view"],
+};
+export const GALLERY_FACET_LABELS: Record<GalleryFilterField, string> = {
+  section: "人像分区", hairLength: "发长", hairStyle: "发型", system: "姿势体系", classification: "分类",
+  view: "视角", collection: "服饰来源", tag: "服饰标签",
+};
+export const GALLERY_VIEW_ORDER = ["正面", "俯视", "仰视", "侧面", "斜侧", "背面"] as const;
 export const TEMPLATE_FIELDS = {
   person: ["name", "description", "image", "instruction"],
   pose: ["name", "description", "image", "instruction"],
   costume: ["name", "description", "image", "instruction"],
   style: ["name", "description", "instruction"],
+  recipe: ["intro", "faceless"],
 } as const;
-
-export const DEFAULT_CREATIVE_SETTINGS: CreativeSettings = {
-  revision: 0,
-  activeTemplateId: "reference-scene",
-  templates: [{
-    id: "reference-scene",
-    name: "按参考图创作",
-    body: "请结合参考图创作一张构图自然、细节清晰的独立画面。\n${person.instruction}\n${pose.instruction}\n${costume.instruction}\n${style.instruction}",
-  }],
-  styles: [
-    { id: "portrait-photo", name: "写实人像", description: "自然柔和的光线，真实的肌肤和织物纹理，85mm 人像摄影质感。" },
-    { id: "editorial", name: "时装画报", description: "极简摄影棚，干净的色调，突出服装剪裁、面料与配饰。" },
-    { id: "film", name: "复古胶片", description: "细微胶片颗粒、柔和暖调、自然环境光和电影静帧的氛围。" },
-    { id: "illustration", name: "二次元插画", description: "干净利落的线条、层次清晰的赛璐璐光影和通透色彩。" },
-    { id: "character-sheet", name: "角色设定立绘", description: "全身角色立绘，干净浅色背景，均匀光线，清晰展示服装结构。" },
-  ],
-};
 
 function placeholders(): RegExp {
   return /\$\{([^{}]*)\}/g;
@@ -44,26 +39,46 @@ export function invalidPlaceholder(body: string): boolean {
   });
 }
 
-/** The caller supplies materials in the same order as the serialized image references. */
+/** Adapt the upstream recipe to Iris's reference order, including depth-map pose references. */
 export function renderGalleryPrompt(body: string, materials: GalleryMaterial[], style: StylePreset | null): string {
   const values = new Map<string, string>();
-  const roles = {
-    person: "保留参考人物的脸型、五官、发型和肤色",
-    pose: "参考身体动作和画面角度，不复制姿势图里的人物外观与服装",
-    costume: "参考整套服装的颜色、材质、剪裁与配饰",
-  };
+  const indexOf = (category: MaterialCategory) => materials.findIndex((material) => material.category === category);
+  const costumeIndex = indexOf("costume");
+  const faceless = indexOf("person") < 0 && costumeIndex >= 0 && indexOf("pose") >= 0;
+  const photo = style && ["portrait-photo", "editorial", "film"].includes(style.id);
+  values.set("recipe.intro", `请根据提供的 ${materials.length} 张参考图，生成一张完整的${faceless ? "人物穿搭展示图" : photo ? "真实人物照片" : "人物图像"}：`);
+  if (faceless) values.set("recipe.faceless", "• 无脸展示：生成一位穿着参考服装的成年展示人物，脸部保持无五官的自然肤色表面，不添加眼睛、鼻子、嘴巴或具体人物身份；全身裸露皮肤的颜色统一，不照搬服装图或姿势图的灰白人台材质。");
+
   materials.forEach((material, index) => {
-    const category = material.category;
+    const { category, source, name, description, view, poseImage, hairDescription } = material;
     const image = `图${index + 1}`;
-    values.set(`${category}.name`, material.name);
-    values.set(`${category}.description`, material.description);
+    values.set(`${category}.name`, name);
+    values.set(`${category}.description`, description);
     values.set(`${category}.image`, image);
-    values.set(`${category}.instruction`, `${MATERIAL_LABELS[category]}（${image}：${material.name}）：${roles[category]}。${material.description === material.name ? "" : material.description}`);
+    let instruction: string;
+    if (category === "person") {
+      const hair = hairDescription ? `（${hairDescription}）` : "";
+      const outfit = costumeIndex < 0 ? `保留${image}人物原有可见服装与配饰，不复制姿势参考图的服装或白模外观。` : "";
+      instruction = `• 人物：${image}中的人物，保持其脸型、五官、发型${hair}和发色一致。人物的肤色必须与${image}人物一致，所有裸露皮肤（包括服装镂空处露出的皮肤）必须与脸部肤色统一，统一后的肤色与质感按风格要求呈现。${outfit}`;
+    } else if (category === "costume") {
+      const title = source === "builtin" ? `（参考名称：${name}）` : "";
+      instruction = `• 服装：让人物穿上${image}中展示的整套服装和配饰${title}，每件单品的颜色、款式、面料与配饰都以${image}为准${title ? "，名称仅作辅助说明" : ""}。`;
+    } else {
+      const wear = costumeIndex >= 0 ? `，穿着图${costumeIndex + 1}的服装` : "";
+      const appearance = `${photo ? "最终画面中的人物是真人，皮肤真实自然" : "人物的肤色与质感按风格要求呈现"}${wear}`;
+      const angle = view ? `（${view}）` : "";
+      instruction = poseImage === "depth"
+        ? `• 姿势：按照${image}深度图中的身体动作、镜头角度和前后空间关系摆姿势${angle}；深度图只是构图示意，不复制灰度图外观，${appearance}。`
+        : source === "local"
+          ? `• 姿势：按照${image}中的人物动作和镜头角度摆姿势；仅参考姿势与构图，不复制${image}人物的外观与服装，${appearance}。`
+          : `• 姿势：按照${image}中人体模型的动作和镜头角度摆姿势（${name}）；${image}只是动作示意，${appearance}。`;
+    }
+    values.set(`${category}.instruction`, instruction + (source === "local" && description ? description : ""));
   });
   if (style) {
     values.set("style.name", style.name);
     values.set("style.description", style.description);
-    values.set("style.instruction", `画风（${style.name}）：${style.description}`);
+    values.set("style.instruction", `• 风格：${style.description} ${faceless ? "人物比例协调，手部自然，脸部无五官，光影统一。" : "人物比例协调，手部与五官自然，光影统一。"}`);
   }
   const result = body.replace(placeholders(), (_match, field: string) => values.get(field.trim()) ?? "");
   const appendStyle = style && ![...body.matchAll(placeholders())].some(([, field]) => field.trim().startsWith("style."));

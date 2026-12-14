@@ -2,7 +2,9 @@ import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { MAX_PROVIDER_TIMEOUT_SECONDS } from "../shared/types";
+import { MAX_PROVIDER_TIMEOUT_SECONDS, type CreativeSettings } from "../shared/types";
+import { MAX_CREATIVE_ITEMS } from "../shared/gallery";
+import { upgradeGalleryDefaults } from "../shared/galleryDefaults";
 
 export class IrisDatabase {
   readonly sql: DatabaseSync;
@@ -14,7 +16,7 @@ export class IrisDatabase {
     this.sql.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.transaction(() => {
       const version = this.get<{ user_version: number }>("PRAGMA user_version")?.user_version;
-      if (version === undefined || version > 3) throw new Error("Unsupported Iris database schema version");
+      if (version === undefined || version > 4) throw new Error("Unsupported Iris database schema version");
       if (version === 0) this.sql.exec(schema);
       if (version < 2) {
         // Keep existing providers on API_TIMEOUT_MS until the user saves an override.
@@ -39,6 +41,28 @@ export class IrisDatabase {
           );
           PRAGMA user_version = 3;
         `);
+      }
+      if (version < 4) {
+        // Schema 3 shipped with two cache-key layouts. Only the derived cache is disposable;
+        // image_references and historical links must stay intact in either layout.
+        const columns = this.all<{ name: string }>("PRAGMA table_info(gallery_reference_cache)");
+        if (!columns.some(({ name }) => name === "cacheKey")) {
+          this.sql.exec(`
+            DROP TABLE IF EXISTS gallery_reference_cache;
+            CREATE TABLE gallery_reference_cache (
+              cacheKey TEXT PRIMARY KEY, referenceId TEXT NOT NULL REFERENCES image_references(id)
+            );
+          `);
+        }
+        const settings = this.get<{ config: string }>("SELECT config FROM creative_settings WHERE id = 1");
+        if (settings) {
+          const previous = JSON.parse(settings.config) as Omit<CreativeSettings, "revision">;
+          const upgraded = upgradeGalleryDefaults(previous, MAX_CREATIVE_ITEMS);
+          if (JSON.stringify(upgraded) !== JSON.stringify(previous)) {
+            this.run("UPDATE creative_settings SET revision = revision + 1, config = ? WHERE id = 1", JSON.stringify(upgraded));
+          }
+        }
+        this.sql.exec("PRAGMA user_version = 4");
       }
     });
   }

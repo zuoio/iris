@@ -234,6 +234,12 @@ export interface StudioSnapshot {
 export const MATERIAL_CATEGORIES = ["person", "pose", "costume"] as const;
 export type MaterialCategory = (typeof MATERIAL_CATEGORIES)[number];
 
+export type GalleryFilterField = "section" | "hairLength" | "hairStyle" | "system"
+  | "classification" | "view" | "collection" | "tag";
+export type GalleryFilters = Partial<Record<GalleryFilterField, string>>;
+export type GalleryFilterOptions = Partial<Record<GalleryFilterField, string[]>>;
+export type PoseImageKind = "model" | "depth";
+
 export interface GalleryMaterial {
   id: string;
   category: MaterialCategory;
@@ -241,11 +247,22 @@ export interface GalleryMaterial {
   name: string;
   description: string;
   thumbnailUrl: string;
-  sensitive?: boolean;
+  originalUrl: string;
+  view?: string;
+  poseImage?: PoseImageKind;
+  hairDescription?: string;
+}
+
+export interface GalleryMaterialGroup {
+  id: string;
+  name: string;
+  defaultId: string;
+  variants: GalleryMaterial[];
 }
 
 export interface GalleryMaterialsResponse {
-  materials: GalleryMaterial[];
+  groups: GalleryMaterialGroup[];
+  options: GalleryFilterOptions;
   total: number;
   builtinStatus: "ready" | "unconfigured" | "unavailable";
 }
