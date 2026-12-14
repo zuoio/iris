@@ -165,7 +165,7 @@ export class LibraryStore {
     }
   }
 
-  async addReferences(files: ReferenceFile[]): Promise<ImageReference[]> {
+  async addReferences(files: ReferenceFile[], onSaved?: (references: ImageReference[]) => void): Promise<ImageReference[]> {
     if (files.length === 0) {
       throw new AppError(400, "NO_FILES", "请选择至少一张参考图。");
     }
@@ -198,7 +198,10 @@ export class LibraryStore {
         });
       }
 
-      this.db.transaction(() => newRecords.forEach((record) => this.writeReference(record)));
+      this.db.transaction(() => {
+        newRecords.forEach((record) => this.writeReference(record));
+        onSaved?.(newRecords.map(toPublicReference));
+      });
     } catch (error) {
       await Promise.all(writtenPaths.map((file) => fs.unlink(file).catch(() => undefined)));
       throw error;

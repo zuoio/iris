@@ -33,11 +33,19 @@ import {
 import { errorMessage, isAbortError } from "../lib/format";
 import type { ToastTone } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { CreativeSettingsEditor, type EditorStatus } from "./CreativeSettingsEditor";
+import { WorkspaceTabs } from "./WorkspaceTabs";
 
-interface ProviderSettingsDialogProps {
+const SETTINGS_TABS = [
+  { id: "providers", label: "供应商" }, { id: "templates", label: "提示词模板" }, { id: "styles", label: "画风预设" },
+] as const;
+type SettingsSection = (typeof SETTINGS_TABS)[number]["id"];
+
+interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
+  onCreativeSaved: () => void;
   notify: (message: string, tone?: ToastTone) => void;
 }
 
@@ -57,6 +65,7 @@ interface DraftProvider {
 type PendingAction =
   | { type: "close" }
   | { type: "add" }
+  | { type: "section"; section: SettingsSection }
   | { type: "select"; id: string };
 
 interface ProbeFailure {
@@ -111,13 +120,17 @@ function sameModels(a: ProviderModel[], b: ProviderModel[]): boolean {
   return a.every((model, index) => model.id === b[index]?.id);
 }
 
-export function ProviderSettingsDialog({
+export function SettingsDialog({
   open,
   onClose,
   onChanged,
+  onCreativeSaved,
   notify,
-}: ProviderSettingsDialogProps) {
+}: SettingsDialogProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const nestedTriggerRef = useRef<HTMLElement | null>(null);
+  const [section, setSection] = useState<SettingsSection>("providers");
+  const [creativeStatus, setCreativeStatus] = useState<EditorStatus>({ dirty: false, busy: false });
   const nameInputRef = useRef<HTMLInputElement>(null);
   const modelInputRef = useRef<HTMLInputElement>(null);
   const discoveryRef = useRef<HTMLDivElement>(null);
@@ -362,6 +375,17 @@ export function ProviderSettingsDialog({
       onClose();
       return;
     }
+    if (action.type === "section") {
+      if (section === "providers" && dirty) {
+        const provider = selectedProvider ?? providers[0];
+        if (provider) applySelect(provider);
+        else { setSelectedId(null); setDraft(null); setIsNew(false); setFormError(null); setModelInput(""); }
+      }
+      if (section === "providers") clearProbeState();
+      setCreativeStatus({ dirty: false, busy: false });
+      setSection(action.section);
+      return;
+    }
     if (action.type === "add") {
       startNew();
       return;
@@ -371,8 +395,9 @@ export function ProviderSettingsDialog({
   };
 
   const attemptAction = (action: PendingAction) => {
-    if (saving) return;
-    if (dirty) {
+    if (saving || creativeStatus.busy) return;
+    if (section === "providers" ? dirty : creativeStatus.dirty) {
+      nestedTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : closeRef.current;
       setPendingAction(action);
       return;
     }
@@ -382,6 +407,8 @@ export function ProviderSettingsDialog({
   useEffect(() => {
     clearProbeState();
     if (!open) {
+      setSection("providers");
+      setCreativeStatus({ dirty: false, busy: false });
       setLoading(false);
       setLoadError(null);
       setPendingAction(null);
@@ -448,6 +475,7 @@ export function ProviderSettingsDialog({
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const previousFocus = document.activeElement;
     closeRef.current?.focus();
 
     // Escape reads the latest draft without resetting focus on edits.
@@ -456,12 +484,20 @@ export function ProviderSettingsDialog({
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
   }, [open]);
 
   if (!open) return null;
 
   const handleCloseRequest = () => attemptAction({ type: "close" });
+  const restoreNestedFocus = () => {
+    const trigger = nestedTriggerRef.current;
+    nestedTriggerRef.current = null;
+    window.requestAnimationFrame(() => {
+      if (trigger?.isConnected && !trigger.closest("[inert]")) trigger.focus();
+    });
+  };
 
   const handleSelect = (provider: ProviderSummary) => {
     if (provider.id === selectedId) return;
@@ -631,11 +667,21 @@ export function ProviderSettingsDialog({
           role="dialog"
           aria-modal="true"
           aria-labelledby="provider-settings-title"
+          inert={Boolean(pendingAction || deleteTarget)}
+          onKeyDown={(event) => {
+            if (event.key !== "Tab") return;
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href]',
+            )).filter((item) => item.tabIndex >= 0 && item.getClientRects().length);
+            const first = items[0], last = items.at(-1);
+            if (event.shiftKey && document.activeElement === first && last) { event.preventDefault(); last.focus(); }
+            if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus(); }
+          }}
         >
           <header className="provider-topbar">
-            <h2 id="provider-settings-title">模型供应商</h2>
+            <h2 id="provider-settings-title">设置</h2>
             <div className="provider-topbar-actions">
-              <button
+              {section === "providers" && <button
                 type="button"
                 className="button button-secondary provider-add-button"
                 onClick={handleAddProvider}
@@ -643,20 +689,23 @@ export function ProviderSettingsDialog({
               >
                 <Plus size={15} />
                 添加供应商
-              </button>
+              </button>}
               <button
                 ref={closeRef}
                 type="button"
                 className="provider-close"
                 onClick={handleCloseRequest}
-                aria-label="关闭模型供应商设置"
+                aria-label="关闭设置"
               >
                 <X size={19} />
               </button>
             </div>
           </header>
 
-          <div className={`provider-body${showRail ? " has-rail" : ""}`}>
+          <WorkspaceTabs id="settings-tabs" label="设置类别" choices={SETTINGS_TABS} active={section}
+            onSelect={(next) => { if (next !== section) attemptAction({ type: "section", section: next }); }} />
+          <div className="settings-tabpanel" role="tabpanel" id="settings-tabs-panel" aria-labelledby={`settings-tabs-${section}`}>
+          {section === "providers" ? <div className={`provider-body${showRail ? " has-rail" : ""}`}>
             {showRail && (
               <aside className="provider-rail" aria-label="供应商列表">
                 <div className="provider-list">
@@ -1129,6 +1178,7 @@ export function ProviderSettingsDialog({
                 </form>
               )}
             </section>
+          </div> : <CreativeSettingsEditor key={section} section={section} onStatus={setCreativeStatus} onSaved={onCreativeSaved} />}
           </div>
         </div>
       </div>
@@ -1136,14 +1186,14 @@ export function ProviderSettingsDialog({
       <ConfirmDialog
         open={Boolean(pendingAction)}
         title="放弃未保存的修改？"
-        description="当前供应商配置还有未保存的内容，切换或关闭后这些修改会丢失。"
+        description="当前设置还有未保存的内容，切换或关闭后这些修改会丢失。"
         confirmLabel="放弃修改"
         cancelLabel="继续编辑"
         onConfirm={() => {
           if (pendingAction) applyPendingAction(pendingAction);
           setPendingAction(null);
         }}
-        onClose={() => setPendingAction(null)}
+        onClose={() => { setPendingAction(null); restoreNestedFocus(); }}
       />
 
       <ConfirmDialog

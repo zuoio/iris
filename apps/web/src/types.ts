@@ -1,7 +1,7 @@
 import type { QualityId, RatioId, ResolutionId } from "../shared/constants";
 import type { ImageRecord, ImageReference } from "../shared/types";
 
-export type View = "create" | "library";
+export type View = "create" | "library" | "gallery";
 export type ToastTone = "success" | "error" | "info";
 
 export type BatchSize = 1 | 2 | 3 | 4;

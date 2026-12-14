@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from "react";
-import { LayoutGrid, Pencil, PenLine, Plus, Settings2, Trash2, X } from "lucide-react";
+import { Images, LayoutGrid, Pencil, PenLine, Plus, Settings2, Trash2, X } from "lucide-react";
 import type { ChatSession } from "../types";
 import type { View } from "../types";
 import { formatRelativeTime } from "../lib/format";
@@ -156,6 +156,10 @@ export function Sidebar({
             <span>作品库</span>
             {imageCount > 0 && <span className="nav-count">{imageCount > 999 ? "999+" : imageCount}</span>}
           </button>
+          <button type="button" className={`nav-item ${view === "gallery" ? "is-active" : ""}`} aria-current={view === "gallery" ? "page" : undefined}
+            onClick={() => { onNavigate("gallery"); onCloseMobile(); }}>
+            <Images size={17} strokeWidth={1.8} /><span>素材图库</span>
+          </button>
         </nav>
 
         <div className="session-section">
@@ -248,13 +252,14 @@ export function Sidebar({
               onOpenProviders();
               onCloseMobile();
             }}
-            title="模型供应商设置"
+            title="设置"
+            aria-label="打开设置"
           >
             <span className={`status-dot ${apiConfigured ? "is-online" : "is-offline"}`} />
             <span className="api-status-copy">
-              <span>{apiConfigured ? "模型服务已配置" : "尚未配置模型服务"}</span>
+              <span>设置</span>
               <small>
-                {apiConfigured ? "在前端管理供应商与密钥" : "添加供应商以开始创作"}
+                {apiConfigured ? "供应商、模板和画风" : "模型服务尚未配置"}
               </small>
             </span>
             <Settings2 size={15} strokeWidth={1.8} />

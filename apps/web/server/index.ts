@@ -21,12 +21,19 @@ import { GenerationWorker } from "./generationWorker";
 import { StudioStore } from "./studioStore";
 import { parseLegacySession, parseLocalId } from "./legacyHistory";
 
+import { isMaterialCategory } from "../shared/gallery";
+import { openBuiltinCatalog } from "./galleryCatalog";
+import { GalleryStore } from "./galleryStore";
+
 const app = express();
 const db = new IrisDatabase(serverConfig.dataDir);
 const store = new LibraryStore(serverConfig.dataDir, db);
 const providerStore = new ProviderStore(serverConfig.dataDir, db);
 const studio = new StudioStore(db, store);
 const worker = new GenerationWorker(studio, providerStore, store);
+const gallery = new GalleryStore(db, store,
+  openBuiltinCatalog(process.env.GALLERY_INDEX_PATH?.trim(), process.env.GALLERY_METADATA_DIR?.trim()),
+  serverConfig.maxUploadMb * 1024 * 1024, serverConfig.maxPromptChars);
 
 function buildPublicConfig(): AppConfig {
   const models = providerStore.listAvailableModels();
@@ -88,7 +95,7 @@ app.use((_req, res, next) => {
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:${gallery.catalog.imageOrigin ? ` ${gallery.catalog.imageOrigin}` : ""}; font-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
   );
   next();
 });
@@ -159,6 +166,32 @@ app.delete(
     res.json({ deletedId: req.params.id });
   }),
 );
+
+app.get("/api/gallery/materials", (req, res) => {
+  const { category, q = "", offset = "0", localOnly, showSensitive } = req.query;
+  if (!isMaterialCategory(category) || typeof q !== "string" || q.length > 100
+    || typeof offset !== "string" || !/^\d{1,6}$/.test(offset)) {
+    throw new AppError(400, "INVALID_GALLERY_QUERY", "素材筛选参数不正确，请重新选择分类。");
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.json(gallery.list(category, q.trim(), localOnly === "true", showSensitive === "true", Number(offset)));
+});
+
+app.post("/api/gallery/materials", upload.single("file"), asyncRoute(async (req, res) => {
+  if (!req.file) throw new AppError(400, "NO_FILES", "请选择一张要添加的图片。");
+  const material = await gallery.upload(req.body, req.file);
+  res.status(201).json(material);
+}));
+
+app.get("/api/creative-settings", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(gallery.settings());
+});
+app.put("/api/creative-settings", (req, res) => res.json(gallery.saveSettings(req.body)));
+app.post("/api/gallery/prepare", asyncRoute(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await gallery.prepare(req.body));
+}));
 
 app.post("/api/references", (req, res, next) => {
   upload.array("files", serverConfig.maxReferences)(req, res, (error) => {

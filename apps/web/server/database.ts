@@ -14,7 +14,7 @@ export class IrisDatabase {
     this.sql.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.transaction(() => {
       const version = this.get<{ user_version: number }>("PRAGMA user_version")?.user_version;
-      if (version === undefined || version > 2) throw new Error("Unsupported Iris database schema version");
+      if (version === undefined || version > 3) throw new Error("Unsupported Iris database schema version");
       if (version === 0) this.sql.exec(schema);
       if (version < 2) {
         // Keep existing providers on API_TIMEOUT_MS until the user saves an override.
@@ -22,6 +22,22 @@ export class IrisDatabase {
           ALTER TABLE providers ADD COLUMN timeoutSeconds INTEGER
             CHECK (timeoutSeconds BETWEEN 1 AND ${MAX_PROVIDER_TIMEOUT_SECONDS});
           PRAGMA user_version = 2;
+        `);
+      }
+      if (version < 3) {
+        this.sql.exec(`
+          CREATE TABLE gallery_materials (
+            id TEXT PRIMARY KEY REFERENCES image_references(id),
+            category TEXT NOT NULL CHECK (category IN ('person','pose','costume')),
+            name TEXT NOT NULL, description TEXT NOT NULL
+          );
+          CREATE TABLE gallery_reference_cache (
+            cacheKey TEXT PRIMARY KEY, referenceId TEXT NOT NULL REFERENCES image_references(id)
+          );
+          CREATE TABLE creative_settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, config TEXT NOT NULL
+          );
+          PRAGMA user_version = 3;
         `);
       }
     });

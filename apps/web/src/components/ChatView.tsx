@@ -22,7 +22,7 @@ import {
   Star,
 } from "lucide-react";
 import { computeSize, getRatio } from "../../shared/constants";
-import type { AppConfig, ImageRecord, ImageReference } from "../../shared/types";
+import type { AppConfig, GalleryDraft, ImageRecord, ImageReference } from "../../shared/types";
 import {
   copyText,
   downloadName,
@@ -52,6 +52,8 @@ import { CompareDialog, type CompareImageSource } from "./CompareDialog";
 
 interface ChatViewProps {
   session: ChatSession;
+  initialDraft?: GalleryDraft;
+  onInitialDraftApplied: () => void;
   config: AppConfig;
   settings: GenerationSettings;
   onSettingsChange: (settings: GenerationSettings) => void;
@@ -867,6 +869,8 @@ function AssistantMessage({
 
 export function ChatView({
   session,
+  initialDraft,
+  onInitialDraftApplied,
   config,
   settings,
   onSettingsChange,
@@ -876,10 +880,16 @@ export function ChatView({
   onOpenProviders,
   notify,
 }: ChatViewProps) {
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(() => initialDraft?.prompt ?? "");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
-  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [attachments, setAttachments] = useState<DraftAttachment[]>(() => initialDraft?.references.map((reference, index) => ({
+    localId: `gallery-${index}`, name: reference.originalName || `参考图 ${index + 1}`, size: 0,
+    previewUrl: reference.url, status: "ready", reference,
+  })) ?? []);
+  useEffect(() => {
+    if (initialDraft) onInitialDraftApplied();
+  }, [initialDraft, onInitialDraftApplied]);
   const [viewerImageId, setViewerImageId] = useState<string | null>(null);
   const [compareRequest, setCompareRequest] = useState<{
     base: ImageRecord;

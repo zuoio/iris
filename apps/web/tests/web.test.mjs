@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -108,7 +110,7 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   async function start() {
     server = spawn(process.execPath, ["dist-server/index.js"], {
       env: { ...process.env, HOST: host, PORT: String(port), DATA_DIR: dir, OPENAI_API_KEY: "",
-        OPENAI_IMAGE_EDIT_FIELD: "image[]", API_TIMEOUT_MS: "20000" },
+        OPENAI_IMAGE_EDIT_FIELD: "image[]", API_TIMEOUT_MS: "20000", GALLERY_INDEX_PATH: "", GALLERY_METADATA_DIR: "" },
     });
     server.stdout.on("data", (data) => { logs += String(data); });
     server.stderr.on("data", (data) => { logs += String(data); });
@@ -151,7 +153,7 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   await stop();
   const v1 = new DatabaseSync(path.join(dir, "iris.sqlite"));
   // Recreate the previous schema with populated provider and media tables.
-  v1.exec("ALTER TABLE providers DROP COLUMN timeoutSeconds; PRAGMA user_version = 1");
+  v1.exec("DROP TABLE gallery_reference_cache; DROP TABLE gallery_materials; DROP TABLE creative_settings; ALTER TABLE providers DROP COLUMN timeoutSeconds; PRAGMA user_version = 1");
   v1.close();
   await start();
   assert.deepEqual((await api("/api/providers", 200)).providers, [a]);
@@ -284,5 +286,138 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   assert.equal(cleared.provider.timeoutSeconds, null);
   await submit("use-default-timeout", timed.id, { prompt: "use-default-timeout" });
   await waitStatus("use-default-timeout", "done");
+  assert.ok(!logs.includes(key));
+});
+
+test("Material gallery persists local uploads and settings; preparation only stages editable references", { timeout: 30_000 }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "iris-web-test-"));
+  const png = await sharp({ create: { width: 19, height: 17, channels: 3, background: "blue" } }).png().toBuffer();
+  const sha256 = createHash("sha256").update(png).digest("hex");
+  const providerCalls = [];
+  const mock = createServer(async (req, res) => {
+    const parts = [];
+    for await (const chunk of req) parts.push(chunk);
+    providerCalls.push({ url: req.url, body: Buffer.concat(parts).toString(), authorization: req.headers.authorization });
+    reply(res, 200, { data: [{ b64_json: png.toString("base64") }] });
+  });
+  const mockPort = await listen(mock);
+  const metadata = path.join(dir, "catalog");
+  const catalogPath = path.join(dir, "catalog.sqlite");
+  const preload = path.join(dir, "fetch-fixture.mjs");
+  const catalog = new DatabaseSync(catalogPath);
+  catalog.exec(`CREATE TABLE gallery_source (id INTEGER PRIMARY KEY, public_base_url TEXT, object_prefix TEXT);
+    INSERT INTO gallery_source VALUES (1, 'https://gallery.example.test/media', 'iris/gallery/');
+    CREATE TABLE gallery_asset (relative_path TEXT, collection TEXT, variant TEXT, content_type TEXT, byte_size INTEGER, sha256 TEXT);`);
+  const publicPaths = ["img/测试 #.png", "img/sensitive.png", "img/bad.png", "thumbs/测试 #.png"];
+  publicPaths.forEach((relative, index) => catalog.prepare("INSERT INTO gallery_asset VALUES (?, 'pose', ?, 'image/png', ?, ?)")
+    .run(relative, index === 3 ? "thumbnail" : "image", png.length, index === 2 ? "0".repeat(64) : sha256));
+  catalog.close();
+  await mkdir(metadata);
+  await Promise.all([
+    ["pose-zh.json", [
+      { 姿势名称: "托腮", 体系: "上半身单人", 角度: "侧面", 分类: "坐姿", 原图: publicPaths[0], 缩略图: publicPaths[3] },
+      { 姿势名称: "仅在敏感模式显示", 体系: "双人缠绵", 原图: publicPaths[1] },
+      { 姿势名称: "坏图", 原图: publicPaths[2] },
+    ]], ["costume-zh.json", []], ["costume-shisei-zh.json", []], ["portrait-zh.json", []],
+  ].map(([name, entries]) => writeFile(path.join(metadata, name), JSON.stringify(entries))));
+  await writeFile(preload, `const realFetch = globalThis.fetch;
+    globalThis.fetch = (url, options) => {
+      if (typeof url !== 'string' || !url.startsWith('https://gallery.example.test/')) return realFetch(url, options);
+      if (options.headers || options.redirect !== 'error') throw new Error('Unexpected gallery request options');
+      if (!url.startsWith('https://gallery.example.test/media/iris/gallery/img/')) throw new Error('Unjoined gallery key');
+      return Promise.resolve(new Response(Buffer.from('${png.toString("base64")}', 'base64'), { headers: { 'content-type': 'image/png' } }));
+    };`);
+  let server;
+  async function stop() {
+    if (!server || server.exitCode !== null || server.signalCode !== null) return;
+    const exited = once(server, "exit"); server.kill(); await exited;
+  }
+  t.after(async () => {
+    await stop();
+    mock.closeAllConnections();
+    await new Promise((resolve) => mock.close(resolve));
+    const target = path.resolve(dir);
+    assert.equal(path.dirname(target), path.resolve(tmpdir()));
+    assert.match(path.basename(target), /^iris-web-test-/);
+    await rm(target, { recursive: true, force: true });
+  });
+  const placeholder = createServer();
+  const port = await listen(placeholder);
+  await new Promise((resolve) => placeholder.close(resolve));
+  const base = `http://${host}:${port}`;
+  let logs = "";
+  async function start() {
+    server = spawn(process.execPath, ["--import", pathToFileURL(preload).href, "dist-server/index.js"], { env: { ...process.env,
+      HOST: host, PORT: String(port), DATA_DIR: dir, OPENAI_API_KEY: "", GALLERY_INDEX_PATH: catalogPath, GALLERY_METADATA_DIR: metadata } });
+    for (const stream of [server.stdout, server.stderr]) stream.on("data", (data) => { logs += String(data); });
+    await until(async () => (await fetch(`${base}/api/config`).catch(() => null))?.ok, "gallery server startup");
+  }
+  async function api(url, status = 200, body, method = body ? "POST" : "GET") {
+    const response = await fetch(`${base}${url}`, { method, ...(body instanceof FormData ? { body }
+      : body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+    const payload = await response.json();
+    assert.equal(response.status, status, JSON.stringify(payload));
+    assert.ok(!JSON.stringify(payload).includes(key));
+    return payload;
+  }
+  async function upload(category, name, description) {
+    const form = new FormData();
+    form.set("category", category); form.set("name", name); form.set("description", description);
+    form.set("file", new Blob([png], { type: "image/png" }), "fixture.png");
+    return api("/api/gallery/materials", 201, form);
+  }
+
+  await start();
+  const listed = await api("/api/gallery/materials?category=pose");
+  assert.equal(listed.builtinStatus, "ready");
+  assert.equal(listed.total, 2);
+  const [pose, bad] = listed.materials;
+  assert.equal(pose.thumbnailUrl, "https://gallery.example.test/media/iris/gallery/thumbs/%E6%B5%8B%E8%AF%95%20%23.png");
+  assert.match((await fetch(`${base}/api/health`)).headers.get("content-security-policy"), /img-src[^;]+https:\/\/gallery\.example\.test;/);
+  assert.equal((await api("/api/gallery/materials?category=pose&showSensitive=true")).total, 3);
+  assert.equal((await api("/api/gallery/materials?category=pose&offset=36")).materials.length, 0);
+  await api("/api/gallery/materials?category=unknown", 400);
+  const person = await upload("person", "我的人物", "短发，金丝眼镜");
+  const costume = await upload("costume", "自制外套", "深绿羊毛");
+  assert.deepEqual((await api(`/api/gallery/materials?category=person&localOnly=true&q=${encodeURIComponent("金丝")}`)).materials, [person]);
+  assert.equal((await api("/api/gallery/materials?category=costume&localOnly=true")).total, 1);
+  const served = await fetch(`${base}${person.thumbnailUrl}`);
+  assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
+
+  const defaults = await api("/api/creative-settings");
+  const updated = { ...defaults, activeTemplateId: "my-template", templates: [...defaults.templates, {
+    id: "my-template", name: "分镜模板", body: "人物 ${person.image} ${person.description}\n姿势 ${pose.image} ${pose.description}\n服饰 ${costume.image} ${costume.name}\n风格 ${style.name} ${style.description}",
+  }], styles: [{ id: "custom-style", name: "手绘", description: "轻透水彩" }] };
+  const saved = await api("/api/creative-settings", 200, updated, "PUT");
+  assert.equal(saved.revision, 1);
+  assert.equal((await api("/api/creative-settings", 409, updated, "PUT")).error.code, "CREATIVE_SETTINGS_CHANGED");
+  assert.equal((await api("/api/creative-settings", 400, { ...saved, templates: [{ id: "bad", name: "错误", body: "${process.env}" }] }, "PUT")).error.code,
+    "INVALID_PROMPT_TEMPLATE");
+  const selection = { materialIds: [costume.id, pose.id, person.id], styleId: "custom-style" };
+  const draft = await api("/api/gallery/prepare", 200, selection);
+  assert.equal(draft.prompt, "人物 图1 短发，金丝眼镜\n姿势 图2 上半身单人 · 坐姿 · 侧面\n服饰 图3 自制外套\n风格 手绘 轻透水彩");
+  assert.deepEqual(draft.references.map(({ originalName }) => originalName), [person.name, pose.name, costume.name]);
+  assert.deepEqual(Buffer.from(await (await fetch(`${base}${draft.references[1].url}`)).arrayBuffer()), png);
+  assert.deepEqual(await api("/api/gallery/prepare", 200, selection), draft, "reuse cached reference without making another copy");
+  assert.equal((await api("/api/gallery/prepare", 502, { ...selection, materialIds: [bad.id] })).error.code, "GALLERY_IMAGE_UNAVAILABLE");
+  await api("/api/gallery/prepare", 400, { ...selection, materialIds: [pose.id, bad.id] });
+  await api("/api/gallery/prepare", 404, { ...selection, materialIds: ["https://not-a-material.test/image.png"] });
+  await api("/api/gallery/prepare", 409, { ...selection, styleId: "removed" });
+  assert.equal(providerCalls.length, 0);
+  assert.deepEqual((await api("/api/studio")).sessions, []);
+
+  await stop(); await start();
+  assert.deepEqual(await api("/api/creative-settings"), saved);
+  assert.deepEqual((await api("/api/gallery/materials?category=person&localOnly=true")).materials, [person]);
+  assert.deepEqual(await api("/api/gallery/prepare", 200, selection), draft);
+  const { provider } = await api("/api/providers", 201, { name: "gallery test", baseUrl: `http://${host}:${mockPort}/v1`,
+    apiKey: key, rpm: 10, models: [{ id: model }] });
+  await api("/api/generate", 202, { ...request, providerId: provider.id, sessionId: "gallery-test", submissionId: "manual",
+    prompt: `${draft.prompt}\n手动修改`, referenceIds: draft.references.map(({ id }) => id), batchSize: 1 });
+  await until(() => providerCalls.length === 1, "manual generation dispatch");
+  assert.equal(providerCalls[0].url, "/v1/images/edits");
+  assert.equal(providerCalls[0].authorization, `Bearer ${key}`);
+  assert.match(providerCalls[0].body, /手动修改/);
+  assert.equal(providerCalls[0].body.match(/name="image\[\]"/g)?.length, 3);
   assert.ok(!logs.includes(key));
 });

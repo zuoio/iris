@@ -13,6 +13,7 @@ import type {
   ProviderSummary,
   ProvidersResponse,
   UploadReferencesResponse,
+  CreativeSettings, GalleryDraft, GalleryMaterial, GalleryMaterialsResponse, MaterialCategory, PrepareGalleryDraft,
 } from "../shared/types";
 
 export class ClientApiError extends Error {
@@ -192,5 +193,38 @@ export function deleteImages(ids: string[]): Promise<{ deletedIds: string[] }> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ids }),
+  });
+}
+
+export function fetchGalleryMaterials(options: {
+  category: MaterialCategory; q: string; offset: number; localOnly: boolean; showSensitive: boolean;
+}, signal?: AbortSignal): Promise<GalleryMaterialsResponse> {
+  const query = new URLSearchParams({ ...options, offset: String(options.offset), localOnly: String(options.localOnly),
+    showSensitive: String(options.showSensitive) });
+  return requestJson<GalleryMaterialsResponse>(`/api/gallery/materials?${query}`, { signal, cache: "no-store" });
+}
+
+export function uploadGalleryMaterial(file: File, category: MaterialCategory, name: string, description: string) {
+  const body = new FormData();
+  body.set("file", file);
+  body.set("category", category);
+  body.set("name", name);
+  body.set("description", description);
+  return requestJson<GalleryMaterial>("/api/gallery/materials", { method: "POST", body });
+}
+
+export function fetchCreativeSettings(signal?: AbortSignal) {
+  return requestJson<CreativeSettings>("/api/creative-settings", { signal, cache: "no-store" });
+}
+
+export function saveCreativeSettings(input: CreativeSettings) {
+  return requestJson<CreativeSettings>("/api/creative-settings", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  });
+}
+
+export function prepareGalleryDraft(input: PrepareGalleryDraft) {
+  return requestJson<GalleryDraft>("/api/gallery/prepare", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
   });
 }

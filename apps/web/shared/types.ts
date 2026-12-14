@@ -230,3 +230,51 @@ export interface StudioSnapshot {
   sessions: ChatSession[];
   active: ActiveGeneration[];
 }
+
+export const MATERIAL_CATEGORIES = ["person", "pose", "costume"] as const;
+export type MaterialCategory = (typeof MATERIAL_CATEGORIES)[number];
+
+export interface GalleryMaterial {
+  id: string;
+  category: MaterialCategory;
+  source: "builtin" | "local";
+  name: string;
+  description: string;
+  thumbnailUrl: string;
+  sensitive?: boolean;
+}
+
+export interface GalleryMaterialsResponse {
+  materials: GalleryMaterial[];
+  total: number;
+  builtinStatus: "ready" | "unconfigured" | "unavailable";
+}
+
+export interface PromptTemplate {
+  id: string;
+  name: string;
+  body: string;
+}
+
+export interface StylePreset {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface CreativeSettings {
+  revision: number;
+  activeTemplateId: string;
+  templates: PromptTemplate[];
+  styles: StylePreset[];
+}
+
+export interface PrepareGalleryDraft {
+  materialIds: string[];
+  styleId: string | null;
+}
+
+export interface GalleryDraft {
+  prompt: string;
+  references: ImageReference[];
+}
