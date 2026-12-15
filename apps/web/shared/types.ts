@@ -297,3 +297,13 @@ export interface GalleryDraft {
   prompt: string;
   references: ImageReference[];
 }
+
+export interface GalleryDraftPlan {
+  prompt: string;
+  materials: GalleryMaterial[];
+}
+
+export interface MaterialDetailsInput {
+  name: string;
+  description: string;
+}

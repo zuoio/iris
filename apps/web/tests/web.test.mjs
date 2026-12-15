@@ -310,11 +310,13 @@ test("Material gallery persists local uploads and settings; preparation only sta
     INSERT INTO gallery_source VALUES (1, 'https://gallery.example.test/media', 'iris/gallery/');
     CREATE TABLE gallery_asset (relative_path TEXT, collection TEXT, variant TEXT, content_type TEXT, byte_size INTEGER, sha256 TEXT);`);
   const front = "img/测试 #.png";
+  const paginationFixtures = Array.from({ length: 36 }, (_, i) => ({ 标题: `分页合成人像${i}`, 原图: `img/portrait/page-${i}.png` }));
   const listedAssets = [
-    [front, "pose"], ["img/overhead.png", "pose"], ["img/sensitive.png", "pose"], ["img/bad.png", "pose"],
+    [front, "pose"], ["img/overhead.png", "pose"], ["img/sensitive.png", "pose"], ["img/bad.png", "pose"], ["img/side.png", "pose"],
     ["thumbs/测试 #.png", "pose"], ["img/depth/测试 #.webp", "pose_depth"], ["thumbs/depth/测试 #.webp", "pose_depth"],
     ["img/depth/overhead.webp", "pose_depth"], ["img/portrait/test.png", "portrait"],
     ["img/costumes/shisei/front.png", "costume_shisei"], ["img/costumes/shisei/back.png", "costume_shisei"],
+    ...paginationFixtures.map(({ 原图 }) => [原图, "portrait"]),
   ];
   for (const [relative, collection] of listedAssets) {
     const data = collection === "pose_depth" ? depth : png;
@@ -328,14 +330,16 @@ test("Material gallery persists local uploads and settings; preparation only sta
     ["pose-zh.json", [
       { 姿势编号: "P001", 姿势名称: "托腮", 体系: "上半身单人", 角度: "正面", 分类: "坐姿", 原图: front, 缩略图: "thumbs/测试 #.png" },
       { 姿势编号: "P001", 姿势名称: "托腮", 体系: "上半身单人", 角度: "俯视", 分类: "坐姿", 原图: "img/overhead.png" },
-      { 姿势名称: "原图库曾隐藏", 体系: "双人缠绵", 原图: "img/sensitive.png" },
-      { 姿势名称: "坏图", 原图: "img/bad.png" },
+      { 姿势名称: "原图库曾隐藏", 体系: "双人缠绵", 角度: "正面", 原图: "img/sensitive.png" },
+      { 姿势名称: "坏图", 角度: "正面", 原图: "img/bad.png" },
+      { 姿势名称: "仅侧面的动作", 角度: "侧面", 原图: "img/side.png" },
     ]], ["costume-zh.json", []], ["costume-shisei-zh.json", [
       { id: "sample", 服装名称: "测试衣装", 分类: "中国历代", 标签: ["织物"], views: [
         { label: "正面", 原图: "img/costumes/shisei/front.png" }, { label: "背面", 原图: "img/costumes/shisei/back.png" },
       ] },
     ]], ["portrait-zh.json", [
       { id: "portrait-test", 标题: "短发样张", 分区: "正脸参考", 发长: "短发", 发型名称: "波波头", 原图: "img/portrait/test.png" },
+      ...paginationFixtures,
     ]],
   ].map(([name, entries]) => writeFile(path.join(metadata, name), JSON.stringify(entries))));
   await writeFile(preload, `const realFetch = globalThis.fetch;
@@ -343,6 +347,7 @@ test("Material gallery persists local uploads and settings; preparation only sta
       if (typeof url !== 'string' || !url.startsWith('https://gallery.example.test/')) return realFetch(url, options);
       if (options.headers || options.redirect !== 'error') throw new Error('Unexpected gallery request options');
       if (!url.startsWith('https://gallery.example.test/media/iris/gallery/img/')) throw new Error('Unjoined gallery key');
+      console.log('[gallery-fixture] original requested');
       const isDepth = url.includes('/depth/');
       const data = isDepth ? '${depth.toString("base64")}' : '${png.toString("base64")}';
       return Promise.resolve(new Response(Buffer.from(data, 'base64'), { headers: { 'content-type': isDepth ? 'image/webp' : 'image/png' } }));
@@ -375,7 +380,7 @@ test("Material gallery persists local uploads and settings; preparation only sta
   async function api(url, status = 200, body, method = body ? "POST" : "GET") {
     const response = await fetch(`${base}${url}`, { method, ...(body instanceof FormData ? { body }
       : body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
-    const payload = await response.json();
+    const payload = response.status === 204 ? null : await response.json();
     assert.equal(response.status, status, JSON.stringify(payload));
     assert.ok(!JSON.stringify(payload).includes(key));
     return payload;
@@ -422,11 +427,25 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.ok(defaults.styles.some(({ id }) => id === "manga"), "new source presets are present");
   assert.equal((await fetch(`${base}/files/references/old-cache.png`)).status, 200);
   const reopened = new DatabaseSync(path.join(dir, "iris.sqlite"), { readOnly: true });
-  assert.equal(reopened.prepare("PRAGMA user_version").get().user_version, 4);
+  assert.equal(reopened.prepare("PRAGMA user_version").get().user_version, 5);
   assert.deepEqual(reopened.prepare("PRAGMA table_info(gallery_reference_cache)").all().map(({ name }) => name), ["cacheKey", "referenceId"]);
   assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM gallery_reference_cache").get().n, 0);
   assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM image_references WHERE id = 'old-cached-ref'").get().n, 1);
   reopened.close();
+
+  // Upgrade an edited v4 template without changing literal text or inline placeholders.
+  await stop();
+  const v4 = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  const v4Body = "手写标题\r\n  ${person.instruction}\r\n姿势（${pose.instruction}）\r\n${style.instruction}";
+  const { revision: v4Revision, ...v4Config } = defaults;
+  v4Config.templates = v4Config.templates.map((template) => template.id === "kept" ? { ...template, body: v4Body } : template);
+  v4.exec("PRAGMA user_version = 4");
+  v4.prepare("UPDATE creative_settings SET config = ? WHERE id = 1").run(JSON.stringify(v4Config));
+  v4.close();
+  await start();
+  const migrated = await api("/api/creative-settings");
+  assert.equal(migrated.revision, v4Revision + 1);
+  assert.equal(migrated.templates[0].body, "手写标题\r\n  ${person.line}\r\n姿势（${pose.instruction}）\r\n${style.line}");
 
   const listed = await api("/api/gallery/materials?category=pose");
   assert.equal(listed.builtinStatus, "ready");
@@ -438,7 +457,9 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.equal(group.variants.length, 4, "each view supplies its model and depth image");
   assert.equal(group.code, "P001");
   assert.deepEqual(group.details, { system: ["上半身单人"], classification: ["坐姿"] });
-  assert.deepEqual(listed.options.view, ["正面", "俯视"]);
+  assert.deepEqual(listed.options.view, ["正面", "俯视", "侧面"]);
+  const sideList = await api(`/api/gallery/materials?category=pose&view=${encodeURIComponent("侧面")}`);
+  assert.deepEqual(sideList.groups.map(({ name }) => name), ["仅侧面的动作"]);
   assert.equal(pose.thumbnailUrl, "https://gallery.example.test/media/iris/gallery/thumbs/%E6%B5%8B%E8%AF%95%20%23.png");
   assert.equal(pose.originalUrl, "https://gallery.example.test/media/iris/gallery/img/%E6%B5%8B%E8%AF%95%20%23.png");
   const depthList = await api(`/api/gallery/materials?${new URLSearchParams({ category: "pose", system: "上半身单人", classification: "坐姿", view: "俯视", poseImage: "depth" })}`);
@@ -454,17 +475,26 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.deepEqual(dress.groups[0].details.tag, ["织物"]);
   assert.equal(dress.groups[0].variants.find(({ id }) => id === dress.groups[0].defaultId).view, "背面");
   assert.match((await fetch(`${base}/api/health`)).headers.get("content-security-policy"), /img-src[^;]+https:\/\/gallery\.example\.test;/);
-  assert.equal((await api("/api/gallery/materials?category=pose&offset=36")).groups.length, 0);
+  assert.equal(pose.view, "正面");
+  const pageUrl = `/api/gallery/materials?category=person&q=${encodeURIComponent("分页合成人像")}`;
+  const pageOne = await api(pageUrl);
+  const pageTwo = await api(`${pageUrl}&offset=35`);
+  assert.equal(pageOne.total, 36);
+  assert.equal(pageOne.groups.length, 35);
+  assert.equal(pageTwo.groups.length, 1);
+  assert.ok(!pageOne.groups.some(({ id }) => id === pageTwo.groups[0].id));
   await api("/api/gallery/materials?category=unknown", 400);
   await api("/api/gallery/materials?category=pose&poseImage=invalid", 400);
   const person = await upload("person", "我的人物", "短发，金丝眼镜");
   const costume = await upload("costume", "自制外套", "深绿羊毛");
+  const ownPose = await upload("pose", "自有动作", "跑步");
+  assert.deepEqual((await api("/api/gallery/materials?category=pose&localOnly=true")).groups[0].variants, [ownPose]);
   assert.deepEqual((await api(`/api/gallery/materials?category=person&localOnly=true&q=${encodeURIComponent("金丝")}`)).groups[0].variants, [person]);
   assert.equal((await api("/api/gallery/materials?category=costume&localOnly=true")).total, 1);
   const served = await fetch(`${base}${person.thumbnailUrl}`);
   assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
 
-  const sourceSettings = await api("/api/creative-settings", 200, { ...defaults, activeTemplateId: "reference-scene" }, "PUT");
+  const sourceSettings = await api("/api/creative-settings", 200, { ...migrated, activeTemplateId: "reference-scene" }, "PUT");
   const sample = await api("/api/gallery/prepare", 200, { materialIds: [depthMatch.id, costume.id], styleId: "portrait-photo" });
   assert.match(sample.prompt, /提供的 2 张参考图.*人物穿搭展示图/);
   assert.match(sample.prompt, /图1深度图/);
@@ -474,17 +504,28 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.match(sample.prompt, /画面中没有任何文字、标志或水印/);
   assert.match(sample.references[0].originalName, /俯视.*深度图/);
   assert.deepEqual(Buffer.from(await (await fetch(`${base}${sample.references[0].url}`)).arrayBuffer()), depth);
-  const updated = { ...sourceSettings, activeTemplateId: "my-template", templates: [...defaults.templates, {
-    id: "my-template", name: "分镜模板", body: "人物 ${person.image} ${person.description}\n姿势 ${pose.image} ${pose.description}\n服饰 ${costume.image} ${costume.name}\n风格 ${style.name} ${style.description}",
-  }], styles: [{ id: "custom-style", name: "手绘", description: "轻透水彩" }] };
+  const updated = { ...sourceSettings, activeTemplateId: "my-template", templates: [...migrated.templates, {
+    id: "my-template", name: "分镜模板", body: "人物：${person.image} ${person.description}\n姿势：按${pose.image}摆姿势（${pose.instruction}）\n服饰：穿上${costume.image}的整套服装（$costume.instruction）\n风格：${style.instruction}。光影统一。",
+  }], styles: [{ id: "custom-style", name: "手绘", description: "轻透水彩。" }] };
   const saved = await api("/api/creative-settings", 200, updated, "PUT");
   assert.equal(saved.revision, sourceSettings.revision + 1);
   assert.equal((await api("/api/creative-settings", 409, updated, "PUT")).error.code, "CREATIVE_SETTINGS_CHANGED");
   assert.equal((await api("/api/creative-settings", 400, { ...saved, templates: [{ id: "bad", name: "错误", body: "${process.env}" }] }, "PUT")).error.code,
     "INVALID_PROMPT_TEMPLATE");
   const selection = { materialIds: [costume.id, pose.id, person.id], styleId: "custom-style" };
+  const fetchCount = () => logs.match(/gallery-fixture/g)?.length ?? 0;
+  const originalRequests = fetchCount();
+  const plan = await api("/api/gallery/plan", 200, selection);
+  assert.equal(plan.prompt, "人物：图1 短发，金丝眼镜\n姿势：按图2摆姿势（托腮 · 正面）\n服饰：穿上图3的整套服装（深绿羊毛）\n风格：轻透水彩。光影统一。");
+  assert.deepEqual(plan.materials.map(({ id }) => id), [person.id, pose.id, costume.id]);
+  assert.equal(fetchCount(), originalRequests, "navigation must not request originals");
+  const refUrl = `/api/gallery/materials/${encodeURIComponent(pose.id)}/reference`;
+  const [firstRef, secondRef] = await Promise.all([api(refUrl, 200, {}), api(refUrl, 200, {})]);
+  assert.deepEqual(firstRef, secondRef, "concurrent drafts reuse one stored reference");
+  assert.equal(fetchCount(), originalRequests + 1);
   const draft = await api("/api/gallery/prepare", 200, selection);
-  assert.equal(draft.prompt, "人物 图1 短发，金丝眼镜\n姿势 图2 上半身单人 · 坐姿 · 正面\n服饰 图3 自制外套\n风格 手绘 轻透水彩");
+  assert.equal(draft.prompt, plan.prompt);
+  assert.deepEqual(draft.references[1], firstRef);
   assert.deepEqual(draft.references.map(({ originalName }) => originalName), [person.name, pose.name, costume.name]);
   assert.deepEqual(Buffer.from(await (await fetch(`${base}${draft.references[1].url}`)).arrayBuffer()), png);
   assert.deepEqual(await api("/api/gallery/prepare", 200, selection), draft, "reuse cached reference without making another copy");
@@ -502,6 +543,20 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.deepEqual(ownPortraits.groups[0].variants, [person]);
   assert.deepEqual(ownPortraits.options.section, ["正脸参考"], "category options remain available while browsing uploads");
   assert.deepEqual(await api("/api/gallery/prepare", 200, selection), draft);
+  const personUrl = `/api/gallery/materials/${encodeURIComponent(person.id)}`;
+  const builtinUrl = `/api/gallery/materials/${encodeURIComponent(pose.id)}`;
+  const details = { name: "  新人像标题  ", description: "新描述" };
+  await api(builtinUrl, 404, details, "PATCH");
+  await api(builtinUrl, 404, undefined, "DELETE");
+  await api(personUrl, 400, { ...details, image: "replace.png" }, "PATCH");
+  assert.deepEqual(await api(personUrl, 200, details, "PATCH"), { ...person, name: "新人像标题", description: "新描述" });
+  assert.match((await api("/api/gallery/plan", 200, selection)).prompt, /图1 新描述/);
+  assert.deepEqual(await api(`${personUrl}/reference`, 200, {}), { ...draft.references[0], originalName: "新人像标题" });
+  await api(personUrl, 204, undefined, "DELETE");
+  await api(`${personUrl}/reference`, 404, {});
+  await api("/api/gallery/plan", 404, selection);
+  assert.equal((await api("/api/gallery/materials?category=person&localOnly=true")).total, 0);
+  assert.deepEqual(Buffer.from(await (await fetch(`${base}${draft.references[0].url}`)).arrayBuffer()), png);
   const { provider } = await api("/api/providers", 201, { name: "gallery test", baseUrl: `http://${host}:${mockPort}/v1`,
     apiKey: key, rpm: 10, models: [{ id: model }] });
   await api("/api/generate", 202, { ...request, providerId: provider.id, sessionId: "gallery-test", submissionId: "manual",

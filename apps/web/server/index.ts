@@ -190,11 +190,25 @@ app.post("/api/gallery/materials", upload.single("file"), asyncRoute(async (req,
   res.status(201).json(material);
 }));
 
+app.patch("/api/gallery/materials/:id", (req, res) => res.json(gallery.updateLocal(req.params.id, req.body)));
+app.delete("/api/gallery/materials/:id", (req, res) => {
+  gallery.deleteLocal(req.params.id);
+  res.status(204).end();
+});
+
 app.get("/api/creative-settings", (_req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.json(gallery.settings());
 });
 app.put("/api/creative-settings", (req, res) => res.json(gallery.saveSettings(req.body)));
+app.post("/api/gallery/plan", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(gallery.plan(req.body));
+});
+app.post("/api/gallery/materials/:id/reference", asyncRoute(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await gallery.prepareReference(req.params.id));
+}));
 app.post("/api/gallery/prepare", asyncRoute(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.json(await gallery.prepare(req.body));

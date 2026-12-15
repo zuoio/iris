@@ -29,6 +29,7 @@ export interface DraftAttachment {
   size: number;
   previewUrl: string;
   file?: File;
+  materialId?: string;
   status: "uploading" | "ready" | "error";
   reference?: ImageReference;
   error?: string;

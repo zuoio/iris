@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -22,7 +23,7 @@ import {
   Star,
 } from "lucide-react";
 import { computeSize, getRatio } from "../../shared/constants";
-import type { AppConfig, GalleryDraft, ImageRecord, ImageReference } from "../../shared/types";
+import type { AppConfig, GalleryDraftPlan, ImageRecord, ImageReference } from "../../shared/types";
 import {
   copyText,
   downloadName,
@@ -44,7 +45,7 @@ import type {
   GenerationSettings,
   ToastTone,
 } from "../types";
-import { uploadReferences } from "../api";
+import { prepareGalleryReference, uploadReferences } from "../api";
 import { BrandMark } from "./BrandMark";
 import { Composer } from "./Composer";
 import { ImageLightbox } from "./ImageLightbox";
@@ -52,7 +53,7 @@ import { CompareDialog, type CompareImageSource } from "./CompareDialog";
 
 interface ChatViewProps {
   session: ChatSession;
-  initialDraft?: GalleryDraft;
+  initialDraft?: GalleryDraftPlan;
   onInitialDraftApplied: () => void;
   config: AppConfig;
   settings: GenerationSettings;
@@ -883,10 +884,33 @@ export function ChatView({
   const [value, setValue] = useState(() => initialDraft?.prompt ?? "");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
-  const [attachments, setAttachments] = useState<DraftAttachment[]>(() => initialDraft?.references.map((reference, index) => ({
-    localId: `gallery-${index}`, name: reference.originalName || `参考图 ${index + 1}`, size: 0,
-    previewUrl: reference.url, status: "ready", reference,
+  const [galleryAttachments] = useState<DraftAttachment[]>(() => initialDraft?.materials.map((material) => ({
+    localId: `gallery-${material.id}`, name: material.poseImage === "depth" ? `${material.name} · 深度图` : material.name,
+    size: 0, materialId: material.id,
+    previewUrl: material.thumbnailUrl, status: "uploading",
   })) ?? []);
+  const [attachments, setAttachments] = useState(galleryAttachments);
+  const galleryRequests = useRef(new Map<string, AbortController>());
+  const loadGalleryAttachment = useCallback(({ localId, materialId }: DraftAttachment) => {
+    const requests = galleryRequests.current;
+    if (!materialId || requests.has(localId)) return;
+    const controller = new AbortController();
+    requests.set(localId, controller);
+    const update = (patch: Partial<DraftAttachment>) => setAttachments((current) => current.map((item) =>
+      item.localId === localId ? { ...item, ...patch } : item));
+    update({ status: "uploading", error: undefined });
+    void prepareGalleryReference(materialId, controller.signal).then((reference) => {
+      if (controller.signal.aborted) return;
+      update({ status: "ready", reference, name: reference.originalName, previewUrl: reference.url });
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) update({ status: "error", error: errorMessage(reason) });
+    }).finally(() => { if (requests.get(localId) === controller) requests.delete(localId); });
+  }, []);
+  useEffect(() => {
+    const requests = galleryRequests.current;
+    galleryAttachments.forEach(loadGalleryAttachment);
+    return () => { for (const request of requests.values()) request.abort(); requests.clear(); };
+  }, [galleryAttachments, loadGalleryAttachment]);
   useEffect(() => {
     if (initialDraft) onInitialDraftApplied();
   }, [initialDraft, onInitialDraftApplied]);
@@ -950,6 +974,8 @@ export function ChatView({
 
   const removeAttachment = (localId: string) => {
     if (submittingRef.current) return;
+    galleryRequests.current.get(localId)?.abort();
+    galleryRequests.current.delete(localId);
     setAttachments((current) => {
       const target = current.find((attachment) => attachment.localId === localId);
       if (target?.previewUrl.startsWith("blob:")) {
@@ -1090,7 +1116,7 @@ export function ChatView({
   const handleSubmit = async () => {
     if (!value.trim() || uploading || submittingRef.current || !config.configured) return;
     if (attachments.some((attachment) => attachment.status === "error")) {
-      notify("请先移除上传失败的参考图。", "error");
+      notify("请先重试或移除准备失败的参考图。", "error");
       return;
     }
     const references = attachments
@@ -1242,6 +1268,7 @@ export function ChatView({
             onSettingsChange={onSettingsChange}
             onAddFiles={(files) => void addFiles(files)}
             onRemoveAttachment={removeAttachment}
+            onRetryAttachment={loadGalleryAttachment}
             onSubmit={handleSubmit}
             onOpenProviders={onOpenProviders}
           />

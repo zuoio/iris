@@ -13,7 +13,7 @@ import type {
   ProviderSummary,
   ProvidersResponse,
   UploadReferencesResponse,
-  CreativeSettings, GalleryDraft, GalleryFilters, GalleryMaterial, GalleryMaterialsResponse, MaterialCategory, PoseImageKind, PrepareGalleryDraft,
+  CreativeSettings, GalleryDraftPlan, GalleryFilters, GalleryMaterial, GalleryMaterialsResponse, ImageReference, MaterialCategory, MaterialDetailsInput, PoseImageKind, PrepareGalleryDraft,
 } from "../shared/types";
 
 export class ClientApiError extends Error {
@@ -215,6 +215,16 @@ export function uploadGalleryMaterial(file: File, category: MaterialCategory, na
   return requestJson<GalleryMaterial>("/api/gallery/materials", { method: "POST", body });
 }
 
+export function updateGalleryMaterial(id: string, input: MaterialDetailsInput) {
+  return requestJson<GalleryMaterial>(`/api/gallery/materials/${encodeURIComponent(id)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  });
+}
+
+export function deleteGalleryMaterial(id: string) {
+  return requestJson<void>(`/api/gallery/materials/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 export function fetchCreativeSettings(signal?: AbortSignal) {
   return requestJson<CreativeSettings>("/api/creative-settings", { signal, cache: "no-store" });
 }
@@ -225,8 +235,12 @@ export function saveCreativeSettings(input: CreativeSettings) {
   });
 }
 
-export function prepareGalleryDraft(input: PrepareGalleryDraft) {
-  return requestJson<GalleryDraft>("/api/gallery/prepare", {
+export function planGalleryDraft(input: PrepareGalleryDraft) {
+  return requestJson<GalleryDraftPlan>("/api/gallery/plan", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
   });
+}
+
+export function prepareGalleryReference(id: string, signal: AbortSignal) {
+  return requestJson<ImageReference>(`/api/gallery/materials/${encodeURIComponent(id)}/reference`, { method: "POST", signal });
 }

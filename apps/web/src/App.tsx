@@ -5,7 +5,7 @@ import type {
   AppConfig,
   SubmitGeneration,
   ImageRecord,
-  GalleryDraft,
+  GalleryDraftPlan,
   ImageReference,
 } from "../shared/types";
 import {
@@ -88,7 +88,7 @@ export default function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creativeRevision, setCreativeRevision] = useState(0);
-  const [draftSeed, setDraftSeed] = useState<{ sessionId: string; content: GalleryDraft } | null>(null);
+  const [draftSeed, setDraftSeed] = useState<{ sessionId: string; content: GalleryDraftPlan } | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [imageCount, setImageCount] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -221,7 +221,7 @@ export default function App() {
     setMobileSidebarOpen(false);
   }, []);
 
-  const handleGalleryDraft = (content: GalleryDraft) => {
+  const handleGalleryDraft = (content: GalleryDraftPlan) => {
     const fresh = createSession();
     setDraftSeed({ sessionId: fresh.id, content });
     setDraft(fresh);

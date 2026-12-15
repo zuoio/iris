@@ -1,7 +1,7 @@
 import { MATERIAL_CATEGORIES, type GalleryFilterField, type GalleryMaterial, type MaterialCategory, type StylePreset } from "./types";
 export { DEFAULT_CREATIVE_SETTINGS, DEFAULT_GALLERY_STYLE_ID } from "./galleryDefaults";
 
-export const GALLERY_PAGE_SIZE = 36;
+export const GALLERY_PAGE_SIZE = 35;
 export const MAX_CREATIVE_ITEMS = 24;
 export const TEMPLATE_LIMIT = 6000;
 export const STYLE_LIMIT = 1200;
@@ -17,23 +17,24 @@ export const GALLERY_FACET_LABELS: Record<GalleryFilterField, string> = {
   section: "人像分区", hairLength: "发长", hairStyle: "发型", system: "姿势体系", classification: "分类",
   view: "视角", collection: "服饰来源", tag: "服饰标签",
 };
+export const DEFAULT_POSE_VIEW = "正面";
 export const GALLERY_VIEW_ORDER = ["正面", "俯视", "仰视", "侧面", "斜侧", "背面"] as const;
 export const TEMPLATE_FIELDS = {
-  person: ["name", "description", "image", "instruction"],
-  pose: ["name", "description", "image", "instruction"],
-  costume: ["name", "description", "image", "instruction"],
-  style: ["name", "description", "instruction"],
+  person: ["name", "description", "image", "instruction", "line"],
+  pose: ["name", "description", "image", "instruction", "line"],
+  costume: ["name", "description", "image", "instruction", "line"],
+  style: ["name", "description", "instruction", "line"],
   recipe: ["intro", "faceless"],
 } as const;
 
 function placeholders(): RegExp {
-  return /\$\{([^{}]*)\}/g;
+  return /\$\{([^{}]*)\}|\$((?:person|pose|costume|style|recipe)(?:\.[A-Za-z_][A-Za-z_0-9]*)+)/g;
 }
 
 export function invalidPlaceholder(body: string): boolean {
   if (body.replace(placeholders(), "").includes("${")) return true;
-  return [...body.matchAll(placeholders())].some(([, field]) => {
-    const [owner, key, extra] = field.trim().split(".");
+  return [...body.matchAll(placeholders())].some(([, braced, bare]) => {
+    const [owner, key, extra] = (braced ?? bare).trim().split(".");
     return extra !== undefined || !Object.hasOwn(TEMPLATE_FIELDS, owner)
       || !(TEMPLATE_FIELDS[owner as keyof typeof TEMPLATE_FIELDS] as readonly string[]).includes(key);
   });
@@ -73,16 +74,23 @@ export function renderGalleryPrompt(body: string, materials: GalleryMaterial[], 
           ? `• 姿势：按照${image}中的人物动作和镜头角度摆姿势；仅参考姿势与构图，不复制${image}人物的外观与服装，${appearance}。`
           : `• 姿势：按照${image}中人体模型的动作和镜头角度摆姿势（${name}）；${image}只是动作示意，${appearance}。`;
     }
-    values.set(`${category}.instruction`, instruction + (source === "local" && description ? description : ""));
+    const fragment = category === "person" ? hairDescription || description || name : category === "costume"
+      ? (source === "local" ? description || name : `参考名称：${name}`)
+      : (source === "local" ? description || name : `${name}${poseImage === "depth" ? " · 深度图" : ""}`);
+    values.set(`${category}.instruction`, fragment);
+    values.set(`${category}.line`, instruction + (source === "local" && description ? description : ""));
   });
   if (style) {
     values.set("style.name", style.name);
     values.set("style.description", style.description);
-    values.set("style.instruction", `• 风格：${style.description} ${faceless ? "人物比例协调，手部自然，脸部无五官，光影统一。" : "人物比例协调，手部与五官自然，光影统一。"}`);
+    const styleInstruction = style.description.trim();
+    values.set("style.instruction", styleInstruction.replace(/[。！!？?；;.]+$/, "").trimEnd());
+    const styleSentence = /[。！？.!?]$/.test(styleInstruction) ? styleInstruction : `${styleInstruction.replace(/[；;]$/, "")}。`;
+    values.set("style.line", `• 风格：${styleSentence} ${faceless ? "人物比例协调，手部自然，脸部无五官，光影统一。" : "人物比例协调，手部与五官自然，光影统一。"}`);
   }
-  const result = body.replace(placeholders(), (_match, field: string) => values.get(field.trim()) ?? "");
-  const appendStyle = style && ![...body.matchAll(placeholders())].some(([, field]) => field.trim().startsWith("style."));
-  return [result, appendStyle ? values.get("style.instruction") : ""].filter(Boolean).join("\n")
+  const result = body.replace(placeholders(), (_match, braced: string | undefined, bare: string) => values.get((braced ?? bare).trim()) ?? "");
+  const appendStyle = style && ![...body.matchAll(placeholders())].some(([, braced, bare]) => (braced ?? bare).trim().startsWith("style."));
+  return [result, appendStyle ? values.get("style.line") : ""].filter(Boolean).join("\n")
     .split("\n").map((line) => line.trimEnd()).filter((line) => line.trim()).join("\n").trim();
 }
 

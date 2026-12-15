@@ -1,9 +1,9 @@
 import {
-  DEFAULT_CREATIVE_SETTINGS, GALLERY_FACETS, GALLERY_PAGE_SIZE, GALLERY_VIEW_ORDER, invalidPlaceholder, isMaterialCategory, MATERIAL_DESCRIPTION_LIMIT,
+  DEFAULT_CREATIVE_SETTINGS, DEFAULT_POSE_VIEW, GALLERY_FACETS, GALLERY_PAGE_SIZE, GALLERY_VIEW_ORDER, invalidPlaceholder, isMaterialCategory, MATERIAL_DESCRIPTION_LIMIT,
   MAX_CREATIVE_ITEMS, renderGalleryPrompt, STYLE_LIMIT, TEMPLATE_LIMIT,
 } from "../shared/gallery";
 import {
-  MATERIAL_CATEGORIES, type CreativeSettings, type GalleryDraft, type GalleryMaterial,
+  MATERIAL_CATEGORIES, type CreativeSettings, type GalleryDraft, type GalleryDraftPlan, type GalleryMaterial,
   type GalleryFilterOptions, type GalleryFilters, type GalleryMaterialGroup, type GalleryMaterialsResponse,
   type ImageReference, type MaterialCategory, type PoseImageKind,
 } from "../shared/types";
@@ -55,10 +55,14 @@ export class GalleryStore {
       const index = (GALLERY_VIEW_ORDER as readonly string[]).indexOf(name ?? "");
       return index < 0 ? GALLERY_VIEW_ORDER.length : index;
     };
-    const inMode = (entry: CatalogMaterial) => category !== "pose" || (entry.material.poseImage ?? "model") === poseImage;
+    const inMode = (entry: CatalogMaterial) => category !== "pose" || entry.material.source === "local" || entry.material.poseImage === poseImage;
+    const view = category === "pose" ? filters.view || DEFAULT_POSE_VIEW : filters.view;
     const query = q.toLowerCase();
     const matches = (entry: CatalogMaterial) => inMode(entry)
-      && GALLERY_FACETS[category].every((key) => !filters[key] || entry.facets[key]?.some((value) => value === filters[key]))
+      && GALLERY_FACETS[category].every((key) => {
+        if (key === "view") return !view || (category === "pose" && entry.material.source === "local") || entry.facets.view?.includes(view);
+        return !filters[key] || entry.facets[key]?.some((value) => value === filters[key]);
+      })
       && `${entry.material.name} ${entry.material.description} ${entry.searchText}`.toLowerCase().includes(query);
     const options: GalleryFilterOptions = {};
     for (const key of GALLERY_FACETS[category]) {
@@ -162,7 +166,32 @@ export class GalleryStore {
     finally { this.downloads.delete(cacheKey); }
   }
 
-  async prepare(value: unknown): Promise<GalleryDraft> {
+  private findLocal(id: string): GalleryMaterial {
+    const row = this.db.get<LocalMaterial>("SELECT * FROM gallery_materials WHERE id = ?", id);
+    const material = row && this.localMaterial(row);
+    if (!material) throw new AppError(404, "MATERIAL_NOT_FOUND", "所选素材不存在，请刷新图库后重选。");
+    return material;
+  }
+
+  updateLocal(id: string, input: unknown): GalleryMaterial {
+    const fields = object(input);
+    const { name, description } = fields;
+    if (Object.keys(fields).length !== 2 || typeof name !== "string" || typeof description !== "string"
+      || !name.trim() || name.trim().length > 60 || description.trim().length > MATERIAL_DESCRIPTION_LIMIT) {
+      throw new AppError(400, "INVALID_MATERIAL_DETAILS", "只能修改名称和描述。名称须为 1–60 字，描述最多 600 字。");
+    }
+    const material = this.findLocal(id);
+    this.db.run("UPDATE gallery_materials SET name = ?, description = ? WHERE id = ?", name.trim(), description.trim(), id);
+    return { ...material, name: name.trim(), description: description.trim() };
+  }
+
+  deleteLocal(id: string): void {
+    this.findLocal(id);
+    // Existing drafts and history may still reference the original bytes.
+    this.db.run("DELETE FROM gallery_materials WHERE id = ?", id);
+  }
+
+  plan(value: unknown): GalleryDraftPlan {
     const { materialIds, styleId } = object(value);
     if (!Array.isArray(materialIds) || !materialIds.length || materialIds.length > MATERIAL_CATEGORIES.length
       || !materialIds.every((id): id is string => typeof id === "string" && id.length <= 360)
@@ -174,21 +203,28 @@ export class GalleryStore {
     if (styleId !== null && !style) throw new AppError(409, "STYLE_NOT_FOUND", "画风预设已变更，请刷新图库后重新选择。");
     const template = settings.templates.find(({ id }) => id === settings.activeTemplateId);
     if (!template) throw new AppError(409, "TEMPLATE_NOT_FOUND", "请在设置中选择一个当前提示词模板。");
-    const entries = materialIds.map((id: string) => {
-      const builtin = this.catalog.entries.get(id);
-      if (builtin) return { material: builtin.material, reference: () => this.prepareBuiltin(builtin) };
-      const row = this.db.get<LocalMaterial>("SELECT * FROM gallery_materials WHERE id = ?", id);
-      const material = row && this.localMaterial(row);
-      const reference = material && this.library.getReference(material.id);
-      if (!material || !reference) throw new AppError(404, "MATERIAL_NOT_FOUND", "所选素材不存在，请刷新图库后重选。");
-      return { material, reference: () => Promise.resolve(reference) };
-    }).sort((a, b) => MATERIAL_CATEGORIES.indexOf(a.material.category) - MATERIAL_CATEGORIES.indexOf(b.material.category));
-    if (new Set(entries.map(({ material }) => material.category)).size !== entries.length) {
+    const materials = materialIds.map((id) => this.catalog.entries.get(id)?.material ?? this.findLocal(id))
+      .sort((a, b) => MATERIAL_CATEGORIES.indexOf(a.category) - MATERIAL_CATEGORIES.indexOf(b.category));
+    if (new Set(materials.map(({ category }) => category)).size !== materials.length) {
       throw new AppError(400, "INVALID_GALLERY_SELECTION", "每类最多选择一张素材，请重新选择。");
     }
-    const prompt = renderGalleryPrompt(template.body, entries.map(({ material }) => material), style);
+    const prompt = renderGalleryPrompt(template.body, materials, style);
     if (!prompt || prompt.length > this.maxPromptChars) throw new AppError(400, "INVALID_GALLERY_PROMPT", "模板生成的提示词为空或太长，请调整模板或选择其他素材。");
-    const references = await Promise.all(entries.map(({ reference }) => reference()));
+    return { prompt, materials };
+  }
+
+  async prepareReference(id: string): Promise<ImageReference> {
+    const builtin = this.catalog.entries.get(id);
+    if (builtin) return this.prepareBuiltin(builtin);
+    const material = this.findLocal(id);
+    const reference = this.library.getReference(material.id);
+    if (!reference) throw new AppError(404, "MATERIAL_NOT_FOUND", "所选素材不存在，请刷新图库后重选。");
+    return { ...reference, originalName: material.name };
+  }
+
+  async prepare(value: unknown): Promise<GalleryDraft> {
+    const { prompt, materials } = this.plan(value);
+    const references = await Promise.all(materials.map(({ id }) => this.prepareReference(id)));
     return { prompt, references };
   }
 }

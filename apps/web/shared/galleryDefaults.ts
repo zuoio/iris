@@ -7,8 +7,8 @@ export const DEFAULT_GALLERY_STYLE_ID = "portrait-photo";
 const sourceTemplate: PromptTemplate = {
   id: "reference-scene",
   name: "按参考图创作",
-  body: ["${recipe.intro}", "${person.instruction}", "${costume.instruction}", "${pose.instruction}",
-    "${recipe.faceless}", "${style.instruction}", "画面中没有任何文字、标志或水印。"].join("\n"),
+  body: ["${recipe.intro}", "${person.line}", "${costume.line}", "${pose.line}",
+    "${recipe.faceless}", "${style.line}", "画面中没有任何文字、标志或水印。"].join("\n"),
 };
 
 export const DEFAULT_CREATIVE_SETTINGS: CreativeSettings = {
@@ -57,4 +57,10 @@ export function upgradeGalleryDefaults(settings: Omit<CreativeSettings, "revisio
       && template.body === legacyTemplate.body ? sourceTemplate : template),
     styles: [...existing.values()],
   };
+}
+
+export function migrateGalleryTemplate(body: string): string {
+  // Old templates used instruction as a self-contained line; preserve that meaning for standalone tokens.
+  return body.replace(/^([ \t]*)\$\{\s*(person|pose|costume|style)\.instruction\s*\}([ \t]*)(?=\r?$)/gm,
+    (_match, before: string, category: string, after: string) => before + "${" + category + ".line}" + after);
 }

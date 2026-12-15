@@ -59,14 +59,14 @@ export function MaterialPreview({ group, initial, selectedId, disabled, onSelect
           <div className="lightbox-block-label">视角预览</div>
           {modes.length > 1 && <div className="material-segments" role="group" aria-label="预览姿势图类型">
             {modes.map((kind) => <button type="button" key={kind} aria-pressed={mode === kind} onClick={() => changeMode(kind)}>
-              {kind === "depth" ? "深度图" : "白模"}
+              {kind === "depth" ? "深度" : "白模"}
             </button>)}
           </div>}
           {angles.length > 1 && <MaterialAngles items={angles} activeId={value.id} onChange={setValue} label="预览视角" />}
         </section>}
         {(group.code || rows.length > 0 || mode) && <dl className="material-info-list">
           {group.code && <div><dt>素材编号</dt><dd><code>{group.code}</code></dd></div>}
-          {mode && <div><dt>图型</dt><dd>{mode === "depth" ? "深度图" : "白模"}</dd></div>}
+          {mode && <div><dt>图型</dt><dd>{mode === "depth" ? "深度" : "白模"}</dd></div>}
           {rows.map(({ label, entries }) => <div key={label}><dt>{label}</dt><dd>{entries.join("、")}</dd></div>)}
         </dl>}
         {value.description && <section className="prompt-block">
