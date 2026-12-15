@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Expand, ImagePlus, Loader2, Plus, RotateCcw, Search, X } from "lucide-react";
-import { DEFAULT_GALLERY_STYLE_ID, GALLERY_FACET_LABELS, GALLERY_PAGE_SIZE, MATERIAL_DESCRIPTION_LIMIT, MATERIAL_LABELS } from "../../shared/gallery";
+import { DEFAULT_GALLERY_STYLE_ID, GALLERY_FACET_LABELS, GALLERY_PAGE_SIZE, MATERIAL_LABELS } from "../../shared/gallery";
 import {
   MATERIAL_CATEGORIES, type CreativeSettings, type GalleryDraft, type GalleryFilterField, type GalleryFilters, type GalleryMaterial,
   type GalleryMaterialGroup, type GalleryMaterialsResponse, type MaterialCategory, type PoseImageKind,
 } from "../../shared/types";
-import { ClientApiError, fetchCreativeSettings, fetchGalleryMaterials, prepareGalleryDraft, uploadGalleryMaterial } from "../api";
+import { ClientApiError, fetchCreativeSettings, fetchGalleryMaterials, prepareGalleryDraft } from "../api";
 import { errorMessage, isAbortError } from "../lib/format";
 import { WorkspaceTabs } from "./WorkspaceTabs";
+import { MaterialUploadDialog } from "./MaterialUploadDialog";
 import { MaterialAngles, MaterialPreview, MaterialThumbnail, materialChoiceLabel } from "./MaterialPreview";
 
 const TABS = MATERIAL_CATEGORIES.map((id) => ({ id, label: MATERIAL_LABELS[id] }));
@@ -47,7 +48,7 @@ function GalleryCard({ group, selectedId, view, disabled, onSelect, onPreview }:
     ? [details?.system?.[0], details?.classification?.[0]].filter(Boolean).join(" · ")
     : material.category === "costume" ? details?.collection?.[0] : group.code;
   return (
-    <article className="material-card" data-category={material.category} data-source={material.source} data-selected={selected || undefined}>
+    <article className="material-card" data-category={material.category}>
       <div className="material-card-media">
         <button className="material-card-preview" type="button" aria-label={`查看大图：${materialChoiceLabel(material)}`} onClick={() => onPreview(material)}>
           <MaterialThumbnail key={material.id} material={material} />
@@ -92,11 +93,8 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
   const [styleId, setStyleId] = useState<string>();
   const [selected, setSelected] = useState<Partial<Record<MaterialCategory, GalleryMaterial>>>({});
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState("");
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState("");
-  const uploadLock = useRef(false);
   const prepareLock = useRef(false);
   const mounted = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -141,29 +139,15 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
     setSelected((current) => ({ ...current, [material.category]: current[material.category]?.id === material.id ? undefined : material }));
   };
 
-  const handleUpload = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (uploadLock.current) return;
-    const form = new FormData(event.currentTarget);
-    const file = form.get("image");
-    if (!(file instanceof File) || !file.size) { setUploadError("请选择一张要保存的图片。"); return; }
-    uploadLock.current = true;
-    setUploading(true);
-    setUploadError("");
-    try {
-      const name = String(form.get("name") ?? "").trim() || file.name.replace(/\.[^.]+$/, "").slice(0, 60);
-      const material = await uploadGalleryMaterial(file, category, name, String(form.get("description") ?? ""));
-      if (!mounted.current) return;
-      setSelected((current) => ({ ...current, [material.category]: material }));
-      setPrepareError("");
-      setUploadOpen(false);
-      setQuery("");
-      setFilters({});
-      setPoseImage("model");
-      changePage(0);
-      setReload((value) => value + 1);
-    } catch (error) { if (mounted.current) setUploadError(errorMessage(error)); }
-    finally { uploadLock.current = false; if (mounted.current) setUploading(false); }
+  const handleUploaded = (material: GalleryMaterial) => {
+    setSelected((current) => ({ ...current, [material.category]: material }));
+    setPrepareError("");
+    setUploadOpen(false);
+    setQuery("");
+    setFilters({});
+    setPoseImage("model");
+    changePage(0);
+    setReload((value) => value + 1);
   };
 
   const hasFacets = Object.values(filters).some(Boolean);
@@ -204,11 +188,11 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
         <header className="material-toolbar">
           <div className="material-tab-row">
             <WorkspaceTabs id="material-tabs" label="素材类别" choices={TABS} active={category} onSelect={(next) => {
-              if (uploadLock.current || next === category) return;
-              setCategory(next); setData(null); setPoseImage("model"); resetFilters(); setUploadOpen(false); setUploadError("");
+              if (next === category) return;
+              setCategory(next); setData(null); setPoseImage("model"); resetFilters(); setUploadOpen(false);
             }} />
-            <button type="button" className="button button-secondary material-upload-toggle" disabled={uploading || preparing}
-              aria-expanded={uploadOpen} title={`上传${MATERIAL_LABELS[category]}素材`} onClick={() => { setUploadOpen(!uploadOpen); setUploadError(""); }}>
+            <button type="button" className="button button-secondary material-upload-toggle" disabled={preparing}
+              aria-haspopup="dialog" title={`上传${MATERIAL_LABELS[category]}素材`} onClick={() => setUploadOpen(true)}>
               <ImagePlus size={16} />上传素材
             </button>
           </div>
@@ -253,21 +237,6 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
           </div>
         </header>
         <div role="tabpanel" id="material-tabs-panel" aria-labelledby={`material-tabs-${category}`}>
-          {uploadOpen && (
-            <form className="material-upload" onSubmit={(event) => void handleUpload(event)}>
-              <h3>添加到「{MATERIAL_LABELS[category]}」</h3>
-              <p>原图保存在本机，后续可重复用作参考图。单张不超过 20 MiB。</p>
-              <label>图片<input name="image" type="file" required disabled={uploading} accept="image/png,image/jpeg,image/webp,image/gif" /></label>
-              <label>名称（可选）<input name="name" disabled={uploading} maxLength={60} placeholder="留空则使用文件名" /></label>
-              <label>提示词描述（可选）<textarea name="description" disabled={uploading} maxLength={MATERIAL_DESCRIPTION_LIMIT} rows={2}
-                placeholder="描述希望保留的特征，可在模板里引用" /></label>
-              {uploadError && <p className="material-error" role="alert">{uploadError}</p>}
-              <div className="material-form-actions">
-                <button type="button" className="button button-secondary" disabled={uploading} onClick={() => setUploadOpen(false)}>取消</button>
-                <button type="submit" className="button button-primary" disabled={uploading}>{uploading ? "正在保存…" : "保存并选用"}</button>
-              </div>
-            </form>
-          )}
           {!localOnly && data?.builtinStatus && data.builtinStatus !== "ready" && (
             <p className="material-notice">{data.builtinStatus === "unconfigured" ? "尚未安装预置素材目录。" : "预置素材目录不可用，请检查服务端索引与元数据配置。"} 仍可上传并使用自己的素材。</p>
           )}
@@ -302,13 +271,14 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
             <option value="">无预设（跟随参考图）</option>
             {settings?.styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
           </select></label>
-          <button type="button" className="button button-primary" disabled={!chosen.length || !settings || preparing || uploading}
+          <button type="button" className="button button-primary" disabled={!chosen.length || !settings || preparing}
             onClick={() => void handleNext()}>{preparing ? "正在准备…" : "下一步"}{preparing ? <Loader2 className="spin" size={16} /> : <ArrowRight size={16} />}</button>
         </div>
         {settingsError ? <div className="material-error" role="alert">{settingsError} <button type="button" onClick={() => setReloadStyles((value) => value + 1)}>重试</button></div>
           : prepareError ? <p className="material-error" role="alert">{prepareError}</p>
           : <p className="material-footnote">每类可选一张。下一步只填充新的创作草稿，不会提交生成。</p>}
       </footer>
+      {uploadOpen && <MaterialUploadDialog category={category} onSaved={handleUploaded} onClose={() => setUploadOpen(false)} />}
       {preview && <MaterialPreview group={preview.group} initial={preview.initial} selectedId={selected[category]?.id} disabled={preparing}
         onClose={() => setPreview(null)} onSelect={(item) => { select(item); setPreview(null); }} />}
     </section>
