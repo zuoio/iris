@@ -497,7 +497,10 @@ test("Material gallery persists local uploads and settings; preparation only sta
 
   await stop(); await start();
   assert.deepEqual(await api("/api/creative-settings"), saved);
-  assert.deepEqual((await api("/api/gallery/materials?category=person&localOnly=true")).groups[0].variants, [person]);
+  const ownPortraits = await api("/api/gallery/materials?category=person&localOnly=true");
+  assert.equal(ownPortraits.total, 1);
+  assert.deepEqual(ownPortraits.groups[0].variants, [person]);
+  assert.deepEqual(ownPortraits.options.section, ["正脸参考"], "category options remain available while browsing uploads");
   assert.deepEqual(await api("/api/gallery/prepare", 200, selection), draft);
   const { provider } = await api("/api/providers", 201, { name: "gallery test", baseUrl: `http://${host}:${mockPort}/v1`,
     apiKey: key, rpm: 10, models: [{ id: model }] });

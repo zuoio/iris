@@ -41,9 +41,9 @@ export class GalleryStore {
       const material = this.localMaterial(row);
       return material ? [{ material, groupId: material.id, groupName: material.name, facets: {}, searchText: "" }] : [];
     });
-    if (!localOnly) {
-      for (const entry of this.catalog.entries.values()) if (entry.material.category === category) entries.push(entry);
-    }
+    // Keep category pills available so users can switch directly from their uploads to a preset filter.
+    const builtin = [...this.catalog.entries.values()].filter((entry) => entry.material.category === category);
+    if (!localOnly) entries.push(...builtin);
 
     const byGroup = new Map<string, CatalogMaterial[]>();
     for (const entry of entries) {
@@ -62,7 +62,7 @@ export class GalleryStore {
       && `${entry.material.name} ${entry.material.description} ${entry.searchText}`.toLowerCase().includes(query);
     const options: GalleryFilterOptions = {};
     for (const key of GALLERY_FACETS[category]) {
-      const values = [...new Set(entries.filter(inMode).flatMap((entry) => entry.facets[key] ?? []).filter(Boolean))];
+      const values = [...new Set(builtin.filter(inMode).flatMap((entry) => entry.facets[key] ?? []).filter(Boolean))];
       values.sort((a, b) => (key === "view" ? viewRank(a) - viewRank(b) : 0) || a.localeCompare(b, "zh-CN"));
       options[key] = values;
     }

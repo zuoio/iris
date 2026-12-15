@@ -13,10 +13,22 @@ import { MaterialAngles, MaterialPreview, MaterialThumbnail, materialChoiceLabel
 const TABS = MATERIAL_CATEGORIES.map((id) => ({ id, label: MATERIAL_LABELS[id] }));
 
 const CATEGORY_COPY = {
-  person: { title: "人物参考", search: "搜索发型、发色、名称或编号", primary: ["section", "hairLength"], secondary: ["hairStyle"] },
-  pose: { title: "姿势参考", search: "搜索姿势名称、动作或编号（如 P001）", primary: ["system"], secondary: ["classification", "view"] },
-  costume: { title: "服饰参考", search: "搜索穿搭、颜色、材质或编号", primary: ["classification"], secondary: ["collection", "tag", "view"] },
-} satisfies Record<MaterialCategory, { title: string; search: string; primary: GalleryFilterField[]; secondary: GalleryFilterField[] }>;
+  person: { all: "全部人像", search: "搜索发型、发色、名称或编号", primary: ["section", "hairLength"], secondary: ["hairStyle"] },
+  pose: { all: "全部姿势", search: "搜索姿势名称、动作或编号（如 P001）", primary: ["system"], secondary: ["classification", "view"] },
+  costume: { all: "全部服饰", search: "搜索穿搭、颜色、材质或编号", primary: ["classification"], secondary: ["collection", "tag", "view"] },
+} satisfies Record<MaterialCategory, { all: string; search: string; primary: GalleryFilterField[]; secondary: GalleryFilterField[] }>;
+
+const PRIMARY_ORDER: Partial<Record<GalleryFilterField, readonly string[]>> = {
+  section: ["正脸参考", "造型氛围"],
+  hairLength: ["短发", "中发", "中长发", "长发"],
+  system: ["全身单人・标准系", "上半身单人", "全身单人・性感系", "双人缠绵"],
+  classification: ["春季穿搭", "夏季穿搭", "秋季穿搭", "冬季穿搭"],
+};
+
+function orderedOptions(field: GalleryFilterField, options: string[] = []) {
+  const order = PRIMARY_ORDER[field] ?? [];
+  return [...order.filter((item) => options.includes(item)), ...options.filter((item) => !order.includes(item))];
+}
 
 function GalleryCard({ group, selectedId, view, disabled, onSelect, onPreview }: {
   group: GalleryMaterialGroup; selectedId?: string; view?: string; disabled: boolean;
@@ -154,8 +166,15 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
     finally { uploadLock.current = false; if (mounted.current) setUploading(false); }
   };
 
-  const hasFilters = Boolean(query || Object.values(filters).some(Boolean));
-  const resetFilters = () => { setQuery(""); setFilters({}); changePage(0); };
+  const hasFacets = Object.values(filters).some(Boolean);
+  const hasFilters = Boolean(query || localOnly || hasFacets);
+  const setSource = (onlyMine: boolean) => {
+    setLocalOnly(onlyMine);
+    setFilters({});
+    if (onlyMine) setPoseImage("model");
+    changePage(0);
+  };
+  const resetFilters = () => { setQuery(""); setSource(false); };
   const chosen = MATERIAL_CATEGORIES.flatMap((id) => { const material = selected[id]; return material ? [material] : []; });
   const handleNext = async () => {
     if (prepareLock.current || !chosen.length || !settings) return;
@@ -174,6 +193,7 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
 
   const copy = CATEGORY_COPY[category];
   const setFacet = (field: GalleryFilterField, value: string) => {
+    setLocalOnly(false);
     setFilters((current) => ({ ...current, [field]: value }));
     changePage(0);
   };
@@ -182,42 +202,27 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
     <section className="material-gallery" aria-label="素材图库">
       <div className="material-scroll" ref={scrollRef}>
         <header className="material-toolbar">
-          <WorkspaceTabs id="material-tabs" label="素材类别" choices={TABS} active={category} onSelect={(next) => {
-            if (uploadLock.current || next === category) return;
-            setCategory(next); setPoseImage("model"); resetFilters(); setUploadOpen(false); setUploadError("");
-          }} />
-          <div className="material-toolbar-top">
-            <div className="material-heading">
-              <span className="eyebrow">REFERENCE LIBRARY</span>
-              <h1>{copy.title}</h1>
-            </div>
-            <div className="material-tools">
+          <div className="material-tab-row">
+            <WorkspaceTabs id="material-tabs" label="素材类别" choices={TABS} active={category} onSelect={(next) => {
+              if (uploadLock.current || next === category) return;
+              setCategory(next); setData(null); setPoseImage("model"); resetFilters(); setUploadOpen(false); setUploadError("");
+            }} />
+            <button type="button" className="button button-secondary material-upload-toggle" disabled={uploading || preparing}
+              aria-expanded={uploadOpen} title={`上传${MATERIAL_LABELS[category]}素材`} onClick={() => { setUploadOpen(!uploadOpen); setUploadError(""); }}>
+              <ImagePlus size={16} />上传素材
+            </button>
+          </div>
+          <div className="material-filters">
+            <div className="material-search-row">
+              <label className="material-search"><Search size={16} /><input type="search" aria-label="搜索素材" placeholder={copy.search}
+                maxLength={100} value={query} onChange={(event) => { changePage(0); setQuery(event.target.value); }} /></label>
               {category === "pose" && !localOnly && data?.builtinStatus === "ready" && (
-                <div className="material-segments" role="group" aria-label="姿势图类型">
+                <div className="material-segments material-pose-mode" role="group" aria-label="姿势图类型">
                   {(["model", "depth"] as const).map((kind) => <button type="button" key={kind} aria-pressed={poseImage === kind}
-                    onClick={() => { setPoseImage(kind); changePage(0); }}>{kind === "depth" ? "深度图" : "素体白模"}</button>)}
+                    onClick={() => { setPoseImage(kind); changePage(0); }}>{kind === "depth" ? "深度图" : "白模"}</button>)}
                 </div>
               )}
-              <button type="button" className="button button-secondary material-upload-toggle" disabled={uploading || preparing}
-                aria-expanded={uploadOpen} onClick={() => { setUploadOpen(!uploadOpen); setUploadError(""); }}>
-                <ImagePlus size={16} />上传素材
-              </button>
             </div>
-          </div>
-          {!localOnly && copy.primary.map((field) => {
-            const options = data?.options[field];
-            if (!options?.length) return null;
-            const active = filters[field] ?? "";
-            const all = field === "system" ? "全部姿势" : field === "classification" ? "全部穿搭" : field === "section" ? "全部人像" : "不限发长";
-            return <div className="material-pills" role="group" aria-label={GALLERY_FACET_LABELS[field]} key={field}>
-              {["", ...options].map((option) => <button key={option} type="button" aria-pressed={option === active} onClick={() => setFacet(field, option)}>
-                {option || all}
-              </button>)}
-            </div>;
-          })}
-          <div className="material-filters">
-            <label className="material-search"><Search size={16} /><input type="search" aria-label="搜索素材" placeholder={copy.search}
-              maxLength={100} value={query} onChange={(event) => { changePage(0); setQuery(event.target.value); }} /></label>
             {!localOnly && copy.secondary.map((field) => {
               const options = data?.options[field] ?? [];
               const active = filters[field] ?? "";
@@ -235,14 +240,19 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
             })}
             <button type="button" className="material-reset" onClick={resetFilters} disabled={!hasFilters}><RotateCcw size={14} />重置</button>
           </div>
+          <div className="material-pills" role="group" aria-label="素材选项">
+            <button type="button" aria-pressed={!localOnly && !hasFacets} onClick={() => setSource(false)}>{copy.all}</button>
+            <button type="button" aria-pressed={localOnly} onClick={() => setSource(true)}>我的素材</button>
+            {copy.primary.flatMap((field) => orderedOptions(field, data?.options[field]).map((option) => {
+              const active = !localOnly && filters[field] === option;
+              return <button type="button" key={`${field}:${option}`} aria-pressed={active} onClick={() => setFacet(field, active ? "" : option)}>
+                {field === "section" && option === "造型氛围" ? "氛围素材" : option}
+              </button>;
+            }))}
+            <span className="material-count" role="status">{loading ? "正在加载…" : data && !loadError ? `${data.total.toLocaleString("zh-CN")} 项素材` : ""}</span>
+          </div>
         </header>
         <div role="tabpanel" id="material-tabs-panel" aria-labelledby={`material-tabs-${category}`}>
-          <div className="material-results-bar">
-            <span>{loading ? "正在浏览素材" : data && !loadError ? `${data.total.toLocaleString("zh-CN")} 项素材` : "素材列表"}</span>
-            <label className="material-filter-check"><input type="checkbox" checked={localOnly} onChange={(event) => {
-              setLocalOnly(event.target.checked); setFilters({}); setPoseImage("model"); changePage(0);
-            }} />仅我的素材</label>
-          </div>
           {uploadOpen && (
             <form className="material-upload" onSubmit={(event) => void handleUpload(event)}>
               <h3>添加到「{MATERIAL_LABELS[category]}」</h3>
@@ -263,7 +273,7 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
           )}
           {loading ? <p className="material-empty" role="status"><Loader2 size={18} className="spin" />正在加载素材…</p>
             : loadError ? <div className="material-empty"><p role="alert">{loadError}</p><button type="button" className="button button-secondary" onClick={() => setReload((value) => value + 1)}>重试</button></div>
-            : !data?.groups.length ? <p className="material-empty">{hasFilters ? "没有符合筛选条件的素材。" : poseImage === "depth" ? "没有可用的姿势深度图。" : "这里还没有素材，可上传自己的图片。"}</p>
+            : !data?.groups.length ? <p className="material-empty">{localOnly && !query ? "这个分类还没有你的素材，可上传图片。" : hasFilters ? "没有符合筛选条件的素材。" : poseImage === "depth" ? "没有可用的姿势深度图。" : "这里还没有素材，可上传自己的图片。"}</p>
             : <>
               <div className="material-grid">
                 {data.groups.map((group) => <GalleryCard key={`${group.id}:${group.defaultId}`} group={group} view={filters.view}
