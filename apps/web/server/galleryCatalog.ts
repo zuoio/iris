@@ -19,6 +19,7 @@ export interface CatalogMaterial {
   material: GalleryMaterial;
   groupId: string;
   groupName: string;
+  code?: string;
   facets: Partial<Record<GalleryFilterField, readonly string[]>>;
   searchText: string;
 }
@@ -87,14 +88,14 @@ export function openBuiltinCatalog(indexFile?: string, metadataDir?: string): Bu
       category: MaterialCategory; collection: string; originalPath: unknown; thumbnailPath: unknown;
       description: string; view?: string; poseImage?: GalleryMaterial["poseImage"]; hairDescription?: string;
     }) {
-      const { category, collection, originalPath, thumbnailPath, groupId, groupName, description, view, poseImage, hairDescription, facets, searchText } = input;
+      const { category, collection, originalPath, thumbnailPath, groupId, groupName, description, view, poseImage, hairDescription, facets, searchText, code } = input;
       const original = asset(originalPath, collection, "image");
       if (!original || !groupName) return;
       const originalUrl = urlOf(original);
       const thumbnail = asset(thumbnailPath, collection, "thumbnail");
       const id = `builtin:${category}:${original.relative_path}`;
       const name = [groupName, view].filter(Boolean).join(" · ").slice(0, 100);
-      entries.set(id, { original, groupId, groupName: groupName.slice(0, 100), facets, searchText, material: {
+      entries.set(id, { original, groupId, groupName: groupName.slice(0, 100), code, facets, searchText, material: {
         id, category, source: "builtin", name, description: description.slice(0, MATERIAL_DESCRIPTION_LIMIT), view, poseImage,
         hairDescription, originalUrl, thumbnailUrl: thumbnail ? urlOf(thumbnail) : originalUrl,
       } });
@@ -103,7 +104,7 @@ export function openBuiltinCatalog(indexFile?: string, metadataDir?: string): Bu
       const title = text(row.标题);
       const [section, hairLength, hairStyle] = [row.分区, row.发长, row.发型名称].map(text);
       add({ category: "person", collection: "portrait", originalPath: row.原图, thumbnailPath: row.缩略图,
-        groupId: `person:${text(row.id) || text(row.原图)}`, groupName: title,
+        groupId: `person:${text(row.id) || text(row.原图)}`, groupName: title, code: text(row.id),
         description: [section, hairLength, hairStyle].filter(Boolean).join(" · ") || title,
         hairDescription: hairStyle && hairStyle !== "标准基础款" ? title : hairLength,
         facets: { section: [section], hairLength: [hairLength], hairStyle: [hairStyle] }, searchText: text(row.检索),
@@ -113,7 +114,7 @@ export function openBuiltinCatalog(indexFile?: string, metadataDir?: string): Bu
       const [groupName, system, classification, view, number] = [row.姿势名称, row.体系, row.分类, row.角度, row.姿势编号].map(text);
       const originalPath = row.原图;
       const thumbnailPath = row.缩略图;
-      const details = { category: "pose" as const, groupName,
+      const details = { category: "pose" as const, groupName, code: number,
         groupId: `pose:${JSON.stringify([system, number || text(row.id) || text(originalPath)])}`,
         description: [system, classification, view].filter(Boolean).join(" · "), view: view || undefined,
         facets: { system: [system], classification: [classification], view: [view] }, searchText: text(row.检索),
@@ -135,7 +136,7 @@ export function openBuiltinCatalog(indexFile?: string, metadataDir?: string): Bu
         for (const item of views.length ? views : [row]) {
           const view = text(item.label) || text(item.角度) || undefined;
           const originalPath = asset(item.原图, collection, "image") ? item.原图 : item.预览图;
-          add({ category: "costume", collection, originalPath, thumbnailPath: item.缩略图, description, view, groupId, groupName,
+          add({ category: "costume", collection, originalPath, thumbnailPath: item.缩略图, description, view, groupId, groupName, code: text(row.id),
             facets: { classification: [classification], collection: [collectionName], tag: tags, view: view ? [view] : [] }, searchText: text(row.检索),
           });
         }

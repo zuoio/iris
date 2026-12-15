@@ -257,6 +257,8 @@ export interface GalleryMaterialGroup {
   id: string;
   name: string;
   defaultId: string;
+  code?: string;
+  details?: GalleryFilterOptions;
   variants: GalleryMaterial[];
 }
 

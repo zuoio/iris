@@ -436,6 +436,8 @@ test("Material gallery persists local uploads and settings; preparation only sta
   const pose = group.variants.find(({ id }) => id === group.defaultId);
   const bad = badGroup.variants[0];
   assert.equal(group.variants.length, 4, "each view supplies its model and depth image");
+  assert.equal(group.code, "P001");
+  assert.deepEqual(group.details, { system: ["上半身单人"], classification: ["坐姿"] });
   assert.deepEqual(listed.options.view, ["正面", "俯视"]);
   assert.equal(pose.thumbnailUrl, "https://gallery.example.test/media/iris/gallery/thumbs/%E6%B5%8B%E8%AF%95%20%23.png");
   assert.equal(pose.originalUrl, "https://gallery.example.test/media/iris/gallery/img/%E6%B5%8B%E8%AF%95%20%23.png");
@@ -446,8 +448,10 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.equal(depthMatch.view, "俯视");
   const headshot = await api(`/api/gallery/materials?${new URLSearchParams({ category: "person", section: "正脸参考", hairLength: "短发", hairStyle: "波波头" })}`);
   assert.equal(headshot.total, 1);
+  assert.deepEqual(headshot.groups[0].details, { section: ["正脸参考"], hairLength: ["短发"], hairStyle: ["波波头"] });
   const dress = await api(`/api/gallery/materials?${new URLSearchParams({ category: "costume", collection: "Shisei 中国历代服饰", classification: "中国历代", tag: "织物", view: "背面" })}`);
   assert.equal(dress.total, 1);
+  assert.deepEqual(dress.groups[0].details.tag, ["织物"]);
   assert.equal(dress.groups[0].variants.find(({ id }) => id === dress.groups[0].defaultId).view, "背面");
   assert.match((await fetch(`${base}/api/health`)).headers.get("content-security-policy"), /img-src[^;]+https:\/\/gallery\.example\.test;/);
   assert.equal((await api("/api/gallery/materials?category=pose&offset=36")).groups.length, 0);

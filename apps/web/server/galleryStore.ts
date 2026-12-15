@@ -70,7 +70,16 @@ export class GalleryStore {
     for (const [id, group] of byGroup) {
       if (category === "pose") group.sort((a, b) => viewRank(a.material.view) - viewRank(b.material.view));
       const first = group.find(matches);
-      if (first) choices.push({ id, name: first.groupName, defaultId: first.material.id, variants: group.map(({ material }) => material) });
+      if (first) {
+        const details: GalleryFilterOptions = {};
+        for (const key of GALLERY_FACETS[category]) {
+          if (key === "view") continue;
+          const values = first.facets[key]?.filter(Boolean);
+          if (values?.length) details[key] = values;
+        }
+        choices.push({ id, name: first.groupName, defaultId: first.material.id, code: first.code || undefined,
+          details, variants: group.map(({ material }) => material) });
+      }
     }
     return { groups: choices.slice(offset, offset + GALLERY_PAGE_SIZE), total: choices.length, options, builtinStatus: this.catalog.status };
   }
