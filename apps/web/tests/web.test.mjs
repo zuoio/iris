@@ -40,6 +40,19 @@ function reply(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
+test("Bundled gallery index contains only public catalog fields and needs no WAL files", () => {
+  const catalog = new DatabaseSync("resources/gallery/pose-gallery.sqlite", { readOnly: true });
+  try {
+    assert.equal(catalog.prepare("PRAGMA quick_check").get().quick_check, "ok");
+    assert.equal(catalog.prepare("PRAGMA journal_mode").get().journal_mode, "delete");
+    const columns = (table) => catalog.prepare("SELECT name FROM pragma_table_info(?)").all(table).map(({ name }) => name);
+    assert.deepEqual(columns("gallery_source"), ["id", "public_base_url", "object_prefix"]);
+    assert.deepEqual(columns("gallery_asset"), ["relative_path", "collection", "variant", "content_type", "byte_size", "sha256"]);
+  } finally {
+    catalog.close();
+  }
+});
+
 test("Web migration, independent RPM windows, durable jobs and gallery with a local upstream", { timeout: 30_000 }, async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "iris-web-test-"));
   const png = await sharp({ create: { width: 16, height: 16, channels: 3, background: "orange" } }).png().toBuffer();
@@ -107,10 +120,10 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   const base = `http://${host}:${port}`;
   let logs = "";
 
-  async function start() {
+  async function start(galleryIndex = "") {
     server = spawn(process.execPath, ["dist-server/index.js"], {
       env: { ...process.env, HOST: host, PORT: String(port), DATA_DIR: dir, OPENAI_API_KEY: "",
-        OPENAI_IMAGE_EDIT_FIELD: "image[]", API_TIMEOUT_MS: "20000", GALLERY_INDEX_PATH: "", GALLERY_METADATA_DIR: "" },
+        OPENAI_IMAGE_EDIT_FIELD: "image[]", API_TIMEOUT_MS: "20000", GALLERY_INDEX_PATH: galleryIndex, GALLERY_METADATA_DIR: "" },
     });
     server.stdout.on("data", (data) => { logs += String(data); });
     server.stderr.on("data", (data) => { logs += String(data); });
@@ -147,6 +160,18 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   await writeFile(path.join(dir, "references", legacyReference.filename), png);
 
   await start();
+  // Only inspect the bundled catalog; tests must not fetch the remote image bytes.
+  for (const category of ["person", "pose", "costume"]) {
+    const listed = await api(`/api/gallery/materials?category=${category}`, 200);
+    assert.equal(listed.builtinStatus, "ready");
+    assert.ok(listed.total > 0, `missing bundled ${category} materials`);
+    const item = listed.groups[0].variants[0];
+    assert.equal(item.source, "builtin");
+    assert.equal(new URL(item.thumbnailUrl).protocol, "https:");
+  }
+  const depth = await api("/api/gallery/materials?category=pose&poseImage=depth", 200);
+  assert.ok(depth.groups[0].variants.some((item) => item.poseImage === "depth"));
+  assert.equal((await api("/api/gallery/materials?category=person&localOnly=true", 200)).total, 0);
   const { providers: [a] } = await api("/api/providers", 200);
   assert.equal(a.rpm, 3);
   assert.equal(a.timeoutSeconds, null);
@@ -155,7 +180,10 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   // Recreate the previous schema with populated provider and media tables.
   v1.exec("DROP TABLE gallery_reference_cache; DROP TABLE gallery_materials; DROP TABLE creative_settings; ALTER TABLE providers DROP COLUMN timeoutSeconds; PRAGMA user_version = 1");
   v1.close();
-  await start();
+  await start(path.resolve("resources/gallery/pose-gallery.sqlite"));
+  const partial = await api("/api/gallery/materials?category=person", 200);
+  assert.equal(partial.builtinStatus, "unavailable", "partial overrides must not mix catalogs");
+  assert.equal(partial.total, 0);
   assert.deepEqual((await api("/api/providers", 200)).providers, [a]);
   const { items: [imported] } = await api("/api/images?favorite=1&q=" + encodeURIComponent("雪中"), 200);
   assert.equal(imported.references[0].id, legacyReference.id);

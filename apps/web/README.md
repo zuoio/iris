@@ -76,7 +76,7 @@ npm run build
 npm start
 ```
 
-打开 [http://127.0.0.1:8790](http://127.0.0.1:8790)。生产模式下 Express 直接托管 `dist/` 静态文件与 API。
+打开 [http://127.0.0.1:8790](http://127.0.0.1:8790)。生产模式下 Express 直接托管 `dist/` 静态文件与 API。手动打包或部署时，除 `dist/` 和 `dist-server/` 外，还需保留同级的 `resources/gallery/` 目录。该目录由服务端读取，不要复制到公开的静态目录。
 
 ### 使用 GitHub Release 的预构建包
 
@@ -112,8 +112,8 @@ npm test            # 使用本地模拟供应商验证 Web API 和后台队列
 | `PORT` | `8790` | 后端端口 |
 | `HOST` | `127.0.0.1` | 后端监听地址；局域网/容器部署时可设为 `0.0.0.0` |
 | `DATA_DIR` | `./data` | 供应商、作品、参考图与缩略图存储目录 |
-| `GALLERY_INDEX_PATH` | — | 预置素材的只读 SQLite 索引路径（无需 R2 写入密钥） |
-| `GALLERY_METADATA_DIR` | — | 与索引匹配的原图库中文元数据目录 |
+| `GALLERY_INDEX_PATH` | `resources/gallery/pose-gallery.sqlite` | 预置素材的只读 SQLite 索引路径（无需 R2 写入密钥） |
+| `GALLERY_METADATA_DIR` | `resources/gallery/` | 与索引匹配的原图库中文元数据目录 |
 | `API_TIMEOUT_MS` | `300000` | 未单独设置的供应商使用此超时（毫秒），最长 15 分钟 |
 
 ### 素材图库与创作设置
@@ -122,8 +122,9 @@ npm test            # 使用本地模拟供应商验证 Web API 和后台队列
 - 「设置」的目录在左侧，窄屏时移到顶部。进入「供应商」后可在顶部横向切换供应商。
 - 在「提示词模板」或「画风预设」中点名称即可编辑。选择模板后点「设为当前模板」并保存，后续图库草稿才会使用它。画风则在图库底部按次选择。切换设置类别或关闭弹窗前，如有未保存的修改，Iris 会先询问是否放弃。
 - 模板占位符：`person`、`pose`、`costume` 支持 `name`、`description`、`image`（例如「图2」）和适合嵌入句子的 `instruction`；画风支持 `name`、`description` 和 `instruction`。例如 `服装：…（${costume.instruction}）`、`风格：${style.instruction}。`，也可写成 `$costume.instruction`。未选择的字段为空；如果模板没引用画风，已选画风会附加在末尾。自定义模板仍可用 `${recipe.faceless}`（仅同时选姿势和服饰、未选人物时填入无脸展示说明）。内置「按参考图创作」和新建模板使用三张参考图的写实文案；少选素材时，需在创作台调整固定的数量和说明。升级会更新未修改的内置模板，并将旧 `.line` 占位符转换成可编辑文案；已保存的 `${recipe.intro}` 会改为固定开场「请根据提供的 3 张参考图，生成一张完整的真实人物照片：」。
-- 预置图库可选。把 `ai-pose-upload` 生成的 `pose-gallery.sqlite` 路径填入 `GALLERY_INDEX_PATH`，把原图库 `data/` 目录路径填入 `GALLERY_METADATA_DIR`（部署只需 `portrait-zh.json`、`pose-zh.json`、`costume-zh.json`、`costume-shisei-zh.json`）。两者都配置后重启 Web 服务。未配置或索引不可用时，自有素材和设置仍可用。
-- 预置目录只列出索引中实际存在的 R2 素材，不抓取只在原站提供的外链；所有已索引并匹配元数据的素材直接展示，不额外隐藏原图库分类。缩略图和大图预览直接从索引配置的 HTTPS 入口读取；进入创作台后服务端在后台下载所选原图、校验哈希并保存为本地参考图。参考图可重复使用，不依赖 R2 随后仍可用。换域名时，在上传项目更新索引中的读取 Base URL，并重启 Iris Web 重新加载目录，不必重传图片。
+- 预置图库的只读索引和中文元数据随 Git 一起分发。拉取代码后无需配置图库路径，也不需要下载原图库项目。**如果旧的 `.env` 指向其他电脑的路径，请删除或注释 `GALLERY_INDEX_PATH` 和 `GALLERY_METADATA_DIR` 后重启 Web 服务。** 图片仍需联网从 Cloudflare R2 读取。素材来源与许可范围见[第三方说明](public/third-party-notices.txt)。
+- 自定义图库需同时设置 `GALLERY_INDEX_PATH`（只读 SQLite 索引）和 `GALLERY_METADATA_DIR`（包含匹配的 `portrait-zh.json`、`pose-zh.json`、`costume-zh.json`、`costume-shisei-zh.json`）。只设置一项或路径失效时，不混用内置目录；本地上传和创作设置仍可用。
+- 预置目录只列出索引中实际存在的 R2 素材，不抓取只在原站提供的外链；所有已索引并匹配元数据的素材直接展示，不额外隐藏原图库分类。缩略图和大图预览直接从索引配置的 HTTPS 入口读取；进入创作台后服务端在后台下载所选原图、校验哈希并保存为本地参考图。参考图可重复使用，不依赖 R2 随后仍可用。换域名时，更新所用索引中的读取 Base URL 并重启 Web，不必重传图片。仓库内的索引仅保留公开读取配置和素材校验信息，不要用含上传端配置的数据库直接覆盖。
 
 ### 供应商与模型规则
 
