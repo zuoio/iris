@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { MATERIAL_DESCRIPTION_LIMIT } from "../shared/gallery";
@@ -59,7 +59,12 @@ function metadata(directory: string, file: string): Record<string, unknown>[] {
 
 export function openBuiltinCatalog(indexFile?: string, metadataDir?: string): BuiltinCatalog {
   const entries = new Map<string, BuiltinMaterial>();
-  if (!indexFile && !metadataDir) return { status: "unconfigured", entries };
+  // Use a matched pair: never combine a partial override with the bundled catalog.
+  if (!indexFile && !metadataDir) {
+    metadataDir = path.resolve(import.meta.dirname, "../resources/gallery");
+    if (!existsSync(metadataDir)) return { status: "unconfigured", entries };
+    indexFile = path.join(metadataDir, "pose-gallery.sqlite");
+  }
   if (!indexFile || !metadataDir) return { status: "unavailable", entries };
   let db: DatabaseSync | undefined;
   try {

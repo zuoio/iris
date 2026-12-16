@@ -1,5 +1,15 @@
 # Third-party notices
 
+## Built-in gallery catalog (resources/gallery)
+
+The Chinese metadata is from ai-pose-gallery-zh-main (Anhao). The pose,
+portrait and GIA costume collections credit ギア (@giaaibusi). The Shisei
+costume collection credits wquguru (https://github.com/wquguru/shisei).
+The SQLite index describes remote assets; no image files are bundled.
+The MIT license below covers the adapted code, not the gallery data or
+images. Rights remain with the respective creators. The upstream project
+prohibits commercial resale or paid redistribution of the images.
+
 ## ai-pose-gallery-zh-main — style presets and recipe text
 
 Adapted from `src/services/aiGenerator.ts`.
