@@ -13,6 +13,7 @@ import type {
   ProviderSummary,
   ProvidersResponse,
   UploadReferencesResponse,
+  CreativeSettings, GalleryDraftPlan, GalleryFilters, GalleryMaterial, GalleryMaterialsResponse, ImageReference, MaterialCategory, MaterialDetailsInput, PoseImageKind, PrepareGalleryDraft,
 } from "../shared/types";
 
 export class ClientApiError extends Error {
@@ -193,4 +194,53 @@ export function deleteImages(ids: string[]): Promise<{ deletedIds: string[] }> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ids }),
   });
+}
+
+export function fetchGalleryMaterials(options: {
+  category: MaterialCategory; q: string; offset: number; localOnly: boolean;
+  filters: GalleryFilters; poseImage: PoseImageKind;
+}, signal?: AbortSignal): Promise<GalleryMaterialsResponse> {
+  const { category, q, offset, localOnly, filters, poseImage } = options;
+  const query = new URLSearchParams({ category, q, offset: String(offset), localOnly: String(localOnly), poseImage });
+  for (const [field, value] of Object.entries(filters)) if (value) query.set(field, value);
+  return requestJson<GalleryMaterialsResponse>(`/api/gallery/materials?${query}`, { signal, cache: "no-store" });
+}
+
+export function uploadGalleryMaterial(file: File, category: MaterialCategory, name: string, description: string) {
+  const body = new FormData();
+  body.set("file", file);
+  body.set("category", category);
+  body.set("name", name);
+  body.set("description", description);
+  return requestJson<GalleryMaterial>("/api/gallery/materials", { method: "POST", body });
+}
+
+export function updateGalleryMaterial(id: string, input: MaterialDetailsInput) {
+  return requestJson<GalleryMaterial>(`/api/gallery/materials/${encodeURIComponent(id)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  });
+}
+
+export function deleteGalleryMaterial(id: string) {
+  return requestJson<void>(`/api/gallery/materials/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function fetchCreativeSettings(signal?: AbortSignal) {
+  return requestJson<CreativeSettings>("/api/creative-settings", { signal, cache: "no-store" });
+}
+
+export function saveCreativeSettings(input: CreativeSettings) {
+  return requestJson<CreativeSettings>("/api/creative-settings", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  });
+}
+
+export function planGalleryDraft(input: PrepareGalleryDraft) {
+  return requestJson<GalleryDraftPlan>("/api/gallery/plan", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  });
+}
+
+export function prepareGalleryReference(id: string, signal: AbortSignal) {
+  return requestJson<ImageReference>(`/api/gallery/materials/${encodeURIComponent(id)}/reference`, { method: "POST", signal });
 }
