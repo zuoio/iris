@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Expand, ImagePlus, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ImagePlus, Loader2, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { DEFAULT_GALLERY_STYLE_ID, DEFAULT_POSE_VIEW, GALLERY_FACET_LABELS, GALLERY_PAGE_SIZE, MATERIAL_LABELS } from "../../shared/gallery";
 import {
   MATERIAL_CATEGORIES, type CreativeSettings, type GalleryDraftPlan, type GalleryFilterField, type GalleryFilters, type GalleryMaterial,
@@ -45,8 +45,6 @@ function GalleryCard({ group, selectedId, view, disabled, onSelect, onPreview, o
   const material = angles.find(({ id }) => id === activeId) ?? activeAngles.find(({ id }) => id === selectedId) ?? fallback;
   const selected = material.id === selectedId;
   const details = group.details;
-  const badge = material.category === "person" ? details?.section?.[0] : group.code;
-  const corner = material.category === "person" ? details?.hairLength?.[0] : material.view || details?.classification?.[0];
   const summary = material.source === "local" ? material.description || "我的素材" : material.category === "pose"
     ? [details?.system?.[0], details?.classification?.[0]].filter(Boolean).join(" · ")
     : material.category === "costume" ? details?.collection?.[0] : group.code;
@@ -55,10 +53,7 @@ function GalleryCard({ group, selectedId, view, disabled, onSelect, onPreview, o
       <div className="material-card-media">
         <button className="material-card-preview" type="button" aria-label={`查看大图：${materialChoiceLabel(material)}`} onClick={() => onPreview(material)}>
           <MaterialThumbnail key={material.id} material={material} />
-          <span className="material-card-expand" aria-hidden="true"><Expand size={15} /></span>
         </button>
-        {badge && <span className="material-card-badge">{badge}</span>}
-        {corner && <span className="material-card-badge is-corner">{corner}</span>}
         <button type="button" className="material-card-select" aria-pressed={selected} disabled={disabled}
           aria-label={`${selected ? "移除" : "选择"}：${materialChoiceLabel(material)}`} onClick={() => onSelect(material)}>
           {selected ? <Check size={14} /> : <Plus size={14} />}{selected ? "已选择" : "选择素材"}
@@ -73,7 +68,6 @@ function GalleryCard({ group, selectedId, view, disabled, onSelect, onPreview, o
           </div>}
         </div>
         {summary && <p className={material.category === "person" && group.code ? "material-code" : undefined} title={summary}>{summary}</p>}
-        {details?.tag?.length ? <div className="material-card-tags">{details.tag.slice(0, 4).map((tag) => <span key={tag}>{tag}</span>)}</div> : null}
       </div>
       {angles.length > 1 && <MaterialAngles items={angles} activeId={material.id}
         onChange={(item) => setActiveId(item.id)} label={`${group.name}的视角`} />}
