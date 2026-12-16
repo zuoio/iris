@@ -5,9 +5,12 @@ import {
   Check,
   Eye,
   EyeOff,
+  FileText,
   ImageIcon,
   List,
   Loader2,
+  Monitor,
+  Palette,
   Plus,
   Search,
   Server,
@@ -31,17 +34,45 @@ import {
   updateProvider,
 } from "../api";
 import { errorMessage, isAbortError } from "../lib/format";
+import type { GalleryCardSize } from "../lib/storage";
 import type { ToastTone } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CreativeSettingsEditor, type EditorStatus } from "./CreativeSettingsEditor";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 
 const SETTINGS_TABS = [
-  { id: "providers", label: "供应商" }, { id: "templates", label: "提示词模板" }, { id: "styles", label: "画风预设" },
+  { id: "appearance", label: "外观", icon: Monitor },
+  { id: "providers", label: "供应商", icon: Server },
+  { id: "templates", label: "提示词模板", icon: FileText },
+  { id: "styles", label: "画风预设", icon: Palette },
 ] as const;
 type SettingsSection = (typeof SETTINGS_TABS)[number]["id"];
 
-interface SettingsDialogProps {
+interface AppearanceProps {
+  cardSize: GalleryCardSize;
+  onCardSizeChange: (size: GalleryCardSize) => void;
+}
+
+function AppearanceSettings({ cardSize, onCardSizeChange }: AppearanceProps) {
+  return (
+    <section className="appearance-settings">
+      <h3>素材图库卡片大小</h3>
+      <p>调整图库中图片的显示大小，不改变原图。选择后立即生效，仅保存在当前浏览器。</p>
+      <div className="appearance-options" role="group" aria-label="素材图库卡片大小">
+        {(["standard", "large"] as const).map((size) => (
+          <button key={size} type="button" aria-pressed={size === cardSize} onClick={() => onCardSizeChange(size)}>
+            <span className="appearance-preview" aria-hidden="true">
+              {Array.from({ length: size === "standard" ? 4 : 3 }, (_, index) => <span key={index} />)}
+            </span>
+            {size === "standard" ? "标准" : "大图"}{size === cardSize && <Check size={16} />}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+interface SettingsDialogProps extends AppearanceProps {
   open: boolean;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
@@ -122,15 +153,25 @@ function sameModels(a: ProviderModel[], b: ProviderModel[]): boolean {
 
 export function SettingsDialog({
   open,
+  cardSize,
+  onCardSizeChange,
   onClose,
   onChanged,
   onCreativeSaved,
   notify,
 }: SettingsDialogProps) {
+  const [vertical, setVertical] = useState(() => window.matchMedia("(min-width: 821px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 821px)");
+    const update = () => setVertical(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const closeRef = useRef<HTMLButtonElement>(null);
   const nestedTriggerRef = useRef<HTMLElement | null>(null);
   const [section, setSection] = useState<SettingsSection>("providers");
   const [creativeStatus, setCreativeStatus] = useState<EditorStatus>({ dirty: false, busy: false });
+  const providerListRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const modelInputRef = useRef<HTMLInputElement>(null);
   const discoveryRef = useRef<HTMLDivElement>(null);
@@ -466,6 +507,11 @@ export function SettingsDialog({
     return () => window.clearTimeout(timer);
   }, [open, discoveryOpen]);
 
+  useEffect(() => {
+    if (!open || loading || section !== "providers") return;
+    providerListRef.current?.querySelector(".is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [open, loading, section, selectedId, isNew]);
+
   const handleEscape = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Escape" || pendingAction || deleteTarget) return;
     attemptAction({ type: "close" });
@@ -652,7 +698,7 @@ export function SettingsDialog({
 
   const retryLoad = () => setReloadToken((current) => current + 1);
 
-  const showRail = providers.length > 0 || (isNew && draft !== null);
+  const showRail = !loading && !loadError && (providers.length > 0 || isNew);
 
   return createPortal(
     <>
@@ -674,41 +720,30 @@ export function SettingsDialog({
               'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href]',
             )).filter((item) => item.tabIndex >= 0 && item.getClientRects().length);
             const first = items[0], last = items.at(-1);
-            if (event.shiftKey && document.activeElement === first && last) { event.preventDefault(); last.focus(); }
+            if (event.shiftKey && (document.activeElement === first || document.activeElement?.closest(".settings-directory")) && last) { event.preventDefault(); last.focus(); }
             if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus(); }
           }}
         >
-          <header className="provider-topbar">
+          <aside className="settings-directory">
             <h2 id="provider-settings-title">设置</h2>
-            <div className="provider-topbar-actions">
-              {section === "providers" && <button
-                type="button"
-                className="button button-secondary provider-add-button"
-                onClick={handleAddProvider}
-                disabled={saving || (providers.length >= 20 && !isNew)}
-              >
-                <Plus size={15} />
-                添加供应商
-              </button>}
-              <button
-                ref={closeRef}
-                type="button"
-                className="provider-close"
-                onClick={handleCloseRequest}
-                aria-label="关闭设置"
-              >
+            <WorkspaceTabs id="settings-tabs" label="设置类别" choices={SETTINGS_TABS} active={section} vertical={vertical}
+              onSelect={(next) => { if (next !== section) attemptAction({ type: "section", section: next }); }} />
+          </aside>
+          <div className="settings-tabpanel" role="tabpanel" id="settings-tabs-panel" aria-labelledby={`settings-tabs-${section}`}>
+            <header className="provider-topbar">
+              <h2>{SETTINGS_TABS.find((tab) => tab.id === section)?.label}</h2>
+              <button ref={closeRef} type="button" className="provider-close" onClick={handleCloseRequest} aria-label="关闭设置">
                 <X size={19} />
               </button>
-            </div>
-          </header>
-
-          <WorkspaceTabs id="settings-tabs" label="设置类别" choices={SETTINGS_TABS} active={section}
-            onSelect={(next) => { if (next !== section) attemptAction({ type: "section", section: next }); }} />
-          <div className="settings-tabpanel" role="tabpanel" id="settings-tabs-panel" aria-labelledby={`settings-tabs-${section}`}>
-          {section === "providers" ? <div className={`provider-body${showRail ? " has-rail" : ""}`}>
+            </header>
+            {section === "appearance" && <AppearanceSettings cardSize={cardSize} onCardSizeChange={onCardSizeChange} />}
+            {(section === "templates" || section === "styles") && (
+              <CreativeSettingsEditor key={section} section={section} onStatus={setCreativeStatus} onSaved={onCreativeSaved} />
+            )}
+            {section === "providers" && <div className="provider-body">
             {showRail && (
               <aside className="provider-rail" aria-label="供应商列表">
-                <div className="provider-list">
+                <div className="provider-list" ref={providerListRef}>
                   {isNew && draft && (
                     <div className="provider-list-item is-active is-draft">
                       <ProviderAvatar name={draft.name} />
@@ -736,6 +771,10 @@ export function SettingsDialog({
                     );
                   })}
                 </div>
+                <button type="button" className="button button-secondary provider-add-button" onClick={handleAddProvider}
+                  disabled={saving || isNew || providers.length >= 20}>
+                  <Plus size={15} />添加供应商
+                </button>
               </aside>
             )}
 
@@ -1178,7 +1217,7 @@ export function SettingsDialog({
                 </form>
               )}
             </section>
-          </div> : <CreativeSettingsEditor key={section} section={section} onStatus={setCreativeStatus} onSaved={onCreativeSaved} />}
+            </div>}
           </div>
         </div>
       </div>

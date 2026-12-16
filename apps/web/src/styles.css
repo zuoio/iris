@@ -6782,7 +6782,8 @@ button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper
 .material-filters .choice-select { width: min(145px, 100%); text-overflow: ellipsis; }
 .material-reset { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-soft); font-size: 12px; padding: 7px 5px; white-space: nowrap; }
 .material-count { margin-inline-start: auto; margin-inline-end: 2px; white-space: nowrap; color: var(--muted); font-size: 12px; }
-.material-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); gap: clamp(9px, 1.3vw, 17px); }
+[data-card-size="large"] .material-grid { --material-width: 232px; }
+.material-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--material-width, 168px)), 1fr)); gap: clamp(9px, 1.3vw, 17px); }
 .material-card { display: flex; flex-direction: column; overflow: hidden; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
 .material-card-media { position: relative; width: 100%; aspect-ratio: 4 / 5; overflow: hidden; isolation: isolate; background: var(--paper-deep); }
 .material-card[data-category="costume"] .material-card-media { aspect-ratio: 2 / 3; }
@@ -6817,7 +6818,7 @@ button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper
 .material-angle-image img, .material-chip-image img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: contain; }
 .material-angle-image .material-image-error, .material-chip-image .material-image-error { padding: 0; }
 .material-image-error, .material-empty { display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; padding: 24px 8px; font-size: 13px; color: var(--muted); text-align: center; }
-.material-gallery p:not(.material-notice), .creative-settings-panel p { margin: 0; }
+.material-gallery p:not(.material-notice) { margin: 0; }
 .material-notice { margin: 0 0 10px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-soft); font-size: 13px; }
 .material-pages { justify-content: center; margin-top: 12px; font-size: 13px; color: var(--ink-soft); }
 .material-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 12px; padding: 8px var(--material-gutter) max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface-raised); }
@@ -6850,9 +6851,8 @@ button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper
 .material-upload-mark { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 2px; border-radius: var(--radius-sm); background: var(--accent-wash); color: var(--accent-deep); }
 .material-upload { display: grid; gap: 12px; }
 .material-upload[hidden] { display: none; }
-.creative-settings-panel h3 { margin: 0; font-size: 16px; }
-.material-upload label, .creative-settings-panel label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
-.material-upload :is(input, textarea), .creative-settings-panel :is(input, textarea, select) {
+.material-upload label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
+.material-upload :is(input, textarea) {
   padding: 7px 9px; min-height: 35px; max-width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 500;
 }
@@ -6860,7 +6860,7 @@ button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper
   margin-inline-end: 8px; padding: 3px 8px; border: 0; border-radius: 5px; background: var(--paper-deep); color: var(--ink); font: inherit;
 }
 .material-upload input[type="file"]:not(:disabled)::file-selector-button { cursor: pointer; }
-.material-upload textarea, .creative-settings-panel textarea { resize: vertical; }
+.material-upload textarea { resize: vertical; }
 .material-form-actions { justify-content: flex-end; padding-top: 6px; }
 .material-form-actions .button { min-height: 38px; font-size: 13px; }
 
@@ -6889,6 +6889,7 @@ button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper
 @media (max-width: 480px) {
   .material-scroll { padding-top: 2px; }
   .material-scroll .material-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-card-size="large"] .material-grid { grid-template-columns: minmax(0, 1fr); }
   .material-filters { padding: 6px; }
   .material-search-row { flex: 1 1 100%; }
   .material-filters .choice-select { flex: 1 1 124px; width: 0; }

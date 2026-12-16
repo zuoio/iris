@@ -259,7 +259,7 @@ export function Sidebar({
             <span className="api-status-copy">
               <span>设置</span>
               <small>
-                {apiConfigured ? "供应商、模板和画风" : "模型服务尚未配置"}
+                {apiConfigured ? "外观、供应商、模板和画风" : "模型服务尚未配置"}
               </small>
             </span>
             <Settings2 size={15} strokeWidth={1.8} />

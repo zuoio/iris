@@ -16,6 +16,21 @@ import { aggregateResultStatus } from "./chat";
 const SESSIONS_KEY = "iris.sessions.v1";
 const SETTINGS_KEY = "iris.settings.v1";
 
+const CARD_SIZE_KEY = "iris.galleryCardSize.v1";
+export type GalleryCardSize = "standard" | "large";
+
+export function loadGalleryCardSize(): GalleryCardSize {
+  try {
+    return localStorage.getItem(CARD_SIZE_KEY) === "large" ? "large" : "standard";
+  } catch {
+    return "standard";
+  }
+}
+
+export function saveGalleryCardSize(size: GalleryCardSize) {
+  localStorage.setItem(CARD_SIZE_KEY, size);
+}
+
 function createId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
