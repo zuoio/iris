@@ -16,7 +16,7 @@ export class IrisDatabase {
     this.sql.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.transaction(() => {
       const version = this.get<{ user_version: number }>("PRAGMA user_version")?.user_version;
-      if (version === undefined || version > 5) throw new Error("Unsupported Iris database schema version");
+      if (version === undefined || version > 6) throw new Error("Unsupported Iris database schema version");
       if (version === 0) this.sql.exec(schema);
       if (version < 2) {
         // Keep existing providers on API_TIMEOUT_MS until the user saves an override.
@@ -64,16 +64,16 @@ export class IrisDatabase {
         }
         this.sql.exec("PRAGMA user_version = 4");
       }
-      if (version < 5) {
+      if (version < 6) {
         const record = this.get<{ config: string }>("SELECT config FROM creative_settings WHERE id = 1");
         if (record) {
           const previous = JSON.parse(record.config) as Omit<CreativeSettings, "revision">;
-          const templates = previous.templates.map((template) => ({ ...template, body: migrateGalleryTemplate(template.body) }));
+          const templates = previous.templates.map((template) => migrateGalleryTemplate(template, version < 5));
           if (templates.some((template, index) => template.body !== previous.templates[index].body)) {
             this.run("UPDATE creative_settings SET revision = revision + 1, config = ? WHERE id = 1", JSON.stringify({ ...previous, templates }));
           }
         }
-        this.sql.exec("PRAGMA user_version = 5");
+        this.sql.exec("PRAGMA user_version = 6");
       }
     });
   }

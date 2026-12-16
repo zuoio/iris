@@ -4,12 +4,22 @@ import type { CreativeSettings, PromptTemplate, StylePreset } from "./types";
 
 export const DEFAULT_GALLERY_STYLE_ID = "portrait-photo";
 
+const templateLines = {
+  person: "• 人物：保持${person.image}中人物的脸型、五官、发型和发色一致，所有裸露皮肤与脸部肤色统一。",
+  costume: "• 服装：穿上${costume.image}中的整套服装和配饰（${costume.instruction}），颜色、款式和面料以参考图为准。",
+  pose: "• 姿势：按照${pose.image}中的动作和镜头角度摆姿势（${pose.instruction}），不复制姿势图中人物或模型的外观。",
+  style: "• 风格：${style.instruction}。人物比例协调，手部与五官自然，光影统一。",
+};
+
 const sourceTemplate: PromptTemplate = {
   id: "reference-scene",
   name: "按参考图创作",
-  body: ["${recipe.intro}", "${person.line}", "${costume.line}", "${pose.line}",
-    "${recipe.faceless}", "${style.line}", "画面中没有任何文字、标志或水印。"].join("\n"),
+  body: ["请根据提供的 3 张参考图，生成一张完整的真实人物照片：", templateLines.person, templateLines.costume,
+    templateLines.pose, templateLines.style, "画面中没有任何文字、标志或水印。"].join("\n"),
 };
+
+const previousSourceBody = ["${recipe.intro}", "${person.line}", "${costume.line}", "${pose.line}",
+  "${recipe.faceless}", "${style.line}", "画面中没有任何文字、标志或水印。"].join("\n");
 
 export const DEFAULT_CREATIVE_SETTINGS: CreativeSettings = {
   revision: 0,
@@ -59,8 +69,17 @@ export function upgradeGalleryDefaults(settings: Omit<CreativeSettings, "revisio
   };
 }
 
-export function migrateGalleryTemplate(body: string): string {
-  // Old templates used instruction as a self-contained line; preserve that meaning for standalone tokens.
-  return body.replace(/^([ \t]*)\$\{\s*(person|pose|costume|style)\.instruction\s*\}([ \t]*)(?=\r?$)/gm,
-    (_match, before: string, category: string, after: string) => before + "${" + category + ".line}" + after);
+export function migrateGalleryTemplate(template: PromptTemplate, legacyInstructions: boolean): PromptTemplate {
+  const normalized = template.body.replace(/\r\n/g, "\n");
+  if (template.id === sourceTemplate.id && (normalized === previousSourceBody
+    || (legacyInstructions && normalized === previousSourceBody.replaceAll(".line}", ".instruction}")))) {
+    return { ...template, body: sourceTemplate.body };
+  }
+  // Expand deprecated tokens to editable text without replacing the user’s surrounding prose.
+  type Role = keyof typeof templateLines;
+  const body = template.body.replace(/\$\{\s*(person|pose|costume|style)\.line\s*\}|\$(person|pose|costume|style)\.line(?!\w|\.[A-Za-z_])/g,
+    (_match, braced: Role | undefined, bare: Role) => templateLines[braced ?? bare]);
+  const migrated = legacyInstructions ? body.replace(/^([ \t]*)\$\{[ \t]*(person|pose|costume|style)\.instruction[ \t]*\}([ \t]*)(?=\r?$)/gm,
+    (_match, before: string, role: Role, after: string) => before + templateLines[role] + after) : body;
+  return migrated === template.body ? template : { ...template, body: migrated };
 }

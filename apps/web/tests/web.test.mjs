@@ -397,7 +397,15 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.equal(fresh.styles.length, 11);
   assert.equal(fresh.styles[0].name, "写实人像写真");
   assert.match(fresh.styles.find(({ id }) => id === "manga").description, /日本黑白漫画原稿风格/);
-  assert.match(fresh.templates[0].body, /画面中没有任何文字、标志或水印/);
+  const defaultBody = [
+    "请根据提供的 3 张参考图，生成一张完整的真实人物照片：",
+    "• 人物：保持${person.image}中人物的脸型、五官、发型和发色一致，所有裸露皮肤与脸部肤色统一。",
+    "• 服装：穿上${costume.image}中的整套服装和配饰（${costume.instruction}），颜色、款式和面料以参考图为准。",
+    "• 姿势：按照${pose.image}中的动作和镜头角度摆姿势（${pose.instruction}），不复制姿势图中人物或模型的外观。",
+    "• 风格：${style.instruction}。人物比例协调，手部与五官自然，光影统一。",
+    "画面中没有任何文字、标志或水印。",
+  ];
+  assert.equal(fresh.templates[0].body, defaultBody.join("\n"));
   await stop();
   const old = new DatabaseSync(path.join(dir, "iris.sqlite"));
   const legacy = {
@@ -427,7 +435,7 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.ok(defaults.styles.some(({ id }) => id === "manga"), "new source presets are present");
   assert.equal((await fetch(`${base}/files/references/old-cache.png`)).status, 200);
   const reopened = new DatabaseSync(path.join(dir, "iris.sqlite"), { readOnly: true });
-  assert.equal(reopened.prepare("PRAGMA user_version").get().user_version, 5);
+  assert.equal(reopened.prepare("PRAGMA user_version").get().user_version, 6);
   assert.deepEqual(reopened.prepare("PRAGMA table_info(gallery_reference_cache)").all().map(({ name }) => name), ["cacheKey", "referenceId"]);
   assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM gallery_reference_cache").get().n, 0);
   assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM image_references WHERE id = 'old-cached-ref'").get().n, 1);
@@ -443,9 +451,26 @@ test("Material gallery persists local uploads and settings; preparation only sta
   v4.prepare("UPDATE creative_settings SET config = ? WHERE id = 1").run(JSON.stringify(v4Config));
   v4.close();
   await start();
+  const fromV4 = await api("/api/creative-settings");
+  assert.equal(fromV4.revision, v4Revision + 1);
+  assert.equal(fromV4.templates[0].body, ["手写标题", `  ${defaultBody[1]}`, "姿势（${pose.instruction}）", defaultBody[4]].join("\r\n"));
+
+  await stop();
+  const v5 = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  const { revision: v5Revision, ...v5Config } = fromV4;
+  v5Config.templates = v5Config.templates.map((template) => ({ ...template, body: template.id === "kept"
+    ? "先写我的内容。\r\n${person.line}\r\n$pose.line\r\n${costume.line}\r\n${style.line}\r\n${pose.instruction}"
+    : "${recipe.intro}\n${person.line}\n${costume.line}\n${pose.line}\n${recipe.faceless}\n${style.line}\n画面中没有任何文字、标志或水印。" }));
+  v5.exec("PRAGMA user_version = 5");
+  v5.prepare("UPDATE creative_settings SET config = ? WHERE id = 1").run(JSON.stringify(v5Config));
+  v5.close();
+  await start();
   const migrated = await api("/api/creative-settings");
-  assert.equal(migrated.revision, v4Revision + 1);
-  assert.equal(migrated.templates[0].body, "手写标题\r\n  ${person.line}\r\n姿势（${pose.instruction}）\r\n${style.line}");
+  assert.equal(migrated.revision, v5Revision + 1);
+  assert.equal(migrated.activeTemplateId, "kept");
+  assert.equal(migrated.templates[0].body, ["先写我的内容。", defaultBody[1], defaultBody[3], defaultBody[2], defaultBody[4], "${pose.instruction}"].join("\r\n"));
+  assert.deepEqual(migrated.templates[1], fresh.templates[0]);
+  assert.deepEqual(migrated.styles, fromV4.styles);
 
   const listed = await api("/api/gallery/materials?category=pose");
   assert.equal(listed.builtinStatus, "ready");
@@ -495,23 +520,25 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
 
   const sourceSettings = await api("/api/creative-settings", 200, { ...migrated, activeTemplateId: "reference-scene" }, "PUT");
-  const sample = await api("/api/gallery/prepare", 200, { materialIds: [depthMatch.id, costume.id], styleId: "portrait-photo" });
-  assert.match(sample.prompt, /提供的 2 张参考图.*人物穿搭展示图/);
-  assert.match(sample.prompt, /图1深度图/);
-  assert.match(sample.prompt, /穿着图2的服装/);
-  assert.match(sample.prompt, /无脸展示/);
-  assert.match(sample.prompt, /写实商业摄影级质感/);
-  assert.match(sample.prompt, /画面中没有任何文字、标志或水印/);
-  assert.match(sample.references[0].originalName, /俯视.*深度图/);
-  assert.deepEqual(Buffer.from(await (await fetch(`${base}${sample.references[0].url}`)).arrayBuffer()), depth);
+  const sample = await api("/api/gallery/prepare", 200, { materialIds: [costume.id, depthMatch.id, person.id], styleId: "portrait-photo" });
+  assert.match(sample.prompt, /^请根据提供的 3 张参考图，生成一张完整的真实人物照片：/);
+  assert.match(sample.prompt, /• 人物：保持图1中人物的脸型/);
+  assert.match(sample.prompt, /• 服装：穿上图3中的整套服装和配饰（深绿羊毛）/);
+  assert.match(sample.prompt, /• 姿势：按照图2中的动作和镜头角度摆姿势（托腮 · 俯视 · 深度图）/);
+  assert.match(sample.prompt, /• 风格：写实商业摄影级质感.*8k 高清画质。人物比例协调/);
+  assert.match(sample.prompt, /画面中没有任何文字、标志或水印。$/);
+  assert.match(sample.references[1].originalName, /俯视.*深度图/);
+  assert.deepEqual(Buffer.from(await (await fetch(`${base}${sample.references[1].url}`)).arrayBuffer()), depth);
   const updated = { ...sourceSettings, activeTemplateId: "my-template", templates: [...migrated.templates, {
     id: "my-template", name: "分镜模板", body: "人物：${person.image} ${person.description}\n姿势：按${pose.image}摆姿势（${pose.instruction}）\n服饰：穿上${costume.image}的整套服装（$costume.instruction）\n风格：${style.instruction}。光影统一。",
   }], styles: [{ id: "custom-style", name: "手绘", description: "轻透水彩。" }] };
   const saved = await api("/api/creative-settings", 200, updated, "PUT");
   assert.equal(saved.revision, sourceSettings.revision + 1);
   assert.equal((await api("/api/creative-settings", 409, updated, "PUT")).error.code, "CREATIVE_SETTINGS_CHANGED");
-  assert.equal((await api("/api/creative-settings", 400, { ...saved, templates: [{ id: "bad", name: "错误", body: "${process.env}" }] }, "PUT")).error.code,
-    "INVALID_PROMPT_TEMPLATE");
+  for (const body of ["${process.env}", "${person.line}", "$costume.line", "${pose.line}", "${style.line}"]) {
+    const invalid = { ...saved, templates: [{ id: "bad", name: "错误", body }] };
+    assert.equal((await api("/api/creative-settings", 400, invalid, "PUT")).error.code, "INVALID_PROMPT_TEMPLATE");
+  }
   const selection = { materialIds: [costume.id, pose.id, person.id], styleId: "custom-style" };
   const fetchCount = () => logs.match(/gallery-fixture/g)?.length ?? 0;
   const originalRequests = fetchCount();
