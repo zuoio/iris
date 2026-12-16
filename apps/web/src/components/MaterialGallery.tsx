@@ -7,6 +7,7 @@ import {
 } from "../../shared/types";
 import { ClientApiError, deleteGalleryMaterial, fetchCreativeSettings, fetchGalleryMaterials, planGalleryDraft } from "../api";
 import { errorMessage, isAbortError } from "../lib/format";
+import { ChoiceSelect } from "./ChoiceSelect";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 import { MaterialUploadDialog } from "./MaterialUploadDialog";
@@ -224,11 +225,9 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
               const active = filters[field] ?? "";
               if (!options.length && !active) return null;
               const label = GALLERY_FACET_LABELS[field];
-              return <select key={field} aria-label={label} value={active} onChange={(event) => setFacet(field, event.target.value)}>
-                <option value="">全部{label}</option>
-                {active && !options.includes(active) && <option>{active}</option>}
-                {options.map((option) => <option key={option}>{option}</option>)}
-              </select>;
+              const values = active && !options.includes(active) ? [active, ...options] : options;
+              return <ChoiceSelect key={field} label={label} value={active} onChange={(value) => setFacet(field, value)}
+                options={[{ value: "", label: `全部${label}` }, ...values.map((value) => ({ value, label: value }))]} />;
             })}
             {category === "pose" && !localOnly && data?.builtinStatus === "ready" && (
               <div className="material-pose-controls">
@@ -287,10 +286,11 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
           </span>; })}
         </div>
         <div className="material-next-row">
-          <label>画风预设<select aria-label="画风预设" value={styleId ?? ""} disabled={!settings || preparing} onChange={(event) => { setStyleId(event.target.value); setPrepareError(""); }}>
-            <option value="">无预设（跟随参考图）</option>
-            {settings?.styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
-          </select></label>
+          <div className="material-style-picker">画风预设
+            <ChoiceSelect label="画风预设" value={styleId ?? ""} disabled={!settings || preparing}
+              onChange={(value) => { setStyleId(value); setPrepareError(""); }}
+              options={[{ value: "", label: "无预设（跟随参考图）" }, ...(settings?.styles ?? []).map(({ id, name }) => ({ value: id, label: name }))]} />
+          </div>
           <button type="button" className="button button-primary" disabled={!chosen.length || !settings || preparing}
             onClick={() => void handleNext()}>{preparing ? "正在准备…" : "下一步"}{preparing ? <Loader2 className="spin" size={16} /> : <ArrowRight size={16} />}</button>
         </div>
