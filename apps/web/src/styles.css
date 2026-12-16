@@ -6782,8 +6782,7 @@ button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper
 .material-filters .choice-select { width: min(145px, 100%); text-overflow: ellipsis; }
 .material-reset { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-soft); font-size: 12px; padding: 7px 5px; white-space: nowrap; }
 .material-count { margin-inline-start: auto; margin-inline-end: 2px; white-space: nowrap; color: var(--muted); font-size: 12px; }
-[data-card-size="large"] .material-grid { --material-width: 232px; }
-.material-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--material-width, 168px)), 1fr)); gap: clamp(9px, 1.3vw, 17px); }
+.material-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); gap: clamp(9px, 1.3vw, 17px); }
 .material-card { display: flex; flex-direction: column; overflow: hidden; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
 .material-card-media { position: relative; width: 100%; aspect-ratio: 4 / 5; overflow: hidden; isolation: isolate; background: var(--paper-deep); }
 .material-card[data-category="costume"] .material-card-media { aspect-ratio: 2 / 3; }
@@ -6792,7 +6791,7 @@ button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper
 .material-card-preview:focus-visible { outline-offset: -3px; }
 .material-card-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .material-card-select {
-  position: absolute; right: 9px; bottom: 9px; display: inline-flex; align-items: center; gap: 3px;
+  position: absolute; left: 9px; bottom: 9px; display: inline-flex; align-items: center; gap: 3px;
   min-height: 30px; padding: 5px 10px; border-radius: 30px; color: var(--surface-raised); background: var(--ink);
   font-size: 12px; line-height: 1.3; transition: opacity 140ms ease, background-color 140ms ease;
 }
@@ -6889,7 +6888,6 @@ button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper
 @media (max-width: 480px) {
   .material-scroll { padding-top: 2px; }
   .material-scroll .material-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  [data-card-size="large"] .material-grid { grid-template-columns: minmax(0, 1fr); }
   .material-filters { padding: 6px; }
   .material-search-row { flex: 1 1 100%; }
   .material-filters .choice-select { flex: 1 1 124px; width: 0; }

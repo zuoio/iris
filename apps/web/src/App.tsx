@@ -33,8 +33,6 @@ import { errorMessage } from "./lib/format";
 import {
   createLocalId,
   createSession,
-  loadGalleryCardSize,
-  saveGalleryCardSize,
   loadSettings,
   saveSettings,
 } from "./lib/storage";
@@ -88,7 +86,6 @@ export default function App() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [configLoading, setConfigLoading] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [cardSize, setCardSize] = useState(loadGalleryCardSize);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creativeRevision, setCreativeRevision] = useState(0);
   const [draftSeed, setDraftSeed] = useState<{ sessionId: string; content: GalleryDraftPlan } | null>(null);
@@ -307,7 +304,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell" data-card-size={cardSize}>
+    <div className="app-shell">
       <Sidebar
         view={view}
         sessions={sessions}
@@ -380,15 +377,6 @@ export default function App() {
 
       <SettingsDialog
         open={settingsOpen}
-        cardSize={cardSize}
-        onCardSizeChange={(size) => {
-          setCardSize(size);
-          try {
-            saveGalleryCardSize(size);
-          } catch {
-            notify("卡片大小仅本次生效。请允许浏览器保存本地数据后重试。", "error");
-          }
-        }}
         onClose={() => setSettingsOpen(false)}
         onCreativeSaved={() => { setCreativeRevision((value) => value + 1); notify("创作设置已保存"); }}
         onChanged={() => loadConfig("refresh")}

@@ -9,7 +9,6 @@ import {
   ImageIcon,
   List,
   Loader2,
-  Monitor,
   Palette,
   Plus,
   Search,
@@ -34,45 +33,19 @@ import {
   updateProvider,
 } from "../api";
 import { errorMessage, isAbortError } from "../lib/format";
-import type { GalleryCardSize } from "../lib/storage";
 import type { ToastTone } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CreativeSettingsEditor, type EditorStatus } from "./CreativeSettingsEditor";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 
 const SETTINGS_TABS = [
-  { id: "appearance", label: "外观", icon: Monitor },
   { id: "providers", label: "供应商", icon: Server },
   { id: "templates", label: "提示词模板", icon: FileText },
   { id: "styles", label: "画风预设", icon: Palette },
 ] as const;
 type SettingsSection = (typeof SETTINGS_TABS)[number]["id"];
 
-interface AppearanceProps {
-  cardSize: GalleryCardSize;
-  onCardSizeChange: (size: GalleryCardSize) => void;
-}
-
-function AppearanceSettings({ cardSize, onCardSizeChange }: AppearanceProps) {
-  return (
-    <section className="appearance-settings">
-      <h3>素材图库卡片大小</h3>
-      <p>调整图库中图片的显示大小，不改变原图。选择后立即生效，仅保存在当前浏览器。</p>
-      <div className="appearance-options" role="group" aria-label="素材图库卡片大小">
-        {(["standard", "large"] as const).map((size) => (
-          <button key={size} type="button" aria-pressed={size === cardSize} onClick={() => onCardSizeChange(size)}>
-            <span className="appearance-preview" aria-hidden="true">
-              {Array.from({ length: size === "standard" ? 4 : 3 }, (_, index) => <span key={index} />)}
-            </span>
-            {size === "standard" ? "标准" : "大图"}{size === cardSize && <Check size={16} />}
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-interface SettingsDialogProps extends AppearanceProps {
+interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
@@ -153,8 +126,6 @@ function sameModels(a: ProviderModel[], b: ProviderModel[]): boolean {
 
 export function SettingsDialog({
   open,
-  cardSize,
-  onCardSizeChange,
   onClose,
   onChanged,
   onCreativeSaved,
@@ -736,7 +707,6 @@ export function SettingsDialog({
                 <X size={19} />
               </button>
             </header>
-            {section === "appearance" && <AppearanceSettings cardSize={cardSize} onCardSizeChange={onCardSizeChange} />}
             {(section === "templates" || section === "styles") && (
               <CreativeSettingsEditor key={section} section={section} onStatus={setCreativeStatus} onSaved={onCreativeSaved} />
             )}

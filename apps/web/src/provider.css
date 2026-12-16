@@ -1127,26 +1127,13 @@
 .settings-tabpanel, .creative-settings-panel {
   display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0;
 }
-.appearance-settings, .creative-editor-scroll {
+.creative-editor-scroll {
   flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 20px 20px;
 }
-.appearance-settings h3, .creative-collection-heading h3 { font-size: 14px; font-weight: 650; }
-.appearance-settings p, .creative-collection p, .creative-fields > p {
+.creative-collection-heading h3 { font-size: 14px; font-weight: 650; }
+.creative-collection p, .creative-fields > p {
   color: var(--muted); line-height: 1.7; font-size: 13px; margin-top: 6px;
 }
-.appearance-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 20px; }
-.appearance-options button {
-  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px;
-  padding: 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); font-size: 14px; font-weight: 600;
-}
-.appearance-options button:hover { background: var(--surface); }
-.appearance-options button[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent-deep); border-color: var(--accent); }
-.appearance-preview { display: flex; align-items: center; gap: 5px; flex: 1 0 100%; height: clamp(80px, 14vw, 148px); overflow: hidden; }
-.appearance-preview span {
-  flex: 1; aspect-ratio: 3 / 4; border-radius: 5px;
-  background: radial-gradient(circle at 65% 35%, var(--surface) 11%, transparent 12%), linear-gradient(150deg, var(--paper-deep) 55%, #c4b9a9 56%);
-}
-.appearance-preview span:nth-child(even) { transform: scaleX(-1); filter: sepia(.32); }
 .creative-collection { padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .creative-collection-heading, .creative-item-picker { display: flex; align-items: center; gap: 8px; }
 .creative-collection-heading { justify-content: space-between; margin-bottom: 12px; }
@@ -1198,7 +1185,7 @@
   .provider-topbar h2 { display: none; }
   .provider-close { position: absolute; top: 7px; right: 12px; }
   .provider-rail { padding-top: 12px; }
-  .appearance-settings, .creative-editor-scroll { padding: 16px; }
+  .creative-editor-scroll { padding: 16px; }
   .creative-dirty { display: none; }
   .creative-item-picker { gap: 6px; }
   .creative-item-picker button { font-size: 12px; padding-inline: 9px; }
