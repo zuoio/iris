@@ -435,7 +435,7 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.ok(defaults.styles.some(({ id }) => id === "manga"), "new source presets are present");
   assert.equal((await fetch(`${base}/files/references/old-cache.png`)).status, 200);
   const reopened = new DatabaseSync(path.join(dir, "iris.sqlite"), { readOnly: true });
-  assert.equal(reopened.prepare("PRAGMA user_version").get().user_version, 6);
+  assert.equal(reopened.prepare("PRAGMA user_version").get().user_version, 7);
   assert.deepEqual(reopened.prepare("PRAGMA table_info(gallery_reference_cache)").all().map(({ name }) => name), ["cacheKey", "referenceId"]);
   assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM gallery_reference_cache").get().n, 0);
   assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM image_references WHERE id = 'old-cached-ref'").get().n, 1);
@@ -465,12 +465,28 @@ test("Material gallery persists local uploads and settings; preparation only sta
   v5.prepare("UPDATE creative_settings SET config = ? WHERE id = 1").run(JSON.stringify(v5Config));
   v5.close();
   await start();
+  const fromV5 = await api("/api/creative-settings");
+  assert.equal(fromV5.revision, v5Revision + 1);
+  assert.equal(fromV5.activeTemplateId, "kept");
+  assert.equal(fromV5.templates[0].body, ["先写我的内容。", defaultBody[1], defaultBody[3], defaultBody[2], defaultBody[4], "${pose.instruction}"].join("\r\n"));
+  assert.deepEqual(fromV5.templates[1], fresh.templates[0]);
+  assert.deepEqual(fromV5.styles, fromV4.styles);
+
+  await stop();
+  const v6 = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  const { revision: v6Revision, ...v6Config } = fromV5;
+  const introLines = ["我的开头", "${ recipe.intro }", "姿势：${pose.instruction}", "${recipe.faceless}", "备用开场：$recipe.intro"];
+  v6Config.templates = v6Config.templates.map((template) => template.id === "kept" ? { ...template, body: introLines.join("\r\n") } : template);
+  v6.exec("PRAGMA user_version = 6");
+  v6.prepare("UPDATE creative_settings SET config = ? WHERE id = 1").run(JSON.stringify(v6Config));
+  v6.close();
+  await start();
   const migrated = await api("/api/creative-settings");
-  assert.equal(migrated.revision, v5Revision + 1);
+  assert.equal(migrated.revision, v6Revision + 1);
   assert.equal(migrated.activeTemplateId, "kept");
-  assert.equal(migrated.templates[0].body, ["先写我的内容。", defaultBody[1], defaultBody[3], defaultBody[2], defaultBody[4], "${pose.instruction}"].join("\r\n"));
+  assert.equal(migrated.templates[0].body, [introLines[0], defaultBody[0], introLines[2], introLines[3], `备用开场：${defaultBody[0]}`].join("\r\n"));
   assert.deepEqual(migrated.templates[1], fresh.templates[0]);
-  assert.deepEqual(migrated.styles, fromV4.styles);
+  assert.deepEqual(migrated.styles, fromV5.styles);
 
   const listed = await api("/api/gallery/materials?category=pose");
   assert.equal(listed.builtinStatus, "ready");
@@ -519,6 +535,10 @@ test("Material gallery persists local uploads and settings; preparation only sta
   const served = await fetch(`${base}${person.thumbnailUrl}`);
   assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
 
+  const partialPlan = await api("/api/gallery/plan", 200, { materialIds: [pose.id, costume.id], styleId: null });
+  assert.ok(partialPlan.prompt.startsWith(`我的开头\n${defaultBody[0]}\n姿势：托腮 · 正面`));
+  assert.match(partialPlan.prompt, /无脸展示/);
+
   const sourceSettings = await api("/api/creative-settings", 200, { ...migrated, activeTemplateId: "reference-scene" }, "PUT");
   const sample = await api("/api/gallery/prepare", 200, { materialIds: [costume.id, depthMatch.id, person.id], styleId: "portrait-photo" });
   assert.match(sample.prompt, /^请根据提供的 3 张参考图，生成一张完整的真实人物照片：/);
@@ -535,7 +555,7 @@ test("Material gallery persists local uploads and settings; preparation only sta
   const saved = await api("/api/creative-settings", 200, updated, "PUT");
   assert.equal(saved.revision, sourceSettings.revision + 1);
   assert.equal((await api("/api/creative-settings", 409, updated, "PUT")).error.code, "CREATIVE_SETTINGS_CHANGED");
-  for (const body of ["${process.env}", "${person.line}", "$costume.line", "${pose.line}", "${style.line}"]) {
+  for (const body of ["${process.env}", "${recipe.intro}", "$recipe.intro", "${person.line}", "$costume.line", "${pose.line}", "${style.line}"]) {
     const invalid = { ...saved, templates: [{ id: "bad", name: "错误", body }] };
     assert.equal((await api("/api/creative-settings", 400, invalid, "PUT")).error.code, "INVALID_PROMPT_TEMPLATE");
   }

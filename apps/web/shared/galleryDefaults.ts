@@ -4,6 +4,8 @@ import type { CreativeSettings, PromptTemplate, StylePreset } from "./types";
 
 export const DEFAULT_GALLERY_STYLE_ID = "portrait-photo";
 
+const promptIntro = "请根据提供的 3 张参考图，生成一张完整的真实人物照片：";
+
 const templateLines = {
   person: "• 人物：保持${person.image}中人物的脸型、五官、发型和发色一致，所有裸露皮肤与脸部肤色统一。",
   costume: "• 服装：穿上${costume.image}中的整套服装和配饰（${costume.instruction}），颜色、款式和面料以参考图为准。",
@@ -14,7 +16,7 @@ const templateLines = {
 const sourceTemplate: PromptTemplate = {
   id: "reference-scene",
   name: "按参考图创作",
-  body: ["请根据提供的 3 张参考图，生成一张完整的真实人物照片：", templateLines.person, templateLines.costume,
+  body: [promptIntro, templateLines.person, templateLines.costume,
     templateLines.pose, templateLines.style, "画面中没有任何文字、标志或水印。"].join("\n"),
 };
 
@@ -77,8 +79,10 @@ export function migrateGalleryTemplate(template: PromptTemplate, legacyInstructi
   }
   // Expand deprecated tokens to editable text without replacing the user’s surrounding prose.
   type Role = keyof typeof templateLines;
-  const body = template.body.replace(/\$\{\s*(person|pose|costume|style)\.line\s*\}|\$(person|pose|costume|style)\.line(?!\w|\.[A-Za-z_])/g,
-    (_match, braced: Role | undefined, bare: Role) => templateLines[braced ?? bare]);
+  const body = template.body
+    .replace(/\$\{\s*recipe\.intro\s*\}|\$recipe\.intro(?!\w|\.[A-Za-z_])/g, promptIntro)
+    .replace(/\$\{\s*(person|pose|costume|style)\.line\s*\}|\$(person|pose|costume|style)\.line(?!\w|\.[A-Za-z_])/g,
+      (_match, braced: Role | undefined, bare: Role) => templateLines[braced ?? bare]);
   const migrated = legacyInstructions ? body.replace(/^([ \t]*)\$\{[ \t]*(person|pose|costume|style)\.instruction[ \t]*\}([ \t]*)(?=\r?$)/gm,
     (_match, before: string, role: Role, after: string) => before + templateLines[role] + after) : body;
   return migrated === template.body ? template : { ...template, body: migrated };

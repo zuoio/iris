@@ -112,11 +112,28 @@ export function CreativeSettingsEditor({ section, onStatus, onSaved }: {
         </label>
         {templates && <details className="creative-field-help">
           <summary>可用占位符</summary>
-          <p><code>person</code>、<code>pose</code>、<code>costume</code> 可引用 <code>name</code>、<code>description</code> 和 <code>image</code>（如「图2」）。<code>style</code> 可引用 <code>name</code> 和 <code>description</code>。</p>
-          <p><code>instruction</code> 是可嵌入句子的简短内容，如 <code>{"（${pose.instruction}）"}</code> 或 <code>{"风格：${style.instruction}。"}</code>。</p>
-          <p>占位符也可写成 <code>$costume.instruction</code>。未引用任何画风字段时，选中的画风会附加在末尾。</p>
-          <p>默认模板（按已选齐人物、姿势、服饰和画风编写；少选时，请在创作台修改对应句子和参考图数量）：</p>
-          <pre className="creative-template-example">{DEFAULT_CREATIVE_SETTINGS.templates[0].body}</pre>
+          <p>占位符就是模板里的填空。点「下一步」后，Iris 会把它换成你选的素材或画风的信息。</p>
+          <dl className="creative-placeholder-demo">
+            <div><dt>模板里写</dt><dd><code>{"姿势：按照${pose.image}摆姿势（${pose.instruction}）。"}</code></dd></div>
+            <div><dt>创作台里看到</dt><dd>姿势：按照图2摆姿势（前倾・手扶膝 · 正面）。</dd></div>
+          </dl>
+          <p><strong>常用占位符</strong>（以下是示例，实际值随选择变化）</p>
+          <dl className="creative-placeholder-list">
+            <div><dt><code>{"${person.image}"}</code></dt><dd>人物参考图的序号，例如「图1」。</dd></div>
+            <div><dt><code>{"${person.instruction}"}</code></dt><dd>人物的简短特征，例如「短发」。</dd></div>
+            <div><dt><code>{"${pose.instruction}"}</code></dt><dd>姿势简述，例如「前倾・手扶膝 · 正面」。</dd></div>
+            <div><dt><code>{"${pose.description}"}</code></dt><dd>素材描述，例如「全身单人・标准系 · 站姿 · 正面」。</dd></div>
+            <div><dt><code>{"${costume.instruction}"}</code></dt><dd>服饰简述，例如「参考名称：米白色针织套装」。</dd></div>
+            <div><dt><code>{"${style.instruction}"}</code></dt><dd>画风描述，不带结尾标点，例如「自然柔光，真实肌肤纹理」。</dd></div>
+          </dl>
+          <p>人物、姿势、服饰都可以取名称（<code>.name</code>）、描述（<code>.description</code>）、图号（<code>.image</code>）和简述（<code>.instruction</code>）。自传素材的简述优先用描述，没写描述就用名称。画风还可以用 <code>{"${style.name}"}</code> 取预设名称，或用 <code>{"${style.description}"}</code> 保留描述原文。</p>
+          <p>图号按人物 → 姿势 → 服饰排列，只给已选素材编号。没选的字段会留空，手写的文字不会删除。如果模板没引用画风，所选画风会自动附在末尾。</p>
+          <p>只选姿势和服饰时，可用 <code>{"${recipe.faceless}"}</code> 补上无脸穿搭展示说明；其他情况下它留空。</p>
+          <details className="creative-default-example">
+            <summary>查看完整默认模板</summary>
+            <p>默认按三类素材都选齐编写。少选时，请在创作台调整参考图数量和对应句子。</p>
+            <pre className="creative-template-example">{DEFAULT_CREATIVE_SETTINGS.templates[0].body}</pre>
+          </details>
         </details>}
         <div className="creative-item-actions">
           {templates && (draft.activeTemplateId === selected.id ? <span>正在使用此模板</span>

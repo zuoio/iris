@@ -24,7 +24,7 @@ export const TEMPLATE_FIELDS = {
   pose: ["name", "description", "image", "instruction"],
   costume: ["name", "description", "image", "instruction"],
   style: ["name", "description", "instruction"],
-  recipe: ["intro", "faceless"],
+  recipe: ["faceless"],
 } as const;
 
 function placeholders(): RegExp {
@@ -46,8 +46,6 @@ export function renderGalleryPrompt(body: string, materials: GalleryMaterial[], 
   const indexOf = (category: MaterialCategory) => materials.findIndex((material) => material.category === category);
   const costumeIndex = indexOf("costume");
   const faceless = indexOf("person") < 0 && costumeIndex >= 0 && indexOf("pose") >= 0;
-  const photo = style && ["portrait-photo", "editorial", "film"].includes(style.id);
-  values.set("recipe.intro", `请根据提供的 ${materials.length} 张参考图，生成一张完整的${faceless ? "人物穿搭展示图" : photo ? "真实人物照片" : "人物图像"}：`);
   if (faceless) values.set("recipe.faceless", "• 无脸展示：生成一位穿着参考服装的成年展示人物，脸部保持无五官的自然肤色表面，不添加眼睛、鼻子、嘴巴或具体人物身份；全身裸露皮肤的颜色统一，不照搬服装图或姿势图的灰白人台材质。");
 
   materials.forEach((material, index) => {

@@ -1152,4 +1152,11 @@
 .creative-field-help { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--paper-tint); font-size: 13px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .creative-field-help summary { cursor: pointer; }
 .creative-field-help p { margin-top: 6px; }
+.creative-placeholder-demo, .creative-placeholder-list { display: grid; gap: 4px; margin: 8px 0; }
+.creative-placeholder-demo { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-raised); }
+.creative-placeholder-demo > div, .creative-placeholder-list > div { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.creative-placeholder-demo dt { min-width: 6em; color: var(--ink); font-weight: 600; }
+.creative-placeholder-list dt { min-width: 21ch; color: var(--ink); }
+.creative-field-help dd { margin: 0; }
+.creative-default-example { margin-top: 8px; }
 .creative-settings-save { justify-content: space-between; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
