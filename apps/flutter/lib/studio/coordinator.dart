@@ -30,6 +30,7 @@ extension StudioGeneration on StudioController {
     final target = activeId;
     return _atomic(() async {
       _editable(target);
+      if (hasPendingGallery) throw const StudioError('preparing');
       final text = prompt;
       if (text.trim().isEmpty || text.length > 32000) {
         throw const StudioError('prompt');

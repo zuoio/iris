@@ -5,11 +5,15 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
+import '../gallery/catalog.dart';
+import '../gallery/creative.dart';
+import '../gallery/repository.dart';
 import '../library/library.dart';
 import '../providers/providers.dart';
 import 'dimensions.dart';
 
 part 'coordinator.dart';
+part 'gallery_draft.dart';
 part 'messages.dart';
 
 typedef StudioRow = Map<String, dynamic>;
@@ -51,9 +55,10 @@ class StudioController extends ChangeNotifier {
     this.store,
     this.providers,
     this.library, {
+    GalleryRepository? gallery,
     this.protectGeneration,
     this.dispatchNow = _now,
-  }) {
+  }) : gallery = gallery ?? GalleryRepository(library) {
     activeId = _newComposerId();
     store.addListener(_storeChanged);
   }
@@ -72,6 +77,8 @@ class StudioController extends ChangeNotifier {
   final IrisStore store;
   final ProviderService providers;
   final MediaLibrary library;
+  final GalleryRepository gallery;
+  final _preparing = <String>{};
   final Queue<String> _queue = Queue();
   final Set<String> _workers = {};
   final Set<String> _localLocks = {};
@@ -140,6 +147,9 @@ class StudioController extends ChangeNotifier {
 
   List<StoreChange> _retirePicker(StudioRow? ticket) {
     if (ticket == null) return [];
+    if (ticket['category'] != null) {
+      return [const StoreChange.remove('studio', _pickerOwner)];
+    }
     final slot = ticket['slot'] as String, row = store.get('drafts', slot);
     return [
       StoreChange.remove('studio', _pickerOwner),
@@ -176,6 +186,17 @@ class StudioController extends ChangeNotifier {
           final mine = token != null && token == ticket?['token']
               ? ticket
               : null;
+          if (mine != null && mine['category'] != null && refs.length == 1) {
+            await store.batch([
+              ..._retirePicker(mine),
+              gallery.upload(
+                mine,
+                refs.single,
+                files.single.uri.pathSegments.last,
+              ),
+            ]);
+            return;
+          }
           final owner = mine?['owner'] as String?,
               slot = mine?['slot'] as String?;
           final row = slot == null ? null : store.get('drafts', slot);
@@ -488,6 +509,7 @@ class StudioController extends ChangeNotifier {
             'height',
             'mime',
             'mediaId',
+            'galleryId',
           ])
             if (ref.containsKey(key)) key: ref[key],
         },
@@ -511,16 +533,19 @@ class StudioController extends ChangeNotifier {
   Future<void> removeRef(int index) {
     final original = references;
     if (index < 0 || index >= original.length) return Future.value();
-    final path = original[index]['path'];
+    final ref = original[index];
+    bool same(StudioRow row) =>
+        (ref['galleryId'] != null && row['gallerySlot'] == ref['id']) ||
+        (row['id'] == ref['id'] && row['path'] == ref['path']);
     // A second tap can arrive before the first transaction updates the chips.
     return _updateDraft(
       activeId,
       {},
       resolvePatch: () {
         final current = references;
-        final at = index < current.length && current[index]['path'] == path
+        final at = index < current.length && same(current[index])
             ? index
-            : current.indexWhere((r) => r['path'] == path);
+            : current.indexWhere(same);
         if (at >= 0) current.removeAt(at);
         return {'references': current};
       },

@@ -690,6 +690,7 @@ class _StudioPageState extends State<StudioPage> {
     final canSend =
         editable &&
         !picking &&
+        !c.hasPendingGallery &&
         s['model'] != null &&
         text.text.trim().isNotEmpty &&
         text.text.length <= 32000;

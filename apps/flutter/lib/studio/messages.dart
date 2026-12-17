@@ -44,6 +44,10 @@ part of 'controller.dart';
     '参考图不能为空或超过 20 MiB。',
     'A reference must be nonempty and at most 20 MiB.',
   ),
+  'preparing' => (
+    '请等待素材准备完成，失败的图片可重试或移除。',
+    'Wait for materials to load. Retry or remove failed images.',
+  ),
   'refLimit' => ('每次最多使用 4 张参考图。', 'Use at most four references per request.'),
   'prompt' => (
     '提示词不能为空，且不能超过 32,000 个 UTF-16 单元。',

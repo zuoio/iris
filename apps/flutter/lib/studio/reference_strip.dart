@@ -30,25 +30,54 @@ Widget _referenceStrip(_StudioPageState p, {required bool editable}) {
             Stack(
               fit: StackFit.expand,
               children: [
-                Tooltip(
-                  message: p.l('预览参考图 ${i + 1}', 'Preview reference ${i + 1}'),
-                  child: InkWell(
-                    onTap: () => _previewReference(p, refs[i], i),
-                    child: refs[i]['path'] is String
-                        ? _thumb(
-                            p,
-                            refs[i],
-                            p.l('参考图 ${i + 1}', 'Reference ${i + 1}'),
-                            width: _referenceEdge,
-                            height: _referenceEdge,
-                            fit: BoxFit.cover,
+                if (refs[i]['galleryId'] != null)
+                  Align(
+                    alignment: Alignment.bottomLeft,
+                    child: p.c.preparing(refs[i]['id'])
+                        ? Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: SizedBox.square(
+                              dimension: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                semanticsLabel: p.l(
+                                  '准备参考图',
+                                  'Loading reference',
+                                ),
+                              ),
+                            ),
                           )
-                        : Icon(
-                            Icons.broken_image_outlined,
-                            semanticLabel: p.l('图片不可用', 'Image unavailable'),
+                        : TextButton(
+                            onPressed: editable
+                                ? () =>
+                                      p.guard(() => p.c.prepareGallery(refs[i]))
+                                : null,
+                            child: Text(p.l('重试', 'Retry')),
                           ),
+                  )
+                else
+                  Tooltip(
+                    message: p.l(
+                      '预览参考图 ${i + 1}',
+                      'Preview reference ${i + 1}',
+                    ),
+                    child: InkWell(
+                      onTap: () => _previewReference(p, refs[i], i),
+                      child: refs[i]['path'] is String
+                          ? _thumb(
+                              p,
+                              refs[i],
+                              p.l('参考图 ${i + 1}', 'Reference ${i + 1}'),
+                              width: _referenceEdge,
+                              height: _referenceEdge,
+                              fit: BoxFit.cover,
+                            )
+                          : Icon(
+                              Icons.broken_image_outlined,
+                              semanticLabel: p.l('图片不可用', 'Image unavailable'),
+                            ),
+                    ),
                   ),
-                ),
                 if (editable)
                   Positioned(
                     top: 0,
