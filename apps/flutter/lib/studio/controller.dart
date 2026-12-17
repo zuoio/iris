@@ -246,7 +246,14 @@ class StudioController extends ChangeNotifier {
 
   String? notice;
   void _changed() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    if (notice == 'preparing' &&
+        !references.any(
+          (row) => row['galleryId'] != null && !_preparing.contains(row['id']),
+        )) {
+      notice = null;
+    }
+    notifyListeners();
   }
 
   void clearNotice() {

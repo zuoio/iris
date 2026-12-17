@@ -105,6 +105,50 @@ void main() {
     await studio.removeRef(0);
     expect(await original.exists(), isFalse);
   });
+  test(
+    'a late download updates only its original draft across session switches',
+    () async {
+      final incoming = Completer<HttpRequest>();
+      server.listen(incoming.complete);
+      await store.put('sessions', 'history', {
+        'title': 'History',
+        'updatedAt': 1,
+      });
+      await studio.openSession('history');
+      await studio.setPrompt('historical draft');
+      await studio.startGallery({MaterialKind.pose: pose}, 'new draft', null);
+      final token = studio.references.single['id'];
+      final request = await incoming.future.timeout(const Duration(seconds: 3));
+      await studio.openSession('history');
+      request.response.add(bytes);
+      await request.response.close();
+      for (var i = 0; i < 200 && studio.preparing(token); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(studio.prompt, 'historical draft');
+      expect(studio.references, isEmpty);
+      await studio.openSession(null);
+      expect(studio.prompt, 'new draft');
+      expect(studio.references.single['mime'], 'image/png');
+      expect(store.all('items'), isEmpty);
+    },
+  );
+  test(
+    'a failed reference stays individually removable and clears the notice',
+    () async {
+      server.listen((request) {
+        request.response.statusCode = 404;
+        request.response.close();
+      });
+      await studio.startGallery({MaterialKind.pose: pose}, 'edit', null);
+      await settle();
+      expect(studio.notice, 'preparing');
+      await studio.removeRef(0);
+      expect(studio.hasPendingGallery, isFalse);
+      expect(studio.notice, isNull);
+      expect(studio.prompt, 'edit');
+    },
+  );
   test('parallel GETs respect removal, edits, hash failure, restart, retry and cache ownership', () async {
     final requests = <HttpRequest>[];
     final started = Completer<void>();

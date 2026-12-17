@@ -80,7 +80,12 @@ extension StudioGallery on StudioController {
   Future<void> prepareGallery(StudioRow ref) async {
     final token = ref['id'] as String;
     final owner = activeId;
-    if (!_preparing.add(token)) return;
+    if (!references.any(
+          (row) => row['id'] == token && row['galleryId'] != null,
+        ) ||
+        !_preparing.add(token)) {
+      return;
+    }
     _changed();
     StudioRow? acquired;
     try {

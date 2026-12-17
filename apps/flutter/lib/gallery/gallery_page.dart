@@ -321,7 +321,11 @@ class _GalleryPageState extends State<GalleryPage> {
                       search.clear();
                       filters.clear();
                       mine = false;
-                      depth = false;
+                      final previous = selected[k];
+                      depth = previous?.depth ?? false;
+                      if (previous != null && previous.view.isNotEmpty) {
+                        filters['view'] = previous.view;
+                      }
                     }),
                   ),
                 ),
@@ -444,6 +448,7 @@ class _GalleryPageState extends State<GalleryPage> {
         ? group.cover
         : covers[group.cover.group] ?? group.cover;
     final chosen = selected[kind]?.id == item.id;
+    final views = group.variants.where((v) => v.depth == item.depth).toList();
     final theme = Theme.of(context), cs = theme.colorScheme;
     void preview() async {
       final result = await Navigator.push<GalleryItem>(
@@ -464,6 +469,7 @@ class _GalleryPageState extends State<GalleryPage> {
     }
 
     return Card(
+      key: ValueKey(item.id),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -536,6 +542,38 @@ class _GalleryPageState extends State<GalleryPage> {
                     ),
                   ),
                 ),
+                if (views.length > 1)
+                  PopupMenuButton<GalleryItem>(
+                    tooltip: t('切换视角', 'Change view'),
+                    icon: const Icon(Icons.view_carousel_outlined, size: 19),
+                    initialValue: item,
+                    color: cs.surfaceContainer,
+                    onSelected: (next) => setState(() {
+                      covers[item.group] = next;
+                      if (chosen) selected[kind] = next;
+                    }),
+                    itemBuilder: (_) => [
+                      for (final view in views)
+                        PopupMenuItem(
+                          value: view,
+                          child: Row(
+                            spacing: 10,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: SizedBox.square(
+                                  dimension: 36,
+                                  child: _thumbnail(context, repo, view),
+                                ),
+                              ),
+                              Flexible(child: Text(view.view)),
+                              if (view.id == item.id)
+                                Icon(Icons.check, size: 18, color: cs.tertiary),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
                 if (item.local)
                   PopupMenuButton<String>(
                     tooltip: t('管理素材', 'Manage material'),

@@ -84,6 +84,12 @@ void main() {
       await tap(find.widgetWithText(ChoiceChip, '侧面'));
       await tap(find.text(t('选择素材', 'Select')));
       expect(find.textContaining('Lean 侧面'), findsOneWidget);
+      await tap(find.text(t('人物', 'Person')));
+      await tap(find.widgetWithText(ChoiceChip, t('姿势', 'Pose')));
+      expect(find.text(t('已选择', 'Selected')), findsOneWidget);
+      await tap(find.byTooltip(t('切换视角', 'Change view')));
+      await tap(find.text('正面'));
+      expect(find.textContaining('Lean 正面'), findsOneWidget);
       await tap(find.byTooltip(t('画风预设', 'Style presets')));
       await tap(
         find.widgetWithText(
