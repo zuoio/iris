@@ -72,7 +72,7 @@ class GalleryCatalog {
     for (final kind in MaterialKind.values) kind: <String, List<GalleryItem>>{},
   };
   static Future<GalleryCatalog> load() async {
-    final bytes = await rootBundle.load('assets/gallery/catalog.json.gz');
+    final bytes = await rootBundle.load('assets/gallery/catalog.bin');
     return compute(_decode, Uint8List.sublistView(bytes));
   }
 

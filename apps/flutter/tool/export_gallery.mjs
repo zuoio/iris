@@ -13,7 +13,7 @@ if (catalog.status !== 'ready') throw Error('No matching Web catalog');
 const rows = Array.from(catalog.entries.values(), ({original, material, ...group}) => ({
   ...group, ...material, size: original.byte_size, hash: original.sha256,
 }));
-writeFileSync('assets/gallery/catalog.json.gz', gzipSync(JSON.stringify(rows), {level: 9}));
+writeFileSync('assets/gallery/catalog.bin', gzipSync(JSON.stringify(rows), {level: 9}));
 writeFileSync('assets/gallery/defaults.json', JSON.stringify(DEFAULT_CREATIVE_SETTINGS, null, 2) + '\n');
 copyFileSync(resolve(web, 'public/third-party-notices.txt'), 'assets/gallery/notices.txt');
 console.log(`${rows.length} variants, ${new Set(rows.map(row => row.groupId)).size} groups`);

@@ -8,6 +8,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:iris_mobile/core/preferences.dart';
 import 'package:iris_mobile/core/runtime.dart';
 import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/gallery/catalog.dart';
+import 'package:iris_mobile/gallery/repository.dart';
 import 'package:iris_mobile/library/library.dart';
 import 'package:iris_mobile/main.dart';
 import 'package:iris_mobile/providers/providers.dart';
@@ -95,6 +97,8 @@ void main() {
       try {
         await library.recover();
         await studio.initialize();
+        // Android packaging must preserve the catalog key and compressed bytes.
+        expect((await GalleryCatalog.load()).byId, isNotEmpty);
         final provider = await providers.save(
           name: 'Local integration fixture',
           baseUrl: base,
@@ -210,7 +214,16 @@ void main() {
         store = await IrisStore.open(root);
         providers = ProviderService(store, allowLoopbackHttp: true);
         library = MediaLibrary(store, root);
-        studio = StudioController(store, providers, library);
+        // Only render synthetic images on device.
+        studio = StudioController(
+          store,
+          providers,
+          library,
+          gallery: GalleryRepository(
+            library,
+            loadCatalog: () async => GalleryCatalog([]),
+          ),
+        );
         await library.recover();
         await studio.initialize();
         expect(studio.history, hasLength(1));
@@ -257,6 +270,24 @@ void main() {
             'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAwAAAAIAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAMW1kYXQSAAoIGAQrRAQ0GhAyGxTHh4ZlAgggnlAAAABIWtlc1jHEfIpRJVZreA==',
           ),
         );
+        final picker = await studio.beginGalleryPicker(
+          MaterialKind.person,
+          'Fixture',
+          '',
+        );
+        await studio.finishPicker(picker, [library.resolve(other['path'])]);
+        await tester.tap(sidebar);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('nav-gallery')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Select'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+        await until(() => studio.references.isNotEmpty);
+        expect(studio.prompt, contains('图1'));
+        expect(studio.activeId, isNot(sessionId));
+        expect(store.all('batches'), hasLength(2));
         expect(events, hasLength(6));
         expect(failures, isEmpty);
         // Counts and sizes only: no URL, credentials, prompt or image content in output.
