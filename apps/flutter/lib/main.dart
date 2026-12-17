@@ -12,6 +12,8 @@ import 'gallery/gallery_page.dart';
 import 'l10n/strings.dart';
 import 'library/library.dart';
 import 'providers/providers.dart';
+import 'settings/creative_editor.dart';
+import 'settings/directory.dart';
 import 'settings/settings_page.dart';
 import 'studio/studio.dart';
 
@@ -198,8 +200,25 @@ class _ReadyState extends State<_Ready> {
                 GoRoute(
                   path: 'providers',
                   name: 'providers',
-                  builder: (_, _) => ProvidersPage(providers: r.providers),
+                  builder: (ctx, _) => ProvidersPage(
+                    providers: r.providers,
+                    onSection: (section) => ctx.goNamed(section.name),
+                  ),
                 ),
+                for (final section in [
+                  SettingsSection.templates,
+                  SettingsSection.styles,
+                ])
+                  GoRoute(
+                    path: section.name,
+                    name: section.name,
+                    builder: (ctx, _) => CreativeEditor(
+                      key: ValueKey(section),
+                      store: r.store,
+                      section: section,
+                      onSection: (target) => ctx.goNamed(target.name),
+                    ),
+                  ),
               ],
             ),
           ],

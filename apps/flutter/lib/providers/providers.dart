@@ -15,6 +15,7 @@ import '../core/lang.dart';
 import '../core/identity.dart';
 import '../core/media_limits.dart';
 import '../core/store.dart';
+import '../settings/directory.dart';
 
 part 'configuration.dart';
 part 'images.dart';

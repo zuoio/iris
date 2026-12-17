@@ -8,6 +8,7 @@ import '../core/runtime.dart';
 import '../core/identity.dart';
 import '../core/lang.dart';
 import '../l10n/strings.dart';
+import 'directory.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.runtime, this.leading});
@@ -118,6 +119,18 @@ class _SettingsPageState extends State<SettingsPage> {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => context.goNamed('providers'),
                       ),
+                      for (final section in [
+                        SettingsSection.templates,
+                        SettingsSection.styles,
+                      ]) ...[
+                        const Divider(indent: 52),
+                        ListTile(
+                          leading: Icon(section.icon),
+                          title: Text(section.title(context)),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => context.goNamed(section.name),
+                        ),
+                      ],
                     ],
                   ),
                 ),
