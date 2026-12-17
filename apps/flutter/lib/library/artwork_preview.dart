@@ -191,7 +191,7 @@ class _ArtworkPreviewState extends State<_ArtworkPreview> {
                 child: Column(
                   children: [
                     Expanded(
-                      child: _Original(
+                      child: OriginalPreview(
                         key: ValueKey(id),
                         library: widget.library,
                         row: row,
@@ -241,8 +241,8 @@ class _ArtworkPreviewState extends State<_ArtworkPreview> {
   );
 }
 
-class _Original extends StatelessWidget {
-  const _Original({super.key, required this.library, required this.row});
+class OriginalPreview extends StatelessWidget {
+  const OriginalPreview({super.key, required this.library, required this.row});
   final MediaLibrary library;
   final MediaRecord row;
   @override
@@ -376,7 +376,7 @@ Future<void> _details(
                                       title: Text(tr(c, '参考图', 'Reference')),
                                     ),
                                     body: SafeArea(
-                                      child: _Original(
+                                      child: OriginalPreview(
                                         library: library,
                                         row: ref,
                                       ),

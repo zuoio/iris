@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/runtime.dart';
 import 'core/sidebar.dart';
 import 'core/theme.dart';
+import 'gallery/gallery_page.dart';
 import 'l10n/strings.dart';
 import 'library/library.dart';
 import 'providers/providers.dart';
@@ -140,6 +141,7 @@ class _ReadyState extends State<_Ready> {
                 if (index == 1) ctx.goNamed('library');
                 if (index == 2) ctx.goNamed('settings');
                 if (index == 3) ctx.goNamed('generationQueue');
+                if (index == 4) ctx.goNamed('gallery');
               },
               onHistory: (id) {
                 _studioKey.currentState?.closeDrawer();
@@ -159,6 +161,14 @@ class _ReadyState extends State<_Ready> {
                   key: const ValueKey('back-to-studio'),
                   onPressed: () => ctx.pop(),
                 ),
+              ),
+            ),
+            GoRoute(
+              path: 'gallery',
+              name: 'gallery',
+              builder: (ctx, _) => GalleryPage(
+                studio: r.studio,
+                onStudio: () => ctx.go('/studio'),
               ),
             ),
             GoRoute(
