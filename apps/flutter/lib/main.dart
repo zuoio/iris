@@ -17,6 +17,9 @@ import 'studio/studio.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Iris Gallery',
+    ], await rootBundle.loadString('assets/gallery/notices.txt'));
     for (final name in ['instrument-serif', 'manrope', 'noto-serif-sc']) {
       yield LicenseEntryWithLineBreaks([
         name,

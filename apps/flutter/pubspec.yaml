@@ -50,6 +50,7 @@ flutter:
       fonts:
         - asset: assets/type/IrisEditorialHan.ttf
   assets:
+    - assets/gallery/
     - assets/type/manrope-OFL.txt
     - assets/type/instrument-serif-OFL.txt
     - assets/type/noto-serif-sc-OFL.txt
