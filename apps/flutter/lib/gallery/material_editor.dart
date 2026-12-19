@@ -43,70 +43,159 @@ extension _ManageMaterials on _GalleryPageState {
   Future<void> editMaterial([GalleryItem? item]) async {
     var name = item?.name ?? '', description = item?.description ?? '';
     final form = GlobalKey<FormState>();
-    final added = await showDialog<bool>(
+    FocusScope.of(context).unfocus();
+    final added = await showModalBottomSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: Text(
-          item == null ? t('上传素材', 'Add material') : t('编辑素材', 'Edit material'),
-        ),
-        content: Form(
-          key: form,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              if (item == null)
-                Text(
-                  t(
-                    '${_kindName(ctx, kind)} · 仅保存在本机，单张不超过 20 MiB。',
-                    '${_kindName(ctx, kind)} · Stored on this device. Up to 20 MiB.',
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (ctx) {
+        final theme = Theme.of(ctx), cs = theme.colorScheme;
+        void submit() {
+          if (form.currentState!.validate()) Navigator.pop(ctx, true);
+        }
+
+        final action = item == null
+            ? t('选择图片', 'Choose image')
+            : t('保存', 'Save');
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    child: Form(
+                      key: form,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            spacing: 10,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item == null
+                                      ? t('上传素材', 'Add material')
+                                      : t('编辑素材', 'Edit material'),
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: cs.tertiaryContainer,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  child: Text(
+                                    _kindName(ctx, kind),
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          color: cs.tertiary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (item == null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              t(
+                                '仅保存在本机，单张不超过 20 MiB。',
+                                'Stored on this device. Up to 20 MiB per image.',
+                              ),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 22),
+                          TextFormField(
+                            initialValue: name,
+                            maxLength: 60,
+                            textInputAction: TextInputAction.next,
+                            decoration: InputDecoration(
+                              labelText: t('名称', 'Name'),
+                              floatingLabelBehavior:
+                                  FloatingLabelBehavior.always,
+                              hintText: item == null
+                                  ? t('默认使用文件名', 'Defaults to file name')
+                                  : null,
+                              fillColor: cs.surfaceContainerLow,
+                            ),
+                            onChanged: (v) => name = v,
+                            validator: (v) =>
+                                item != null && name.trim().isEmpty
+                                ? t('请输入名称', 'Enter a name')
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            initialValue: description,
+                            maxLength: 600,
+                            minLines: 3,
+                            maxLines: 5,
+                            decoration: InputDecoration(
+                              labelText: t('描述（可选）', 'Description (optional)'),
+                              alignLabelWithHint: true,
+                              floatingLabelBehavior:
+                                  FloatingLabelBehavior.always,
+                              hintText: t('描述这张素材的特点', 'Describe the material'),
+                              fillColor: cs.surfaceContainerLow,
+                            ),
+                            onChanged: (v) => description = v,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  style: Theme.of(ctx).textTheme.bodySmall,
                 ),
-              TextFormField(
-                initialValue: name,
-                maxLength: 60,
-                decoration: InputDecoration(
-                  labelText: t('名称', 'Name'),
-                  hintText: item == null
-                      ? t('默认使用文件名', 'Defaults to file name')
-                      : null,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: Row(
+                    spacing: 12,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: Text(t('取消', 'Cancel')),
+                      ),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
+                          onPressed: submit,
+                          icon: Icon(
+                            item == null
+                                ? Icons.add_photo_alternate_outlined
+                                : Icons.check,
+                            size: 19,
+                          ),
+                          label: Text(action),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                onChanged: (v) => name = v,
-                validator: (v) => item != null && name.trim().isEmpty
-                    ? t('请输入名称', 'Enter a name')
-                    : null,
-              ),
-              TextFormField(
-                initialValue: description,
-                maxLength: 600,
-                minLines: 2,
-                maxLines: 5,
-                decoration: InputDecoration(
-                  labelText: t('描述（可选）', 'Description (optional)'),
-                ),
-                onChanged: (v) => description = v,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(t('取消', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (form.currentState!.validate()) Navigator.pop(ctx, true);
-            },
-            child: Text(
-              item == null ? t('选择图片', 'Choose image') : t('保存', 'Save'),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
     if (added != true || !mounted) return;
     if (item != null) {
