@@ -150,7 +150,7 @@ class _PreviewState extends State<_Preview> {
                           ),
                         ),
                         if (modes.length > 1)
-                          _DepthSwitch(
+                          _PoseMode(
                             value: item.depth,
                             onChanged: (depth) => change(
                               variants

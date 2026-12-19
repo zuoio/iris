@@ -280,6 +280,25 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('nav-gallery')));
         await tester.pumpAndSettle();
+        expect(find.text('Fixture'), findsNothing);
+        final cover = find.byKey(ValueKey(studio.gallery.uploads.single.id));
+        await tester.tap(cover);
+        await tester.pumpAndSettle();
+        expect(find.text('Fixture'), findsOneWidget);
+        expect(find.byTooltip('Delete material'), findsOneWidget);
+        await tester.tap(find.byTooltip('Edit material'));
+        await tester.pumpAndSettle();
+        expect(find.byType(BottomSheet), findsOneWidget);
+        await tester.enterText(
+          find.byType(TextFormField).first,
+          'Updated fixture',
+        );
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        await until(
+          () => studio.gallery.uploads.single.name == 'Updated fixture',
+        );
+        expect(studio.references, isEmpty);
         await tester.tap(find.text('Select'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Next'));

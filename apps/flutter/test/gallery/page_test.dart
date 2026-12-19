@@ -94,8 +94,13 @@ void main() {
           .style
           ?.color;
       expect(textColor(tab), cs.onPrimary);
+      final model = find.text(t('白模', 'Model')),
+          depth = find.text(t('深度', 'Depth'));
+      expect(find.byType(Switch), findsNothing);
+      expect(textColor(model), cs.tertiary);
+      expect(textColor(depth), cs.onSurfaceVariant);
       expect(
-        tester.getCenter(find.byType(Switch)).dy,
+        tester.getCenter(model).dy,
         closeTo(tester.getCenter(find.byType(TextField)).dy, 2),
       );
       expect(
@@ -104,7 +109,9 @@ void main() {
       );
       await tap(find.text('全身单人'));
       expect(textColor(find.text('全身单人')), cs.onPrimary);
-      await tap(find.byType(Switch));
+      await tap(depth);
+      expect(textColor(depth), cs.tertiary);
+      expect(textColor(model), cs.onSurfaceVariant);
       await tap(find.byKey(const ValueKey('正面true')));
       expect(find.text('Lean'), findsOneWidget);
       expect(find.text('Test'), findsOneWidget);
@@ -112,7 +119,10 @@ void main() {
         tester.getTopLeft(find.text('Lean')).dy,
         greaterThan(tester.getCenter(find.byType(Scaffold).last).dy),
       );
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(textColor(depth), cs.tertiary);
+      await tap(model);
+      expect(textColor(model), cs.tertiary);
+      await tap(depth);
       await tap(find.widgetWithText(ChoiceChip, '侧面'));
       await tap(find.text(t('选择素材', 'Select')));
       expect(find.textContaining(' · 侧面 · '), findsOneWidget);
