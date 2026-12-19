@@ -5,18 +5,21 @@ import '../core/identity.dart';
 import '../core/lang.dart';
 import '../core/store.dart';
 import '../gallery/creative.dart';
-import 'directory.dart';
+
+enum CreativeSection {
+  templates(Icons.text_snippet_outlined, '提示词模板', 'Prompt templates'),
+  styles(Icons.palette_outlined, '画风预设', 'Style presets');
+
+  const CreativeSection(this.icon, this.zh, this.en);
+  final IconData icon;
+  final String zh, en;
+  String title(BuildContext context) => tr(context, zh, en);
+}
 
 class CreativeEditor extends StatefulWidget {
-  const CreativeEditor({
-    super.key,
-    required this.store,
-    required this.section,
-    required this.onSection,
-  });
+  const CreativeEditor({super.key, required this.store, required this.section});
   final IrisStore store;
-  final SettingsSection section;
-  final ValueChanged<SettingsSection> onSection;
+  final CreativeSection section;
   @override
   State<CreativeEditor> createState() => _CreativeEditorState();
 }
@@ -30,7 +33,7 @@ class _CreativeEditorState extends State<CreativeEditor> {
   CreativeEntry? original;
   String? confirmation;
   bool loaded = false, failed = false, busy = false, confirming = false;
-  bool get templates => widget.section == SettingsSection.templates;
+  bool get templates => widget.section == CreativeSection.templates;
   List<CreativeEntry> get entries =>
       templates ? config.templates : config.styles;
   bool get dirty =>
@@ -197,36 +200,28 @@ class _CreativeEditorState extends State<CreativeEditor> {
       child: Scaffold(
         appBar: AppBar(
           leading: BackButton(onPressed: back),
-          title: Text(t('设置', 'Settings')),
+          title: Text(widget.section.title(context)),
         ),
         body: SafeArea(
           top: false,
-          child: SettingsDirectory(
-            section: widget.section,
-            onChange: (section) {
-              if (section != widget.section) {
-                leave(() => widget.onSection(section));
-              }
-            },
-            child: failed
-                ? Center(
-                    child: TextButton(
-                      onPressed: () {
-                        setState(() => failed = false);
-                        load();
-                      },
-                      child: Text(t('加载失败，点击重试', 'Could not load. Retry')),
-                    ),
-                  )
-                : !loaded
-                ? const Center(child: CircularProgressIndicator())
-                : Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 680),
-                      child: editor(),
-                    ),
+          child: failed
+              ? Center(
+                  child: TextButton(
+                    onPressed: () {
+                      setState(() => failed = false);
+                      load();
+                    },
+                    child: Text(t('加载失败，点击重试', 'Could not load. Retry')),
                   ),
-          ),
+                )
+              : !loaded
+              ? const Center(child: CircularProgressIndicator())
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 680),
+                    child: editor(),
+                  ),
+                ),
         ),
       ),
     ),

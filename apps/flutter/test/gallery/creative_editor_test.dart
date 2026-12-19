@@ -4,7 +4,6 @@ import 'package:iris_mobile/core/store.dart';
 import 'package:iris_mobile/core/theme.dart';
 import 'package:iris_mobile/gallery/creative.dart';
 import 'package:iris_mobile/settings/creative_editor.dart';
-import 'package:iris_mobile/settings/directory.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -16,106 +15,117 @@ void main() {
   });
   tearDown(() async => store.close());
   for (final en in [false, true]) {
-    testWidgets('save, activate, validate, discard and switch sections ($en)', (
-      tester,
-    ) async {
-      tester.view.physicalSize = Size(en ? 320 : 390, 780);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      String t(String zh, String english) => en ? english : zh;
-      var section = SettingsSection.templates;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: irisTheme(en ? Brightness.dark : Brightness.light),
-          locale: Locale(t('zh', 'en')),
-          supportedLocales: const [Locale('zh'), Locale('en')],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          home: StatefulBuilder(
-            builder: (ctx, update) => CreativeEditor(
-              key: ValueKey(section),
-              store: store,
-              section: section,
-              onSection: (s) => update(() => section = s),
-            ),
+    testWidgets(
+      'save, activate, validate and leave independent editors ($en)',
+      (tester) async {
+        tester.view.physicalSize = Size(en ? 320 : 390, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        String t(String zh, String english) => en ? english : zh;
+        final nav = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: irisTheme(en ? Brightness.dark : Brightness.light),
+            locale: Locale(t('zh', 'en')),
+            supportedLocales: const [Locale('zh'), Locale('en')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            navigatorKey: nav,
+            home: const Scaffold(body: Text('Settings home')),
+            routes: {
+              for (final section in CreativeSection.values)
+                '/${section.name}': (_) =>
+                    CreativeEditor(store: store, section: section),
+            },
           ),
-        ),
-      );
-      Future<void> loaded() async {
-        await tester.runAsync(() => CreativeSettings.load(store));
-        await tester.pumpAndSettle();
-      }
+        );
+        Future<void> loaded() async {
+          await tester.runAsync(() => CreativeSettings.load(store));
+          await tester.pumpAndSettle();
+        }
 
-      await loaded();
-      Future<void> tap(Finder f) async {
-        await tester.ensureVisible(f);
-        await tester.tap(f);
-        await tester.pumpAndSettle();
-      }
+        nav.currentState!.pushNamed('/templates');
+        await tester.pump();
+        await loaded();
+        expect(find.text(t('提示词模板', 'Prompt templates')), findsOneWidget);
+        expect(find.text(t('画风预设', 'Style presets')), findsNothing);
+        Future<void> tap(Finder f) async {
+          await tester.ensureVisible(f);
+          await tester.tap(f);
+          await tester.pumpAndSettle();
+        }
 
-      Finder text(String id) => find.byKey(ValueKey('creative-$id'));
-      await tap(find.text(t('新建', 'New')));
-      expect(
-        tester.widget<TextFormField>(text('text')).controller!.text,
-        contains(r'${pose.instruction}'),
-      );
-      await tester.enterText(text('name'), 'Custom');
-      await tester.enterText(text('text'), r'${pose.other}');
-      await tap(find.text(t('保存并启用', 'Save & activate')));
-      expect(
-        find.textContaining(t('占位符无效', 'Invalid or unclosed')),
-        findsOneWidget,
-      );
-      await tester.enterText(text('text'), r'Pose: $pose.image');
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      await tester.pumpAndSettle();
-      expect(
-        find.text(t('保存并启用', 'Save & activate')).hitTestable(),
-        findsOneWidget,
-      );
-      await tester.runAsync(
-        () => tester.tap(find.text(t('保存并启用', 'Save & activate'))),
-      );
-      await loaded();
-      expect(
-        (await tester.runAsync(() => CreativeSettings.load(store)))!
-            .current
-            .name,
-        'Custom',
-      );
-      tester.view.viewInsets = FakeViewPadding.zero;
-      await tester.pumpAndSettle();
-      await tester.enterText(text('name'), 'Unsaved');
-      await tester.pump();
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await tap(find.text(t('取消', 'Cancel')));
-      expect(
-        tester.widget<TextFormField>(text('name')).controller!.text,
-        'Unsaved',
-      );
-      await tap(find.text(t('画风预设', 'Style presets')));
-      await tester.tap(find.text(t('放弃', 'Discard')));
-      await tester.pump();
-      await loaded();
-      expect(section, SettingsSection.styles);
-      await tester.enterText(text('text'), 'New description');
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      await tap(find.text(t('取消', 'Cancel')));
-      await tester.runAsync(() => tester.tap(text('save')));
-      await loaded();
-      expect(
-        (await tester.runAsync(() => CreativeSettings.load(store)))!
-            .styles
-            .first
-            .text,
-        'New description',
-      );
-      tester.view.physicalSize = const Size(1024, 760);
-      await tester.pumpAndSettle();
-      expect(find.byType(VerticalDivider), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        Finder text(String id) => find.byKey(ValueKey('creative-$id'));
+        await tap(find.text(t('新建', 'New')));
+        expect(
+          tester.widget<TextFormField>(text('text')).controller!.text,
+          contains(r'${pose.instruction}'),
+        );
+        await tester.enterText(text('name'), 'Custom');
+        await tester.enterText(text('text'), r'${pose.other}');
+        await tap(find.text(t('保存并启用', 'Save & activate')));
+        expect(
+          find.textContaining(t('占位符无效', 'Invalid or unclosed')),
+          findsOneWidget,
+        );
+        await tester.enterText(text('text'), r'Pose: $pose.image');
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(t('保存并启用', 'Save & activate')).hitTestable(),
+          findsOneWidget,
+        );
+        await tester.runAsync(
+          () => tester.tap(find.text(t('保存并启用', 'Save & activate'))),
+        );
+        await loaded();
+        expect(
+          (await tester.runAsync(() => CreativeSettings.load(store)))!
+              .current
+              .name,
+          'Custom',
+        );
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pumpAndSettle();
+        await tester.enterText(text('name'), 'Unsaved');
+        await tester.pump();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tap(find.text(t('取消', 'Cancel')));
+        expect(
+          tester.widget<TextFormField>(text('name')).controller!.text,
+          'Unsaved',
+        );
+        await tap(find.byType(BackButton));
+        await tap(find.text(t('放弃', 'Discard')));
+        expect(find.text('Settings home'), findsOneWidget);
+        nav.currentState!.pushNamed('/styles');
+        await tester.pump();
+        await loaded();
+        expect(find.text(t('画风预设', 'Style presets')), findsOneWidget);
+        expect(find.text(t('提示词模板', 'Prompt templates')), findsNothing);
+        await tester.enterText(text('text'), 'New description');
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await tap(find.text(t('取消', 'Cancel')));
+        await tester.runAsync(() => tester.tap(text('save')));
+        await loaded();
+        expect(
+          (await tester.runAsync(() => CreativeSettings.load(store)))!
+              .styles
+              .first
+              .text,
+          'New description',
+        );
+        tester.view.physicalSize = const Size(1024, 760);
+        await tester.pumpAndSettle();
+        expect(find.byType(VerticalDivider), findsNothing);
+        expect(find.text(t('提示词模板', 'Prompt templates')), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Settings home'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 }

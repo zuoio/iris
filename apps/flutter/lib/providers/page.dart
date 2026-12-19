@@ -142,8 +142,7 @@ String providerMessage(BuildContext c, String code) {
 }
 
 class ProvidersPage extends StatelessWidget {
-  const ProvidersPage({super.key, required this.providers, this.onSection});
-  final ValueChanged<SettingsSection>? onSection;
+  const ProvidersPage({super.key, required this.providers});
   final ProviderService providers;
   void _edit(BuildContext c, [ProviderConfig? p]) =>
       Navigator.of(c, rootNavigator: true).push(
@@ -158,124 +157,116 @@ class ProvidersPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(t('设置', 'Settings'))),
       body: SafeArea(
-        child: SettingsDirectory(
-          section: SettingsSection.providers,
-          onChange: onSection,
-          child: ListenableBuilder(
-            listenable: providers.store,
-            builder: (c, _) {
-              final entries = providers.entries;
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                children: [
-                  IrisHeading(
-                    kicker: 'MODEL PROVIDERS',
-                    title: t('模型供应商', 'Model providers'),
-                    detail: t(
-                      '管理图像服务、密钥与可用模型。',
-                      'Manage your endpoints, credentials and models.',
-                    ),
+        child: ListenableBuilder(
+          listenable: providers.store,
+          builder: (c, _) {
+            final entries = providers.entries;
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              children: [
+                IrisHeading(
+                  kicker: 'MODEL PROVIDERS',
+                  title: t('模型供应商', 'Model providers'),
+                  detail: t(
+                    '管理图像服务、密钥与可用模型。',
+                    'Manage your endpoints, credentials and models.',
                   ),
-                  if (onSection != null && entries.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          spacing: 8,
-                          children: [
-                            for (final entry in entries)
-                              ActionChip(
-                                label: Text(entry.name),
-                                onPressed: () => _edit(c, entry),
-                              ),
-                          ],
-                        ),
+                ),
+                if (entries.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          for (final entry in entries)
+                            ActionChip(
+                              label: Text(entry.name),
+                              onPressed: () => _edit(c, entry),
+                            ),
+                        ],
                       ),
                     ),
-                  const SizedBox(height: 18),
-                  PaperPanel(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        IrisEyebrow(t('接入服务', 'CONNECTION')),
-                        const SizedBox(height: 7),
-                        Text(
-                          t(
-                            '填写网页版使用的 HTTPS 地址与模型 ID，再在本机输入密钥。',
-                            'Use the HTTPS address and model ID from your web studio, then enter your key on this device.',
-                          ),
-                          style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                            height: 1.55,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton.icon(
-                          onPressed: entries.length < 20
-                              ? () => _edit(c)
-                              : null,
-                          icon: const Icon(Icons.add, size: 18),
-                          label: Text(t('新增供应商', 'Add provider')),
-                        ),
-                      ],
-                    ),
                   ),
-                  const SizedBox(height: 22),
-                  IrisEyebrow(t('已配置的供应商', 'CONFIGURED PROVIDERS')),
-                  const SizedBox(height: 8),
-                  if (entries.isEmpty)
-                    PaperPanel(
-                      padding: const EdgeInsets.all(18),
-                      child: Text(
+                const SizedBox(height: 18),
+                PaperPanel(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      IrisEyebrow(t('接入服务', 'CONNECTION')),
+                      const SizedBox(height: 7),
+                      Text(
                         t(
-                          '尚未配置模型。先添加一家供应商即可开始创作，无需 Iris 账号。',
-                          'No models configured. Add a provider to start creating; no Iris account needed.',
+                          '填写网页版使用的 HTTPS 地址与模型 ID，再在本机输入密钥。',
+                          'Use the HTTPS address and model ID from your web studio, then enter your key on this device.',
+                        ),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          height: 1.55,
                         ),
                       ),
-                    ),
-                  if (entries.isNotEmpty && entries.every((p) => !p.enabled))
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        t('当前没有已启用的模型。', 'No models are currently enabled.'),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: entries.length < 20 ? () => _edit(c) : null,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: Text(t('新增供应商', 'Add provider')),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                IrisEyebrow(t('已配置的供应商', 'CONFIGURED PROVIDERS')),
+                const SizedBox(height: 8),
+                if (entries.isEmpty)
+                  PaperPanel(
+                    padding: const EdgeInsets.all(18),
+                    child: Text(
+                      t(
+                        '尚未配置模型。先添加一家供应商即可开始创作，无需 Iris 账号。',
+                        'No models configured. Add a provider to start creating; no Iris account needed.',
                       ),
                     ),
-                  for (final p in entries)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      onTap: () => _edit(c, p),
-                      title: Text(p.name),
-                      subtitle: Text(
-                        '${p.models.length} ${t('个模型', 'models')} · ${p.enabled ? t('已启用', 'Enabled') : t('已停用', 'Disabled')}',
-                      ),
-                      trailing: Semantics(
-                        label: '${t('启用', 'Enable')} ${p.name}',
-                        child: Switch(
-                          value: p.enabled,
-                          onChanged: (v) async {
-                            try {
-                              await providers.setEnabled(p.id, v);
-                            } on GenerationFailure catch (e) {
-                              if (c.mounted) {
-                                ScaffoldMessenger.of(c).showSnackBar(
-                                  SnackBar(
-                                    content: Text(providerMessage(c, e.code)),
-                                  ),
-                                );
-                              }
+                  ),
+                if (entries.isNotEmpty && entries.every((p) => !p.enabled))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      t('当前没有已启用的模型。', 'No models are currently enabled.'),
+                    ),
+                  ),
+                for (final p in entries)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    onTap: () => _edit(c, p),
+                    title: Text(p.name),
+                    subtitle: Text(
+                      '${p.models.length} ${t('个模型', 'models')} · ${p.enabled ? t('已启用', 'Enabled') : t('已停用', 'Disabled')}',
+                    ),
+                    trailing: Semantics(
+                      label: '${t('启用', 'Enable')} ${p.name}',
+                      child: Switch(
+                        value: p.enabled,
+                        onChanged: (v) async {
+                          try {
+                            await providers.setEnabled(p.id, v);
+                          } on GenerationFailure catch (e) {
+                            if (c.mounted) {
+                              ScaffoldMessenger.of(c).showSnackBar(
+                                SnackBar(
+                                  content: Text(providerMessage(c, e.code)),
+                                ),
+                              );
                             }
-                          },
-                        ),
+                          }
+                        },
                       ),
                     ),
-                ],
-              );
-            },
-          ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

@@ -13,7 +13,6 @@ import 'l10n/strings.dart';
 import 'library/library.dart';
 import 'providers/providers.dart';
 import 'settings/creative_editor.dart';
-import 'settings/directory.dart';
 import 'settings/settings_page.dart';
 import 'studio/studio.dart';
 
@@ -200,23 +199,16 @@ class _ReadyState extends State<_Ready> {
                 GoRoute(
                   path: 'providers',
                   name: 'providers',
-                  builder: (ctx, _) => ProvidersPage(
-                    providers: r.providers,
-                    onSection: (section) => ctx.goNamed(section.name),
-                  ),
+                  builder: (_, _) => ProvidersPage(providers: r.providers),
                 ),
-                for (final section in [
-                  SettingsSection.templates,
-                  SettingsSection.styles,
-                ])
+                for (final section in CreativeSection.values)
                   GoRoute(
                     path: section.name,
                     name: section.name,
-                    builder: (ctx, _) => CreativeEditor(
+                    builder: (_, _) => CreativeEditor(
                       key: ValueKey(section),
                       store: r.store,
                       section: section,
-                      onSection: (target) => ctx.goNamed(target.name),
                     ),
                   ),
               ],
