@@ -14,7 +14,16 @@ export class IrisDatabase {
     this.sql.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.transaction(() => {
       const version = this.get<{ user_version: number }>("PRAGMA user_version")?.user_version;
-      if (version === undefined || version > 2) throw new Error("Unsupported Iris database schema version");
+      // Gallery versions 3–7 keep the v2 core tables intact. Leave their extra
+      // tables and version untouched; only gallery builds may migrate them.
+      if (version === undefined || version < 0 || version > 7) {
+        throw new Error(`Unsupported Iris database schema version: ${version}. Use a compatible Iris build.`);
+      }
+      if (version > 2 && !this.get(`SELECT 1 FROM sqlite_schema WHERE type = 'table'
+        AND name IN ('gallery_materials', 'gallery_reference_cache', 'creative_settings')
+        GROUP BY type HAVING count(*) = 3`)) {
+        throw new Error("Unsupported Iris database schema version: missing gallery tables");
+      }
       if (version === 0) this.sql.exec(schema);
       if (version < 2) {
         // Keep existing providers on API_TIMEOUT_MS until the user saves an override.

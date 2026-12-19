@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -155,6 +155,22 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   v1.close();
   await start();
   assert.deepEqual((await api("/api/providers", 200)).providers, [a]);
+  await stop();
+  const gallery = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  assert.equal(gallery.prepare("PRAGMA user_version").get().user_version, 2);
+  gallery.exec(`
+    CREATE TABLE gallery_materials (id TEXT PRIMARY KEY REFERENCES image_references(id),
+      category TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL);
+    CREATE TABLE gallery_reference_cache (cacheKey TEXT PRIMARY KEY, referenceId TEXT NOT NULL REFERENCES image_references(id));
+    CREATE TABLE creative_settings (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, config TEXT NOT NULL);
+    INSERT INTO creative_settings VALUES (1, 42, '{"templates":[]}');
+    PRAGMA user_version = 7;
+  `);
+  gallery.prepare("INSERT INTO gallery_materials VALUES (?, 'pose', 'Pose', '')").run(legacyReference.id);
+  gallery.prepare("INSERT INTO gallery_reference_cache VALUES ('sample', ?)").run(legacyReference.id);
+  gallery.close();
+  await start();
+  assert.deepEqual((await api("/api/providers", 200)).providers, [a]);
   const { items: [imported] } = await api("/api/images?favorite=1&q=" + encodeURIComponent("雪中"), 200);
   assert.equal(imported.references[0].id, legacyReference.id);
   assert.equal((await fetch(`${base}${imported.url}`)).status, 200);
@@ -285,4 +301,20 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   await submit("use-default-timeout", timed.id, { prompt: "use-default-timeout" });
   await waitStatus("use-default-timeout", "done");
   assert.ok(!logs.includes(key));
+
+  await stop();
+  const reopened = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  assert.equal(reopened.prepare("PRAGMA user_version").get().user_version, 7);
+  assert.equal(reopened.prepare("SELECT name FROM gallery_materials WHERE id = ?").get(legacyReference.id).name, "Pose");
+  assert.equal(reopened.prepare("SELECT referenceId FROM gallery_reference_cache").get().referenceId, legacyReference.id);
+  assert.deepEqual({ ...reopened.prepare("SELECT revision, config FROM creative_settings").get() },
+    { revision: 42, config: '{"templates":[]}' });
+  reopened.exec("PRAGMA user_version = 8");
+  reopened.close();
+  const future = spawnSync(process.execPath, ["dist-server/index.js"], {
+    env: { ...process.env, HOST: host, PORT: String(port), DATA_DIR: dir, OPENAI_API_KEY: "" },
+    encoding: "utf8", timeout: 3000,
+  });
+  assert.equal(future.status, 1);
+  assert.match(future.stderr, /Unsupported Iris database schema version: 8/);
 });
