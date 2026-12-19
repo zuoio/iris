@@ -50,6 +50,7 @@ void main() {
         expect(find.text(t('画风预设', 'Style presets')), findsNothing);
         Future<void> tap(Finder f) async {
           await tester.ensureVisible(f);
+          await tester.pumpAndSettle();
           await tester.tap(f);
           await tester.pumpAndSettle();
         }
@@ -67,7 +68,24 @@ void main() {
           find.textContaining(t('占位符无效', 'Invalid or unclosed')),
           findsOneWidget,
         );
-        await tester.enterText(text('text'), r'Pose: $pose.image');
+        await tester.enterText(text('text'), 'Pose: xyz.');
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(t('占位符无效', 'Invalid or unclosed')),
+          findsNothing,
+        );
+        final controller = tester
+            .widget<TextFormField>(text('text'))
+            .controller!;
+        controller.selection = const TextSelection(
+          baseOffset: 6,
+          extentOffset: 9,
+        );
+        await tap(text('insert'));
+        expect(find.byType(BottomSheet), findsOneWidget);
+        await tap(find.widgetWithText(ActionChip, r'${pose.image}'));
+        expect(controller.text, r'Pose: ${pose.image}.');
+        expect(controller.selection.baseOffset, controller.text.length - 1);
         tester.view.viewInsets = const FakeViewPadding(bottom: 300);
         await tester.pumpAndSettle();
         expect(
@@ -95,6 +113,13 @@ void main() {
           tester.widget<TextFormField>(text('name')).controller!.text,
           'Unsaved',
         );
+        await tap(text('switch'));
+        await tap(find.text('按参考图创作'));
+        await tap(find.text(t('取消', 'Cancel')));
+        expect(
+          tester.widget<TextFormField>(text('name')).controller!.text,
+          'Unsaved',
+        );
         await tap(find.byType(BackButton));
         await tap(find.text(t('放弃', 'Discard')));
         expect(find.text('Settings home'), findsOneWidget);
@@ -103,7 +128,20 @@ void main() {
         await loaded();
         expect(find.text(t('画风预设', 'Style presets')), findsOneWidget);
         expect(find.text(t('提示词模板', 'Prompt templates')), findsNothing);
+        expect(text('insert'), findsNothing);
+        await tap(text('switch'));
+        await tap(find.text('复古胶片写真'));
+        expect(
+          tester.widget<TextFormField>(text('name')).controller!.text,
+          '复古胶片写真',
+        );
+        await tester.enterText(text('text'), '');
+        await tester.pump();
+        await tap(text('save'));
+        expect(find.text(t('请输入内容', 'Enter text')), findsOneWidget);
         await tester.enterText(text('text'), 'New description');
+        await tester.pumpAndSettle();
+        expect(find.text(t('请输入内容', 'Enter text')), findsNothing);
         await tester.pump();
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
@@ -111,9 +149,8 @@ void main() {
         await tester.runAsync(() => tester.tap(text('save')));
         await loaded();
         expect(
-          (await tester.runAsync(() => CreativeSettings.load(store)))!
-              .styles
-              .first
+          (await tester.runAsync(() => CreativeSettings.load(store)))!.styles
+              .firstWhere((entry) => entry.id == 'film')
               .text,
           'New description',
         );

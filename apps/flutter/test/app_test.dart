@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iris_mobile/core/preferences.dart';
 import 'package:iris_mobile/core/runtime.dart';
 import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/gallery/creative.dart';
 import 'package:iris_mobile/library/library.dart';
 import 'package:iris_mobile/main.dart';
 import 'package:iris_mobile/providers/providers.dart';
@@ -113,6 +114,40 @@ void main() {
       }
     },
   );
+  testWidgets('each creative route opens from and returns to settings', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [runtimeProvider.overrideWith((_) async => runtime)],
+        child: const IrisApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'sidebar-open');
+    await _tapKey(tester, 'nav-settings');
+    for (final (title, other) in [
+      ('Prompt templates', 'Style presets'),
+      ('Style presets', 'Prompt templates'),
+    ]) {
+      await tester.tap(find.text(title));
+      await tester.pump();
+      await tester.runAsync(() => CreativeSettings.load(runtime.store));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.text(title)),
+        findsOneWidget,
+      );
+      expect(find.text(other), findsNothing);
+      expect(find.byType(TabBar), findsNothing);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(_key('creative-text'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text(other), findsOneWidget);
+    }
+  });
   testWidgets('drawer queue shows running, waiting and then the empty state', (
     tester,
   ) async {

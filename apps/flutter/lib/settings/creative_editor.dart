@@ -6,6 +6,8 @@ import '../core/lang.dart';
 import '../core/store.dart';
 import '../gallery/creative.dart';
 
+part 'creative_pickers.dart';
+
 enum CreativeSection {
   templates(Icons.text_snippet_outlined, '提示词模板', 'Prompt templates'),
   styles(Icons.palette_outlined, '画风预设', 'Style presets');
@@ -25,7 +27,10 @@ class CreativeEditor extends StatefulWidget {
 }
 
 class _CreativeEditorState extends State<CreativeEditor> {
-  final name = TextEditingController(), body = TextEditingController();
+  final name = TextEditingController();
+  late final TextEditingController body = templates
+      ? _PromptController()
+      : TextEditingController();
   final form = GlobalKey<FormState>();
   final scroll = ScrollController();
   final bodyFocus = FocusNode();
@@ -200,7 +205,21 @@ class _CreativeEditorState extends State<CreativeEditor> {
       child: Scaffold(
         appBar: AppBar(
           leading: BackButton(onPressed: back),
-          title: Text(widget.section.title(context)),
+          title: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(widget.section.title(context)),
+          ),
+          actions: [
+            if (loaded)
+              TextButton.icon(
+                onPressed: busy || entries.length >= 24 || original == null
+                    ? null
+                    : () => leave(() => select(null)),
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(t('新建', 'New')),
+              ),
+            const SizedBox(width: 8),
+          ],
         ),
         body: SafeArea(
           top: false,
@@ -227,158 +246,316 @@ class _CreativeEditorState extends State<CreativeEditor> {
     ),
   );
 
+  bool get active => templates && original?.id == config.active;
+  bool get canDelete => original != null && (!templates || entries.length > 1);
+
   Widget editor() {
-    final current = original;
-    final canDelete = current != null && (!templates || entries.length > 1);
-    final active = templates && current?.id == config.active;
-    final limit = templates ? 6000 : 1200;
+    final theme = Theme.of(context), cs = theme.colorScheme;
     return Column(
       children: [
         Expanded(
           child: Form(
             key: form,
-            child: ListView(
+            child: SingleChildScrollView(
               controller: scroll,
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: IrisEyebrow(
-                        templates ? t('模板', 'TEMPLATES') : t('画风', 'STYLES'),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: busy || entries.length >= 24
-                          ? null
-                          : () => leave(() => select(null)),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: Text(t('新建', 'New')),
-                    ),
-                  ],
-                ),
-                if (entries.isNotEmpty)
-                  PaperPanel(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          isExpanded: true,
-                          dropdownColor: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainer,
-                          value: current?.id,
-                          hint: Text(t('新建', 'New')),
-                          items: [
-                            for (final entry in entries)
-                              DropdownMenuItem(
-                                value: entry.id,
-                                child: Text(
-                                  '${templates && config.active == entry.id ? '✓  ' : ''}${entry.name}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: busy
-                              ? null
-                              : (id) {
-                                  if (id != null && id != current?.id) {
-                                    leave(
-                                      () => select(
-                                        entries.firstWhere((e) => e.id == id),
-                                      ),
-                                    );
-                                  }
-                                },
-                        ),
-                      ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    templates
+                        ? t(
+                            '从图库进入创作台时，自动填入当前模板。',
+                            'The active template fills new drafts from Materials.',
+                          )
+                        : t(
+                            '在素材图库选择画风，描述会加入本次提示词。',
+                            'Choose a style in Materials to add it to your prompt.',
+                          ),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      height: 1.5,
+                      color: cs.onSurfaceVariant,
                     ),
                   ),
-                const SizedBox(height: 18),
-                TextFormField(
-                  key: const ValueKey('creative-name'),
-                  controller: name,
-                  enabled: !busy,
-                  maxLength: 60,
-                  onChanged: (_) => setState(() {}),
-                  validator: (v) => (v ?? '').trim().isEmpty
-                      ? t('请输入名称', 'Enter a name')
-                      : null,
-                  decoration: InputDecoration(labelText: t('名称', 'Name')),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  key: const ValueKey('creative-text'),
-                  controller: body,
-                  focusNode: bodyFocus,
-                  enabled: !busy,
-                  maxLength: limit,
-                  minLines: templates ? 7 : 4,
-                  maxLines: 14,
-                  onChanged: (_) => setState(() {}),
-                  validator: (v) {
-                    if ((v ?? '').trim().isEmpty) {
-                      return t('请输入内容', 'Enter text');
-                    }
-                    if (templates && !validTemplate(v!)) {
-                      return t(
-                        '占位符无效或未闭合，请参照下方示例。',
-                        'Invalid or unclosed placeholder. See examples below.',
-                      );
-                    }
-                    return null;
-                  },
-                  decoration: InputDecoration(
-                    alignLabelWithHint: true,
-                    errorMaxLines: 3,
-                    labelText: templates
-                        ? t('提示词内容', 'Prompt text')
-                        : t('画风描述', 'Style description'),
-                  ),
-                ),
-                if (templates) placeholders(),
-                if (canDelete)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: busy ? null : () => persist(remove: true),
-                      style: TextButton.styleFrom(
-                        foregroundColor: Theme.of(context).colorScheme.error,
-                      ),
-                      icon: const Icon(Icons.delete_outline),
-                      label: Text(
-                        templates
-                            ? t('删除模板', 'Delete template')
-                            : t('删除画风', 'Delete style'),
-                      ),
-                    ),
-                  ),
-              ],
+                  const SizedBox(height: 18),
+                  namePanel(),
+                  const SizedBox(height: 14),
+                  contentPanel(),
+                ],
+              ),
             ),
           ),
         ),
+        actionBar(),
+      ],
+    );
+  }
+
+  InputDecoration editorDecoration(String hint, {bool title = false}) =>
+      InputDecoration(
+        hintText: hint,
+        hintMaxLines: title ? 1 : 3,
+        errorMaxLines: 3,
+        counterText: '',
+        isDense: true,
+        filled: false,
+        contentPadding: title
+            ? const EdgeInsets.only(top: 7, bottom: 4)
+            : EdgeInsets.zero,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+      );
+
+  Widget namePanel() {
+    final theme = Theme.of(context), cs = theme.colorScheme;
+    final label = templates
+        ? t('模板名称', 'Template name')
+        : t('画风名称', 'Style name');
+    return PaperPanel(
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  spacing: 6,
+                  children: [
+                    Icon(widget.section.icon, size: 16, color: cs.tertiary),
+                    Flexible(
+                      child: Text(
+                        label,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Semantics(
+                  label: label,
+                  child: TextFormField(
+                    key: const ValueKey('creative-name'),
+                    controller: name,
+                    autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+                    enabled: !busy,
+                    maxLength: 60,
+                    textInputAction: TextInputAction.next,
+                    onFieldSubmitted: (_) => bodyFocus.requestFocus(),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      height: 1.3,
+                    ),
+                    onChanged: changed,
+                    validator: (v) => (v ?? '').trim().isEmpty
+                        ? t('请输入名称', 'Enter a name')
+                        : null,
+                    decoration: editorDecoration(
+                      t('输入名称', 'Enter a name'),
+                      title: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (entries.length > 1 ||
+              (original == null && entries.isNotEmpty)) ...[
+            const SizedBox(width: 8),
+            TextButton.icon(
+              key: const ValueKey('creative-switch'),
+              onPressed: busy ? null : choose,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                backgroundColor: cs.surfaceContainerHigh,
+                minimumSize: const Size(0, 36),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(Icons.expand_more, size: 17),
+              label: Text(t('切换', 'Switch')),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void changed(String _) => setState(() => confirmation = null);
+
+  Widget contentPanel() {
+    final theme = Theme.of(context), cs = theme.colorScheme;
+    final label = templates
+        ? t('提示词内容', 'Prompt text')
+        : t('画风描述', 'Style description');
+    final limit = templates ? 6000 : 1200;
+    return PaperPanel(
+      raised: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                spacing: 6,
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (templates)
+                    TextButton.icon(
+                      key: const ValueKey('creative-insert'),
+                      onPressed: busy ? null : insertPlaceholder,
+                      style: TextButton.styleFrom(
+                        foregroundColor: cs.tertiary,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        textStyle: theme.textTheme.labelMedium,
+                      ),
+                      icon: const Icon(Icons.data_object, size: 17),
+                      label: Text(t('插入占位符', 'Insert field')),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: Semantics(
+              label: label,
+              child: TextFormField(
+                key: const ValueKey('creative-text'),
+                controller: body,
+                autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+                focusNode: bodyFocus,
+                enabled: !busy,
+                maxLength: limit,
+                minLines: templates ? 9 : 6,
+                maxLines: 22,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontSize: 15,
+                  height: 1.65,
+                ),
+                onChanged: changed,
+                validator: (v) {
+                  if ((v ?? '').trim().isEmpty) return t('请输入内容', 'Enter text');
+                  if (templates && !validTemplate(v!)) {
+                    return t(
+                      '占位符无效或未闭合，请查看「插入占位符」。',
+                      'Invalid or unclosed placeholder. See Insert field.',
+                    );
+                  }
+                  return null;
+                },
+                decoration: editorDecoration(
+                  templates
+                      ? t('写下创作要求…', 'Describe the image…')
+                      : t(
+                          '描述色调、光线、质感和画面风格…',
+                          'Describe the colors, lighting, texture and mood…',
+                        ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            child: Row(
+              children: [
+                if (active) ...[
+                  Icon(
+                    Icons.check_circle_outline,
+                    size: 16,
+                    color: cs.tertiary,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      t('当前模板', 'Active template'),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: cs.tertiary,
+                      ),
+                    ),
+                  ),
+                ] else
+                  const Spacer(),
+                Text(
+                  '${body.text.length} / $limit',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget actionBar() {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      children: [
         const Divider(),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: OverflowBar(
-            spacing: 8,
-            alignment: MainAxisAlignment.end,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: Row(
+            spacing: 10,
             children: [
+              if (canDelete)
+                IconButton(
+                  tooltip: templates
+                      ? t('删除模板', 'Delete template')
+                      : t('删除画风', 'Delete style'),
+                  onPressed: busy ? null : () => persist(remove: true),
+                  color: cs.onSurfaceVariant,
+                  icon: const Icon(Icons.delete_outline),
+                ),
               if (templates && !active)
                 OutlinedButton(
-                  onPressed: busy ? null : () => persist(activate: true),
-                  child: Text(t('保存并启用', 'Save & activate')),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: busy || !dirty ? null : () => persist(),
+                  child: Text(confirmation ?? t('保存', 'Save')),
                 ),
-              if (active) Text(t('当前模板', 'Active template')),
-              FilledButton(
-                key: const ValueKey('creative-save'),
-                onPressed: busy || !dirty ? null : () => persist(),
-                child: Text(
-                  !dirty && confirmation != null
-                      ? confirmation!
-                      : t('保存', 'Save'),
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('creative-save'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: busy
+                      ? null
+                      : templates && !active
+                      ? () => persist(activate: true)
+                      : dirty
+                      ? () => persist()
+                      : null,
+                  child: Text(
+                    templates && !active
+                        ? t('保存并启用', 'Save & activate')
+                        : confirmation ?? t('保存', 'Save'),
+                  ),
                 ),
               ),
             ],
@@ -388,72 +565,96 @@ class _CreativeEditorState extends State<CreativeEditor> {
     );
   }
 
-  Widget placeholders() => PaperPanel(
-    child: ExpansionTile(
-      title: Text(t('可用占位符', 'Placeholders')),
-      childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          t(
-            '点击插入到光标位置。未选项留空，固定文字和数量请在创作台调整。',
-            'Tap to insert. Missing values are blank. Adjust fixed wording and counts in Studio.',
+  Future<void> choose() async {
+    FocusScope.of(context).unfocus();
+    final picked = await showModalBottomSheet<CreativeEntry>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 600),
+      builder: (ctx) => _EntryPicker(
+        title: templates
+            ? t('切换模板', 'Choose template')
+            : t('切换画风', 'Choose style'),
+        entries: entries,
+        selected: original,
+        activeId: templates ? config.active : null,
+      ),
+    );
+    if (mounted && picked != null && picked != original) {
+      await leave(() => select(picked));
+    }
+  }
+
+  Future<void> insertPlaceholder() async {
+    final selection = body.selection;
+    FocusScope.of(context).unfocus();
+    final token = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 600),
+      builder: (_) => const _PlaceholderPicker(),
+    );
+    if (!mounted || token == null) return;
+    final start = selection.isValid ? selection.start : body.text.length;
+    final end = selection.isValid ? selection.end : start;
+    final updated = body.text.replaceRange(start, end, token);
+    if (updated.length > 6000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            t(
+              '内容超出上限，请缩短后再插入。',
+              'Shorten the prompt before inserting a field.',
+            ),
           ),
         ),
-        const SizedBox(height: 10),
-        SelectableText(
-          t(
-            r'姿势：按照${pose.image}摆姿势（${pose.instruction}）。',
-            r'Pose: follow ${pose.image} (${pose.instruction}).',
-          ),
-        ),
-        Text(
-          t('→ 姿势：按照图2摆姿势（前倾・手扶膝 · 正面）。', '→ Pose: follow 图2 (前倾・手扶膝 · 正面).'),
-          style: TextStyle(color: Theme.of(context).colorScheme.tertiary),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          children: [
-            for (final group in templateFields.entries)
-              for (final key in group.value)
-                Builder(
-                  builder: (ctx) {
-                    final token = '\${${group.key}.$key}';
-                    return ActionChip(
-                      label: Text(token),
-                      onPressed: busy
-                          ? null
-                          : () {
-                              final selection = body.selection;
-                              final start = selection.isValid
-                                  ? selection.start
-                                  : body.text.length;
-                              final end = selection.isValid
-                                  ? selection.end
-                                  : start;
-                              final updated = body.text.replaceRange(
-                                start,
-                                end,
-                                token,
-                              );
-                              if (updated.length > 6000) return;
-                              setState(
-                                () => body.value = TextEditingValue(
-                                  text: updated,
-                                  selection: TextSelection.collapsed(
-                                    offset: start + token.length,
-                                  ),
-                                ),
-                              );
-                              bodyFocus.requestFocus();
-                            },
-                    );
-                  },
-                ),
-          ],
-        ),
-      ],
-    ),
-  );
+      );
+      return;
+    }
+    body.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + token.length),
+    );
+    changed(updated);
+    bodyFocus.requestFocus();
+  }
+}
+
+class _PromptController extends TextEditingController {
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    // Let the platform manage composition underlines during IME input.
+    if (withComposing &&
+        value.isComposingRangeValid &&
+        !value.composing.isCollapsed) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    final accent = style?.copyWith(
+      color: Theme.of(context).colorScheme.tertiary,
+      fontWeight: FontWeight.w600,
+    );
+    final spans = <TextSpan>[];
+    var start = 0;
+    for (final token in templateTokens(text)) {
+      if (token.start > start) {
+        spans.add(TextSpan(text: text.substring(start, token.start)));
+      }
+      spans.add(TextSpan(text: token[0], style: accent));
+      start = token.end;
+    }
+    spans.add(TextSpan(text: text.substring(start)));
+    return TextSpan(style: style, children: spans);
+  }
 }

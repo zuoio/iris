@@ -74,10 +74,11 @@ const templateFields = {
 final _token = RegExp(
   r'\$\{([^{}]*)\}|\$((?:person|pose|costume|style|recipe)(?:\.[A-Za-z_][A-Za-z_0-9]*)+)',
 );
+Iterable<RegExpMatch> templateTokens(String body) => _token.allMatches(body);
 String _key(Match m) => (m[1] ?? m[2]!).trim();
 bool validTemplate(String body) =>
     !body.replaceAll(_token, '').contains(r'${') &&
-    _token.allMatches(body).every((m) {
+    templateTokens(body).every((m) {
       final path = _key(m).split('.');
       return path.length == 2 &&
           (templateFields[path.first]?.contains(path.last) ?? false);
@@ -115,7 +116,7 @@ String galleryPrompt(
   }
   var result = body.replaceAllMapped(_token, (m) => fields[_key(m)] ?? '');
   if (style != null &&
-      !_token.allMatches(body).any((m) => _key(m).startsWith('style.'))) {
+      !templateTokens(body).any((m) => _key(m).startsWith('style.'))) {
     final text = style.text.trim();
     final sentence = RegExp(r'[。！？.!?]$').hasMatch(text)
         ? text
