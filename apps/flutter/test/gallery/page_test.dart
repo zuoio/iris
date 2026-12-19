@@ -37,6 +37,8 @@ void main() {
             'poseImage': depth ? 'depth' : 'model',
             'facets': {
               'view': [view],
+              'system': ['全身单人'],
+              'classification': ['站姿'],
             },
             'thumbnailUrl': 'https://example.invalid/thumb.png',
           }),
@@ -79,17 +81,48 @@ void main() {
       }
 
       await tap(find.text(t('姿势', 'Pose')));
-      await tap(find.text('Lean'));
-      await tap(find.text(t('深度', 'Depth')));
+      expect(find.text('Lean'), findsNothing);
+      expect(find.text('Test'), findsNothing);
+      expect(find.byTooltip(t('切换视角', 'Change view')), findsNothing);
+      final tab = find.text(t('姿势', 'Pose'));
+      final cs = Theme.of(tester.element(tab)).colorScheme;
+      Color? textColor(Finder finder) => tester
+          .widget<RichText>(
+            find.descendant(of: finder, matching: find.byType(RichText)),
+          )
+          .text
+          .style
+          ?.color;
+      expect(textColor(tab), cs.onPrimary);
+      expect(
+        tester.getCenter(find.byType(Switch)).dy,
+        closeTo(tester.getCenter(find.byType(TextField)).dy, 2),
+      );
+      expect(
+        tester.getCenter(find.text('全身单人')).dy,
+        greaterThan(tester.getCenter(find.text('正面')).dy),
+      );
+      await tap(find.text('全身单人'));
+      expect(textColor(find.text('全身单人')), cs.onPrimary);
+      await tap(find.byType(Switch));
+      await tap(find.byKey(const ValueKey('正面true')));
+      expect(find.text('Lean'), findsOneWidget);
+      expect(find.text('Test'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Lean')).dy,
+        greaterThan(tester.getCenter(find.byType(Scaffold).last).dy),
+      );
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
       await tap(find.widgetWithText(ChoiceChip, '侧面'));
       await tap(find.text(t('选择素材', 'Select')));
-      expect(find.textContaining('Lean 侧面'), findsOneWidget);
+      expect(find.textContaining(' · 侧面 · '), findsOneWidget);
       await tap(find.text(t('人物', 'Person')));
-      await tap(find.widgetWithText(ChoiceChip, t('姿势', 'Pose')));
+      await tap(find.text(t('姿势', 'Pose')));
       expect(find.text(t('已选择', 'Selected')), findsOneWidget);
-      await tap(find.byTooltip(t('切换视角', 'Change view')));
-      await tap(find.text('正面'));
-      expect(find.textContaining('Lean 正面'), findsOneWidget);
+      expect(textColor(find.text(t('已选择', 'Selected'))), cs.onPrimary);
+      await tap(find.byTooltip(t('视角', 'View')));
+      await tap(find.widgetWithText(CheckedPopupMenuItem<String>, '正面'));
+      expect(find.textContaining(' · 正面 · '), findsOneWidget);
       await tap(find.byTooltip(t('画风预设', 'Style presets')));
       await tap(
         find.widgetWithText(

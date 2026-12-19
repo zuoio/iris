@@ -12,6 +12,7 @@ import 'catalog.dart';
 import 'creative.dart';
 import 'repository.dart';
 
+part 'gallery_controls.dart';
 part 'material_preview.dart';
 part 'material_editor.dart';
 
@@ -36,7 +37,6 @@ class _GalleryPageState extends State<GalleryPage> {
   MaterialKind kind = MaterialKind.person;
   final selected = <MaterialKind, GalleryItem>{};
   final filters = <String, String>{};
-  final covers = <String, GalleryItem>{};
   GalleryCatalog? catalog;
   CreativeSettings? settings;
   CreativeEntry? style;
@@ -79,7 +79,6 @@ class _GalleryPageState extends State<GalleryPage> {
     setState(() {
       change();
       page = 0;
-      covers.clear();
     });
     if (scroll.hasClients) scroll.jumpTo(0);
   }
@@ -181,7 +180,7 @@ class _GalleryPageState extends State<GalleryPage> {
           controller: scroll,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
-            SliverToBoxAdapter(child: controls(groups.length)),
+            SliverToBoxAdapter(child: controls()),
             if (catalog == null && !failed && !mine)
               const SliverToBoxAdapter(child: LinearProgressIndicator()),
             if (failed)
@@ -231,8 +230,8 @@ class _GalleryPageState extends State<GalleryPage> {
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: columns,
                       crossAxisSpacing: 12,
-                      mainAxisSpacing: 14,
-                      mainAxisExtent: width * 1.18 + 76,
+                      mainAxisSpacing: 12,
+                      mainAxisExtent: width * 1.28,
                     ),
                     itemCount: visible.length,
                     itemBuilder: (ctx, i) => card(visible[i]),
@@ -279,179 +278,12 @@ class _GalleryPageState extends State<GalleryPage> {
     );
   }
 
-  Widget controls(int count) {
-    final labels = {
-      'section': t('人像分区', 'Section'),
-      'hairLength': t('发长', 'Hair length'),
-      'hairStyle': t('发型', 'Hairstyle'),
-      'system': t('姿势体系', 'System'),
-      'classification': t('分类', 'Category'),
-      'view': t('视角', 'View'),
-      'collection': t('服饰来源', 'Collection'),
-      'tag': t('标签', 'Tag'),
-    };
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
-        children: [
-          Row(
-            spacing: 6,
-            children: [
-              for (final k in MaterialKind.values)
-                Expanded(
-                  child: ChoiceChip(
-                    showCheckmark: false,
-                    selected: k == kind,
-                    label: Center(
-                      child: Text(_kindName(context, k), maxLines: 1),
-                    ),
-                    avatar: selected.containsKey(k)
-                        ? Icon(
-                            Icons.check,
-                            size: 16,
-                            color: k == kind
-                                ? Theme.of(context).colorScheme.surface
-                                : Theme.of(context).colorScheme.tertiary,
-                          )
-                        : null,
-                    onSelected: (_) => filter(() {
-                      kind = k;
-                      search.clear();
-                      filters.clear();
-                      mine = false;
-                      final previous = selected[k];
-                      depth = previous?.depth ?? false;
-                      if (previous != null && previous.view.isNotEmpty) {
-                        filters['view'] = previous.view;
-                      }
-                    }),
-                  ),
-                ),
-            ],
-          ),
-          TextField(
-            controller: search,
-            textInputAction: TextInputAction.search,
-            onChanged: (_) => filter(() {}),
-            decoration: InputDecoration(
-              isDense: true,
-              prefixIcon: const Icon(Icons.search, size: 20),
-              hintText: t('搜索素材', 'Search materials'),
-              suffixIcon: search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: t('清除搜索', 'Clear search'),
-                      onPressed: () => filter(search.clear),
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 8,
-              children: [
-                FilterChip(
-                  label: Text(t('我的素材', 'My materials')),
-                  selected: mine,
-                  onSelected: (v) => filter(() {
-                    mine = v;
-                    filters.clear();
-                  }),
-                ),
-                if (kind == MaterialKind.pose)
-                  for (final mode in [false, true])
-                    ChoiceChip(
-                      label: Text(mode ? t('深度', 'Depth') : t('白模', 'Model')),
-                      selected: depth == mode && !mine,
-                      onSelected: (_) => filter(() {
-                        depth = mode;
-                        mine = false;
-                        filters.remove('view');
-                      }),
-                    ),
-                for (final field in kind.filters)
-                  if (catalog != null)
-                    Builder(
-                      builder: (ctx) {
-                        final active =
-                            filters[field] ??
-                            (kind == MaterialKind.pose && field == 'view'
-                                ? '正面'
-                                : null);
-                        return PopupMenuButton<String>(
-                          tooltip: labels[field],
-                          color: Theme.of(ctx).colorScheme.surfaceContainer,
-                          initialValue: active,
-                          onSelected: (v) => filter(() {
-                            mine = false;
-                            if (v.isEmpty) {
-                              filters.remove(field);
-                            } else {
-                              filters[field] = v;
-                            }
-                          }),
-                          itemBuilder: (_) => [
-                            if (kind != MaterialKind.pose || field != 'view')
-                              CheckedPopupMenuItem(
-                                value: '',
-                                checked: active == null,
-                                child: Text(t('全部', 'All')),
-                              ),
-                            for (final v in catalog!.options(
-                              kind,
-                              field,
-                              depth,
-                            ))
-                              CheckedPopupMenuItem(
-                                value: v,
-                                checked: v == active,
-                                child: Text(v),
-                              ),
-                          ],
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 12,
-                              horizontal: 4,
-                            ),
-                            child: Row(
-                              children: [
-                                Text(
-                                  active ?? labels[field]!,
-                                  style: Theme.of(ctx).textTheme.labelMedium,
-                                ),
-                                const Icon(Icons.expand_more, size: 16),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-              ],
-            ),
-          ),
-          Text(
-            t('$count 组素材 · 每类可选一张', '$count groups · One per category'),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget card(GalleryGroup group) {
-    final item = group.cover.local
-        ? group.cover
-        : covers[group.cover.group] ?? group.cover;
+    final item = group.cover;
     final chosen = selected[kind]?.id == item.id;
-    final views = group.variants.where((v) => v.depth == item.depth).toList();
     final theme = Theme.of(context), cs = theme.colorScheme;
     void preview() async {
-      final result = await Navigator.push<GalleryItem>(
+      final result = await Navigator.push<_PreviewResult>(
         context,
         MaterialPageRoute(
           builder: (_) => _Preview(
@@ -462,138 +294,55 @@ class _GalleryPageState extends State<GalleryPage> {
           ),
         ),
       );
-      if (result != null && mounted) {
-        covers[item.group] = result;
-        toggle(result);
+      if (result == null || !mounted) return;
+      switch (result.action) {
+        case _PreviewAction.select:
+          if (item.id != result.item.id) {
+            depth = result.item.depth;
+            if (result.item.view.isNotEmpty) filters['view'] = result.item.view;
+            page = 0;
+            if (scroll.hasClients) scroll.jumpTo(0);
+          }
+          toggle(result.item);
+        case _PreviewAction.edit:
+          await guard(() => editMaterial(result.item));
+        case _PreviewAction.remove:
+          await guard(() => deleteMaterial(result.item));
       }
     }
 
     return Card(
       key: ValueKey(item.id),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Semantics(
-                  button: true,
-                  label: t('预览 ${item.name}', 'Preview ${item.name}'),
-                  child: InkWell(
-                    onTap: preview,
-                    child: _thumbnail(context, repo, item),
-                  ),
-                ),
-                Positioned(
-                  left: 6,
-                  bottom: 2,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: chosen
-                          ? cs.tertiary
-                          : cs.surfaceContainer,
-                      foregroundColor: chosen ? cs.onTertiary : cs.onSurface,
-                      minimumSize: const Size(44, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 9),
-                      textStyle: theme.textTheme.labelSmall,
-                    ),
-                    onPressed: busy ? null : () => toggle(item),
-                    icon: Icon(chosen ? Icons.check : Icons.add, size: 15),
-                    label: Text(
-                      chosen ? t('已选择', 'Selected') : t('选择素材', 'Select'),
-                    ),
-                  ),
-                ),
-              ],
+          Semantics(
+            button: true,
+            label: t('预览 ${item.name}', 'Preview ${item.name}'),
+            child: InkWell(
+              onTap: busy ? null : preview,
+              child: _thumbnail(context, repo, item),
             ),
           ),
-          SizedBox(
-            height: 76,
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: preview,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.title,
-                            style: theme.textTheme.labelLarge,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (item.description.isNotEmpty)
-                            Text(
-                              item.description,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
+          Positioned(
+            left: 8,
+            bottom: 2,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: chosen ? cs.primary : cs.surfaceContainer,
+                foregroundColor: chosen ? cs.onPrimary : cs.onSurface,
+                minimumSize: const Size(44, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                if (views.length > 1)
-                  PopupMenuButton<GalleryItem>(
-                    tooltip: t('切换视角', 'Change view'),
-                    icon: const Icon(Icons.view_carousel_outlined, size: 19),
-                    initialValue: item,
-                    color: cs.surfaceContainer,
-                    onSelected: (next) => setState(() {
-                      covers[item.group] = next;
-                      if (chosen) selected[kind] = next;
-                    }),
-                    itemBuilder: (_) => [
-                      for (final view in views)
-                        PopupMenuItem(
-                          value: view,
-                          child: Row(
-                            spacing: 10,
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: SizedBox.square(
-                                  dimension: 36,
-                                  child: _thumbnail(context, repo, view),
-                                ),
-                              ),
-                              Flexible(child: Text(view.view)),
-                              if (view.id == item.id)
-                                Icon(Icons.check, size: 18, color: cs.tertiary),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                if (item.local)
-                  PopupMenuButton<String>(
-                    tooltip: t('管理素材', 'Manage material'),
-                    onSelected: (v) => guard(
-                      () => v == 'edit'
-                          ? editMaterial(item)
-                          : deleteMaterial(item),
-                    ),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'edit',
-                        child: Text(t('编辑', 'Edit')),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text(t('删除', 'Delete')),
-                      ),
-                    ],
-                  ),
-              ],
+                textStyle: theme.textTheme.labelMedium,
+              ),
+              onPressed: busy ? null : () => toggle(item),
+              icon: Icon(chosen ? Icons.check : Icons.add, size: 16),
+              label: Text(chosen ? t('已选择', 'Selected') : t('选择素材', 'Select')),
             ),
           ),
         ],
@@ -623,8 +372,20 @@ class _GalleryPageState extends State<GalleryPage> {
                       for (final k in MaterialKind.values)
                         if (selected[k] case final item?)
                           InputChip(
+                            tooltip: item.name,
+                            avatar: ClipRRect(
+                              borderRadius: BorderRadius.circular(5),
+                              child: SizedBox.square(
+                                dimension: 24,
+                                child: _thumbnail(context, repo, item),
+                              ),
+                            ),
                             label: Text(
-                              '${_kindName(context, k)} · ${item.name}${item.depth ? t(' · 深度', ' · Depth') : ''}',
+                              [
+                                _kindName(context, k),
+                                if (item.view.isNotEmpty) item.view,
+                                if (item.depth) t('深度', 'Depth'),
+                              ].join(' · '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),

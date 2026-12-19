@@ -26,6 +26,10 @@ Widget _thumbnail(BuildContext ctx, GalleryRepository repo, GalleryItem item) {
   );
 }
 
+enum _PreviewAction { select, edit, remove }
+
+typedef _PreviewResult = ({GalleryItem item, _PreviewAction action});
+
 class _Preview extends StatefulWidget {
   const _Preview({
     required this.repo,
@@ -72,8 +76,26 @@ class _PreviewState extends State<_Preview> {
     final modes = variants.map((v) => v.depth).toSet();
     final views = variants.where((v) => v.depth == item.depth);
     final theme = Theme.of(context), cs = theme.colorScheme;
+    void finish(_PreviewAction action) =>
+        Navigator.pop(context, (item: item, action: action));
     return Scaffold(
-      appBar: AppBar(title: Text(item.title)),
+      appBar: AppBar(
+        title: Text(t('素材详情', 'Material details')),
+        actions: [
+          if (item.local) ...[
+            IconButton(
+              tooltip: t('编辑素材', 'Edit material'),
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => finish(_PreviewAction.edit),
+            ),
+            IconButton(
+              tooltip: t('删除素材', 'Delete material'),
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => finish(_PreviewAction.remove),
+            ),
+          ],
+        ],
+      ),
       body: SafeArea(
         top: false,
         child: Column(
@@ -105,6 +127,7 @@ class _PreviewState extends State<_Preview> {
                 },
               ),
             ),
+            const Divider(),
             ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * .42,
@@ -115,30 +138,39 @@ class _PreviewState extends State<_Preview> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8,
                   children: [
-                    if (modes.length > 1)
-                      Row(
-                        spacing: 8,
-                        children: [
-                          for (final depth in [false, true])
-                            ChoiceChip(
-                              label: Text(
-                                depth ? t('深度', 'Depth') : t('白模', 'Model'),
-                              ),
-                              selected: item.depth == depth,
-                              onSelected: (_) => change(
-                                variants
-                                        .where(
-                                          (v) =>
-                                              v.view == item.view &&
-                                              v.depth == depth,
-                                        )
-                                        .firstOrNull ??
-                                    variants.firstWhere(
-                                      (v) => v.depth == depth,
-                                    ),
-                              ),
+                    Row(
+                      spacing: 8,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.title,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
-                        ],
+                          ),
+                        ),
+                        if (modes.length > 1)
+                          _DepthSwitch(
+                            value: item.depth,
+                            onChanged: (depth) => change(
+                              variants
+                                      .where(
+                                        (v) =>
+                                            v.view == item.view &&
+                                            v.depth == depth,
+                                      )
+                                      .firstOrNull ??
+                                  variants.firstWhere((v) => v.depth == depth),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (item.description.isNotEmpty)
+                      Text(
+                        item.description,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                     if (views.length > 1)
                       SingleChildScrollView(
@@ -163,21 +195,21 @@ class _PreviewState extends State<_Preview> {
                           ],
                         ),
                       ),
-                    if (item.description.isNotEmpty)
-                      Text(
-                        item.description,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    FilledButton.icon(
-                      onPressed: () => Navigator.pop(context, item),
-                      icon: Icon(active ? Icons.remove : Icons.add),
-                      label: Text(
-                        active ? t('取消选择', 'Deselect') : t('选择素材', 'Select'),
-                      ),
-                    ),
                   ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: () => finish(_PreviewAction.select),
+                  icon: Icon(active ? Icons.remove : Icons.add),
+                  label: Text(
+                    active ? t('取消选择', 'Deselect') : t('选择素材', 'Select'),
+                  ),
                 ),
               ),
             ),
