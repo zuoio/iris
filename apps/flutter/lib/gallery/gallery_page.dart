@@ -438,6 +438,13 @@ class _GalleryPageState extends State<GalleryPage> {
                         if (selected[k] case final item?)
                           InputChip(
                             tooltip: item.name,
+                            labelPadding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 7,
+                            ),
                             avatar: ClipRRect(
                               borderRadius: BorderRadius.circular(5),
                               child: SizedBox.square(

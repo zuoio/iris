@@ -5,9 +5,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/gallery/catalog.dart';
 import 'package:iris_mobile/providers/providers.dart';
 import 'package:iris_mobile/library/library.dart';
 import 'package:iris_mobile/studio/studio.dart';
+
+import '../library/generated_image.dart';
 
 // Inject a transaction failure at the store boundary, not in the transport.
 class _FaultStore extends ChangeNotifier implements IrisStore {
@@ -538,6 +541,37 @@ void main() {
     expect(provider.calls, isEmpty);
     await expectLater(c.retry(unknown), code('billing'));
   });
+  test(
+    'generation sends reordered files without changing gallery picks or prompt',
+    () async {
+      for (final kind in [MaterialKind.person, MaterialKind.pose]) {
+        final photo = await File('${root.path}/${kind.name}.png')
+            .writeAsBytes(png(width: 12 + kind.index));
+        final token = await c.beginGalleryPicker(kind, kind.name, '');
+        await c.finishPicker(token, [photo]);
+        final item = c.gallery.uploads.singleWhere((v) => v.kind == kind);
+        await c.gallery.remember(kind, item);
+      }
+      final picks = c.gallery.selection(null);
+      await c.startGallery(picks, r'$person.image $pose.image', null);
+      final order = c.references.reversed
+          .map((r) => media.resolve(r['path']).path)
+          .toList();
+      await c.moveRef(0, 1);
+      await c.submit();
+      await until(() => provider.calls.isNotEmpty);
+      final call = provider.calls.single;
+      call.done.complete();
+      await until(() => !c.busy(c.activeId));
+      expect(call.metadata['references'], order);
+      expect(call.metadata['prompt'], '图1 图2');
+      expect(c.references, isEmpty);
+      expect(
+        c.gallery.selection(null).map((k, v) => MapEntry(k, v.id)),
+        picks.map((k, v) => MapEntry(k, v.id)),
+      );
+    },
+  );
   test('retry pins model/provider/endpoint and references, confirms ambiguous billing and deduplicates', () async {
     final ref = media.resolve('references/r.png');
     await ref.parent.create();

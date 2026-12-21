@@ -127,10 +127,13 @@ class _GalleryPager extends StatelessWidget {
               ),
             ],
           ),
-          TextButton.icon(
-            onPressed: () => jump(context),
-            icon: const Icon(Icons.edit_outlined, size: 16),
-            label: Text(tr(context, '共 $pages 页', '$pages pages')),
+          Tooltip(
+            message: tr(context, '跳转到指定页', 'Go to page'),
+            child: TextButton.icon(
+              onPressed: () => jump(context),
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: Text(tr(context, '共 $pages 页', '$pages pages')),
+            ),
           ),
         ],
       ),

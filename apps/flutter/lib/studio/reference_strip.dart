@@ -113,7 +113,7 @@ Widget _referenceStrip(_StudioPageState p, {required bool editable}) {
       ),
     ),
   );
-  const padding = EdgeInsets.fromLTRB(4, 2, 4, 6);
+  const padding = EdgeInsets.only(top: 2, bottom: 6);
   if (!reorder) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -156,7 +156,7 @@ Widget _referenceStrip(_StudioPageState p, {required bool editable}) {
             )),
             index: i,
             child: Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: EdgeInsets.only(right: i == 3 ? 0 : 8),
               child: reference(i),
             ),
           ),

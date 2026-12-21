@@ -380,7 +380,11 @@ class _StudioPageState extends State<StudioPage> {
                           0.0,
                           box.maxHeight < 330
                               ? box.maxHeight * .90
-                              : box.maxHeight * .65,
+                              : box.maxHeight *
+                                    (c.references.isNotEmpty &&
+                                            box.maxHeight < 610
+                                        ? .72
+                                        : .65),
                         ),
                       ),
                       child: SingleChildScrollView(child: _composer()),
