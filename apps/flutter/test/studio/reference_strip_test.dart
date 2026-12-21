@@ -42,6 +42,13 @@ class _Controller extends StudioController {
     notifyListeners();
   }
 
+  @override
+  Future<void> moveRef(int from, int to) async {
+    references = [...references];
+    references.insert(to, references.removeAt(from));
+    notifyListeners();
+  }
+
   int pickerRequests = 0;
   @override
   Future<String> beginPicker() async {
@@ -119,6 +126,7 @@ void main() {
     bool Function() done,
   ) async {
     await t.ensureVisible(target);
+    await t.pumpAndSettle();
     await t.tap(target);
     await t.pumpAndSettle();
     expect(done(), isTrue);
@@ -170,6 +178,28 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('long press reorders duplicate references without editing text', (
+    t,
+  ) async {
+    final refs = await seed(t, 2);
+    await mount(t, [refs.first, refs.last, refs.first]);
+    final first = find.byTooltip('Preview reference 1');
+    final drag = await t.startGesture(t.getCenter(first));
+    await t.pump(const Duration(milliseconds: 650));
+    for (var i = 0; i < 8; i++) {
+      await drag.moveBy(const Offset(11, 0));
+      await t.pump(const Duration(milliseconds: 25));
+    }
+    await t.pump(const Duration(milliseconds: 300));
+    await drag.up();
+    await t.pumpAndSettle();
+    expect(c.references, [refs.last, refs.first, refs.first]);
+    expect(find.text('Keep this prompt'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsNothing);
+    expect(find.byTooltip('Add another reference'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets(
     'busy conversation keeps Chinese dark composer editable and preserves preview gestures',

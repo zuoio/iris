@@ -175,6 +175,35 @@ void main() {
       expect(studio.prompt, 'edit');
     },
   );
+  test(
+    'reordering pending and ready references preserves slots and prompt',
+    () async {
+      final release = Completer<void>();
+      server.listen((request) async {
+        await release.future;
+        request.response.add(bytes);
+        await request.response.close();
+      });
+      await studio.startGallery(
+        {pose.kind: pose, person.kind: person},
+        r'$person.image $pose.image',
+        null,
+      );
+      final slots = studio.references.map((r) => r['id']).toList();
+      await studio.moveRef(0, 1);
+      expect(studio.references.first['galleryId'], pose.id);
+      release.complete();
+      await settle();
+      expect(studio.references.map((r) => r['gallerySlot']), slots.reversed);
+      await restart();
+      expect(studio.references.map((r) => r['gallerySlot']), slots.reversed);
+      expect(studio.prompt, '图1 图2');
+      await studio.moveRef(1, 0);
+      expect(studio.references.map((r) => r['gallerySlot']), slots);
+      expect(studio.prompt, '图1 图2');
+      expect(store.all('batches'), isEmpty);
+    },
+  );
   test('parallel GETs respect removal, edits, hash failure, restart, retry and cache ownership', () async {
     final requests = <HttpRequest>[];
     final started = Completer<void>();

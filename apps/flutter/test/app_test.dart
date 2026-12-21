@@ -126,6 +126,8 @@ void main() {
     await tester.pumpAndSettle();
     await _tapKey(tester, 'sidebar-open');
     await _tapKey(tester, 'nav-settings');
+    expect(find.text('Edit and activate gallery templates'), findsOneWidget);
+    expect(find.text('Manage style names and descriptions'), findsOneWidget);
     for (final (title, other) in [
       ('Prompt templates', 'Style presets'),
       ('Style presets', 'Prompt templates'),

@@ -537,13 +537,42 @@ class StudioController extends ChangeNotifier {
           StoreChange.put('drafts', 'picker', {'references': remaining}),
     ]);
   });
+  Future<void> moveRef(int from, int to) {
+    final owner = activeId;
+    final before = references;
+    if (from == to ||
+        from < 0 ||
+        to < 0 ||
+        from >= before.length ||
+        to >= before.length) {
+      return Future.value();
+    }
+    return _atomic(() async {
+      _editable(owner);
+      final row = draft;
+      final current = studioRefs(row);
+      // A pending gallery slot may have finished downloading during the drag.
+      // Move the latest rows, never resurrect a removed or replaced reference.
+      if (current.length != before.length ||
+          current.indexed.any(
+            (entry) => !_sameRef(before[entry.$1], entry.$2),
+          )) {
+        throw const StudioError('draftChanged');
+      }
+      current.insert(to, current.removeAt(from));
+      await store.put('drafts', _slot(owner), {...row, 'references': current});
+    });
+  }
+
+  bool _sameRef(StudioRow ref, StudioRow row) =>
+      (ref['galleryId'] != null && row['gallerySlot'] == ref['id']) ||
+      (row['id'] == ref['id'] && row['path'] == ref['path']);
+
   Future<void> removeRef(int index) {
     final original = references;
     if (index < 0 || index >= original.length) return Future.value();
     final ref = original[index];
-    bool same(StudioRow row) =>
-        (ref['galleryId'] != null && row['gallerySlot'] == ref['id']) ||
-        (row['id'] == ref['id'] && row['path'] == ref['path']);
+    bool same(StudioRow row) => _sameRef(ref, row);
     // A second tap can arrive before the first transaction updates the chips.
     return _updateDraft(
       activeId,

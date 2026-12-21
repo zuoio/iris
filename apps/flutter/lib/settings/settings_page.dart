@@ -124,6 +124,18 @@ class _SettingsPageState extends State<SettingsPage> {
                         ListTile(
                           leading: Icon(section.icon),
                           title: Text(section.title(context)),
+                          subtitle: Text(switch (section) {
+                            CreativeSection.templates => tr(
+                              context,
+                              '编辑并启用图库提示词模板',
+                              'Edit and activate gallery templates',
+                            ),
+                            CreativeSection.styles => tr(
+                              context,
+                              '管理画风名称和描述',
+                              'Manage style names and descriptions',
+                            ),
+                          }),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () => context.goNamed(section.name),
                         ),
