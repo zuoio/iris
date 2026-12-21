@@ -7,13 +7,18 @@ extension _BrowseMaterials on _GalleryPageState {
       kind = next;
       search.clear();
       filters.clear();
-      final previous = selected[kind];
-      mine = previous?.local ?? false;
-      depth = previous?.depth ?? false;
-      if (previous != null && previous.view.isNotEmpty) {
-        filters['view'] = previous.view;
-      }
+      favoritesOnly = false;
+      restoreView();
     });
+  }
+
+  void restoreView() {
+    final previous = selected[kind];
+    mine = previous?.local ?? false;
+    depth = previous?.depth ?? false;
+    if (previous != null && previous.view.isNotEmpty) {
+      filters['view'] = previous.view;
+    }
   }
 
   // Only replace a chosen variant if this group actually has the requested view.
@@ -36,7 +41,10 @@ extension _BrowseMaterials on _GalleryPageState {
                 (view == null || view.isEmpty || v.view == view),
           )
           .firstOrNull;
-      if (next != null) selected[kind] = next;
+      if (next != null && next.id != current.id) {
+        selected[kind] = next;
+        persist(repo.remember(kind, next));
+      }
     });
   }
 
@@ -172,8 +180,19 @@ extension _BrowseMaterials on _GalleryPageState {
                     label: Text(t('我的素材', 'My materials')),
                     selected: mine,
                     onSelected: (v) => filter(() {
+                      favoritesOnly = false;
                       mine = v;
                       filters.clear();
+                    }),
+                  ),
+                  ChoiceChip(
+                    showCheckmark: false,
+                    label: Text(t('我的收藏', 'Favorites')),
+                    selected: favoritesOnly,
+                    onSelected: (v) => filter(() {
+                      mine = false;
+                      favoritesOnly = v;
+                      filters.remove(quick);
                     }),
                   ),
                   for (final option in choices)
@@ -187,6 +206,7 @@ extension _BrowseMaterials on _GalleryPageState {
                       selected: filters[quick] == option,
                       onSelected: (v) => filter(() {
                         mine = false;
+                        favoritesOnly = false;
                         if (v) {
                           filters[quick] = option;
                         } else {

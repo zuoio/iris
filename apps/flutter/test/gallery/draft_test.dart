@@ -75,6 +75,28 @@ void main() {
     await store.close();
     await root.delete(recursive: true);
   });
+  test(
+    'selection and group favorites survive restart independently of drafts',
+    () async {
+      final repo = studio.gallery;
+      await repo.remember(person.kind, person);
+      await repo.remember(pose.kind, pose);
+      await repo.favorite(pose, true);
+      await restart();
+      final index = await studio.gallery.catalog();
+      expect(studio.gallery.selection(index), {
+        person.kind: person,
+        pose.kind: pose,
+      });
+      expect(studio.gallery.favorites, {pose.favoriteKey});
+      expect(studio.gallery.selection(GalleryCatalog([])), isEmpty);
+      await studio.gallery.remember(person.kind, null);
+      await studio.gallery.favorite(pose, false);
+      await restart();
+      expect(studio.gallery.selection(index), {pose.kind: pose});
+      expect(studio.gallery.favorites, isEmpty);
+    },
+  );
   test('gallery picker survives restart; removal preserves references, never replaces an existing draft silently', () async {
     await studio.setPrompt('keep');
     final file = await File('${root.path}/photo.png').writeAsBytes(bytes);
@@ -98,7 +120,11 @@ void main() {
     expect(studio.prompt, 'keep');
     await studio.startGallery(selected, 'new', null, replace: true);
     final original = studio.library.resolve(studio.references.single['path']);
+    await studio.gallery.favorite(item, true);
+    await studio.gallery.remember(item.kind, item);
     await studio.gallery.remove(item.id);
+    expect(studio.gallery.favorites, isEmpty);
+    expect(store.all('gallerySelection'), isEmpty);
     await restart();
     expect(studio.gallery.uploads, isEmpty);
     expect(await original.exists(), isTrue);

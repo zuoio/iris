@@ -31,6 +31,47 @@ class GalleryRepository {
     return rows.map(GalleryItem.new).toList();
   }
 
+  // Selection identifies an exact variant, favorites cover the whole group.
+  Map<MaterialKind, GalleryItem> selection(GalleryCatalog? index) {
+    final local = {for (final item in uploads) item.id: item};
+    final result = <MaterialKind, GalleryItem>{};
+    for (final kind in MaterialKind.values) {
+      final id = store.get('gallerySelection', kind.name)?['item'];
+      final item = local[id] ?? index?.byId[id];
+      if (item != null && item.kind == kind) result[kind] = item;
+    }
+    return result;
+  }
+
+  Set<String> get favorites => {
+    for (final row in store.all('galleryFavorites')) row['id'] as String,
+  };
+
+  // Store batches are serialized. A reopened page must see the last tap even
+  // if the previous route was popped while its write was still in flight.
+  Future<void>? _saving;
+  Future<void> get saved => _saving ?? Future.value();
+  Future<void> _save(Future<void> operation) {
+    final pending = operation.then<void>((_) {}, onError: (Object _) {});
+    _saving = pending;
+    pending.then((_) {
+      if (_saving == pending) _saving = null;
+    });
+    return operation;
+  }
+
+  Future<void> remember(MaterialKind kind, GalleryItem? item) => _save(
+    item == null
+        ? store.remove('gallerySelection', kind.name)
+        : store.put('gallerySelection', kind.name, {'item': item.id}),
+  );
+
+  Future<void> favorite(GalleryItem item, bool active) => _save(
+    active
+        ? store.put('galleryFavorites', item.favoriteKey, {})
+        : store.remove('galleryFavorites', item.favoriteKey),
+  );
+
   StoreChange upload(RecordMap ticket, RecordMap ref, String filename) {
     final name = (ticket['name'] as String).trim();
     final fallback = filename
@@ -68,7 +109,18 @@ class GalleryRepository {
   }
 
   Future<void> remove(String id) async {
-    await store.remove('materials', id);
+    await saved;
+    final row = store.get('materials', id);
+    if (row == null) return;
+    final item = GalleryItem(row);
+    await _save(
+      store.batch([
+        StoreChange.remove('materials', id),
+        StoreChange.remove('galleryFavorites', item.favoriteKey),
+        if (store.get('gallerySelection', item.kind.name)?['item'] == id)
+          StoreChange.remove('gallerySelection', item.kind.name),
+      ]),
+    );
     await media.collectOrphans();
   }
 

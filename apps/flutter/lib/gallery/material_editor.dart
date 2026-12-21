@@ -36,8 +36,9 @@ extension _ManageMaterials on _GalleryPageState {
     )) {
       return;
     }
-    if (selected[kind]?.id == item.id) selected.remove(kind);
     await repo.remove(item.id);
+    favorites.remove(item.favoriteKey);
+    if (selected[kind]?.id == item.id) selected.remove(kind);
   }
 
   Future<void> editMaterial([GalleryItem? item]) async {
@@ -217,6 +218,7 @@ extension _ManageMaterials on _GalleryPageState {
     await studio.finishPicker(token, [if (picked != null) File(picked.path)]);
     if (mounted && picked != null) {
       filter(() {
+        favoritesOnly = false;
         mine = true;
         search.clear();
         filters.clear();

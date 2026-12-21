@@ -13,6 +13,7 @@ import 'creative.dart';
 import 'repository.dart';
 
 part 'gallery_controls.dart';
+part 'gallery_pager.dart';
 part 'material_preview.dart';
 part 'material_editor.dart';
 
@@ -36,6 +37,8 @@ class _GalleryPageState extends State<GalleryPage> {
   final scroll = ScrollController();
   MaterialKind kind = MaterialKind.person;
   final selected = <MaterialKind, GalleryItem>{};
+  final favorites = <String>{};
+  bool favoritesOnly = false;
   final filters = <String, String>{};
   GalleryCatalog? catalog;
   CreativeSettings? settings;
@@ -56,10 +59,22 @@ class _GalleryPageState extends State<GalleryPage> {
       if (!mounted) return;
       settings = config;
       style = config.styles.where((s) => s.id == 'portrait-photo').firstOrNull;
+      await repo.saved;
+      if (!mounted) return;
+      favorites.addAll(repo.favorites);
+      selected.addAll(repo.selection(null));
       final index = await repo.catalog();
+      await repo.saved;
       if (mounted) {
         setState(() {
           catalog = index;
+          selected.addAll(repo.selection(index));
+          if (filters.isEmpty &&
+              search.text.isEmpty &&
+              !favoritesOnly &&
+              !mine) {
+            restoreView();
+          }
           failed = false;
         });
       }
@@ -83,6 +98,42 @@ class _GalleryPageState extends State<GalleryPage> {
     if (scroll.hasClients) scroll.jumpTo(0);
   }
 
+  Future<void> persist(Future<void> operation) async {
+    try {
+      await operation;
+    } catch (_) {
+      if (!mounted) return;
+      await repo.saved;
+      if (!mounted) return;
+      setState(() {
+        favorites
+          ..clear()
+          ..addAll(repo.favorites);
+        selected
+          ..clear()
+          ..addAll(repo.selection(catalog));
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            t(
+              '未能保存图库偏好，请检查可用空间后重试。',
+              'Could not save gallery preferences. Check free space and try again.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  void toggleFavorite(GalleryItem item) {
+    final key = item.favoriteKey;
+    setState(() {
+      if (!favorites.remove(key)) favorites.add(key);
+    });
+    persist(repo.favorite(item, favorites.contains(key)));
+  }
+
   void toggle(GalleryItem item) {
     setState(() {
       if (selected[item.kind]?.id == item.id) {
@@ -91,6 +142,7 @@ class _GalleryPageState extends State<GalleryPage> {
         selected[item.kind] = item;
       }
     });
+    persist(repo.remember(item.kind, selected[item.kind]));
   }
 
   Future<void> guard(Future<void> Function() operation) async {
@@ -152,6 +204,9 @@ class _GalleryPageState extends State<GalleryPage> {
       mine: mine,
       depth: depth,
     );
+    if (favoritesOnly) {
+      groups.removeWhere((g) => !favorites.contains(g.cover.favoriteKey));
+    }
     final pages = math.max(1, (groups.length / galleryPageSize).ceil());
     final current = math.min(page, pages - 1);
     final visible = groups
@@ -203,7 +258,15 @@ class _GalleryPageState extends State<GalleryPage> {
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      mine && search.text.isEmpty
+                      favoritesOnly &&
+                              !favorites.any(
+                                (key) => key.startsWith('${kind.name}:'),
+                              )
+                          ? t(
+                              '还没有收藏，点图片右上角的爱心即可收藏。',
+                              'Tap the heart on a material to save it here.',
+                            )
+                          : mine && search.text.isEmpty
                           ? t(
                               '还没有素材，点右上角添加图片。',
                               'No materials yet. Add a photo at the top right.',
@@ -241,34 +304,14 @@ class _GalleryPageState extends State<GalleryPage> {
             ),
             if (pages > 1)
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    spacing: 16,
-                    children: [
-                      for (final delta in [-1, 1]) ...[
-                        if (delta == 1) Text('${current + 1} / $pages'),
-                        IconButton(
-                          tooltip: delta < 0
-                              ? t('上一页', 'Previous page')
-                              : t('下一页', 'Next page'),
-                          icon: Icon(
-                            delta < 0
-                                ? Icons.chevron_left
-                                : Icons.chevron_right,
-                          ),
-                          onPressed:
-                              current + delta < 0 || current + delta >= pages
-                              ? null
-                              : () {
-                                  setState(() => page = current + delta);
-                                  scroll.jumpTo(0);
-                                },
-                        ),
-                      ],
-                    ],
-                  ),
+                child: _GalleryPager(
+                  current: current + 1,
+                  pages: pages,
+                  onPage: (number) {
+                    FocusScope.of(context).unfocus();
+                    setState(() => page = number - 1);
+                    scroll.jumpTo(0);
+                  },
                 ),
               ),
             const SliverToBoxAdapter(child: SizedBox(height: 12)),
@@ -280,6 +323,7 @@ class _GalleryPageState extends State<GalleryPage> {
 
   Widget card(GalleryGroup group) {
     final item = group.cover;
+    final favorite = favorites.contains(item.favoriteKey);
     final chosen = selected[kind]?.id == item.id;
     final theme = Theme.of(context), cs = theme.colorScheme;
     void preview() async {
@@ -324,6 +368,27 @@ class _GalleryPageState extends State<GalleryPage> {
             child: InkWell(
               onTap: busy ? null : preview,
               child: _thumbnail(context, repo, item),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            top: 0,
+            child: IconButton(
+              tooltip: favorite
+                  ? t('取消收藏', 'Remove from favorites')
+                  : t('收藏', 'Add to favorites'),
+              onPressed: busy ? null : () => toggleFavorite(item),
+              isSelected: favorite,
+              style: IconButton.styleFrom(
+                backgroundColor: cs.surfaceContainer.withValues(alpha: .95),
+                foregroundColor: favorite ? cs.tertiary : cs.onSurface,
+                minimumSize: const Size.square(32),
+                padding: const EdgeInsets.all(6),
+              ),
+              icon: Icon(
+                favorite ? Icons.favorite : Icons.favorite_border,
+                size: 19,
+              ),
             ),
           ),
           Positioned(

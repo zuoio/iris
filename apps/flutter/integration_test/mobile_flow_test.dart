@@ -299,6 +299,8 @@ void main() {
           () => studio.gallery.uploads.single.name == 'Updated fixture',
         );
         expect(studio.references, isEmpty);
+        await tester.tap(find.byTooltip('Add to favorites'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Select'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Next'));
@@ -306,6 +308,14 @@ void main() {
         await until(() => studio.references.isNotEmpty);
         expect(studio.prompt, contains('图1'));
         expect(studio.activeId, isNot(sessionId));
+        await tester.tap(sidebar);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('nav-gallery')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Favorites'));
+        await tester.pumpAndSettle();
+        expect(find.text('Selected'), findsOneWidget);
+        expect(find.byTooltip('Remove from favorites'), findsOneWidget);
         expect(store.all('batches'), hasLength(2));
         expect(events, hasLength(6));
         expect(failures, isEmpty);

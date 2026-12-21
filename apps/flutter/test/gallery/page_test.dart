@@ -56,6 +56,93 @@ void main() {
     await store.close();
     await temp.delete(recursive: true);
   });
+  testWidgets('favorites and exact depth selection survive leaving the route', (
+    tester,
+  ) async {
+    Future<void> open() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GalleryPage(studio: studio, onStudio: () {}),
+        ),
+      );
+      await tester.runAsync(() => CreativeSettings.load(store));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pose'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> save(Finder target) async {
+      await tester.runAsync(() async {
+        await tester.tap(target);
+        await studio.gallery.saved;
+      });
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await save(find.byTooltip('Add to favorites'));
+    await save(find.text('Select'));
+    await save(find.text('Depth'));
+    await tester.pumpWidget(const SizedBox());
+    await open();
+    expect(find.text('Selected'), findsOneWidget);
+    expect(find.byKey(const ValueKey('正面true')), findsOneWidget);
+    await tester.tap(find.text('Favorites'));
+    await tester.pumpAndSettle();
+    await save(find.byTooltip('Remove from favorites'));
+    expect(find.textContaining('Tap the heart'), findsOneWidget);
+    expect(find.byType(InputChip), findsOneWidget);
+  });
+  testWidgets('page buttons and validated jump use 30 groups per page', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final index = await studio.gallery.catalog();
+    for (var i = 0; i < 61; i++) {
+      final item = GalleryItem({
+        'category': 'person',
+        'id': 'p$i',
+        'name': 'sample',
+        'description': '',
+        'thumbnailUrl': 'https://example.invalid/thumb.png',
+      });
+      index.groups[item.kind]![item.id] = [item];
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GalleryPage(studio: studio, onStudio: () {}),
+      ),
+    );
+    await tester.runAsync(() => CreativeSettings.load(store));
+    await tester.pumpAndSettle();
+    Future<void> end() async {
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -4000));
+      await tester.pumpAndSettle();
+    }
+
+    await end();
+    expect(find.byKey(const ValueKey('p29')), findsOneWidget);
+    await tester.tap(find.text('2'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('p30')), findsOneWidget);
+    await end();
+    await tester.tap(find.text('3 pages'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+    await tester.enterText(find.byType(TextFormField), '4');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Go'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a page from 1 to 3'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '3');
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('p60')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   for (final en in [false, true]) {
     testWidgets('browse, preview, select, search and cancel upload ($en)', (
       tester,
@@ -107,6 +194,8 @@ void main() {
         tester.getCenter(find.text('全身单人')).dy,
         greaterThan(tester.getCenter(find.text('正面')).dy),
       );
+      await tester.ensureVisible(find.text('全身单人'));
+      await tester.pumpAndSettle();
       await tap(find.text('全身单人'));
       expect(textColor(find.text('全身单人')), cs.onPrimary);
       await tap(depth);
@@ -163,6 +252,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
       expect(studio.pendingPickerToken, isNull);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await studio.gallery.saved;
+      expect(store.get('gallerySelection', 'pose')?['item'], '正面true');
+      await store.close();
       expect(tester.takeException(), isNull);
     });
   }

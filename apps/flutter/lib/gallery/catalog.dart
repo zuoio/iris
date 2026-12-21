@@ -15,7 +15,7 @@ enum MaterialKind {
   final List<String> filters;
 }
 
-const galleryPageSize = 35;
+const galleryPageSize = 30;
 const viewOrder = ['正面', '俯视', '仰视', '侧面', '斜侧', '背面'];
 int viewRank(String view) {
   final rank = viewOrder.indexOf(view);
@@ -28,6 +28,7 @@ class GalleryItem {
   late final kind = MaterialKind.values.byName(data['category']);
   String get id => data['id'];
   String get group => data['groupId'] ?? id;
+  String get favoriteKey => '${kind.name}:$group';
   String get title => data['groupName'] ?? name;
   String get name => data['name'];
   String get description => data['description'];
