@@ -172,6 +172,23 @@ class ProvidersPage extends StatelessWidget {
                     'Manage your endpoints, credentials and models.',
                   ),
                 ),
+                if (entries.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          for (final entry in entries)
+                            ActionChip(
+                              label: Text(entry.name),
+                              onPressed: () => _edit(c, entry),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 18),
                 PaperPanel(
                   padding: const EdgeInsets.all(16),

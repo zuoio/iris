@@ -5,9 +5,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/gallery/catalog.dart';
 import 'package:iris_mobile/providers/providers.dart';
 import 'package:iris_mobile/library/library.dart';
 import 'package:iris_mobile/studio/studio.dart';
+
+import '../library/generated_image.dart';
 
 // Inject a transaction failure at the store boundary, not in the transport.
 class _FaultStore extends ChangeNotifier implements IrisStore {
@@ -68,6 +71,7 @@ class _Provider extends ProviderService {
   final calls = <_Call>[];
   int pending = 0, peak = 0, downloads = 0;
   bool downloadAvailable = true, failPreflight = false;
+  final gatedPreflight = <String, Completer<void>>{};
   @override
   bool canRetryDownload(File destination) => downloadAvailable;
   @override
@@ -89,6 +93,7 @@ class _Provider extends ProviderService {
     String? editField,
     Future<void> Function()? authorizeDispatch,
   }) async {
+    await gatedPreflight[providerId]?.future;
     if (failPreflight) throw const GenerationFailure('credentialUnavailable');
     await authorizeDispatch?.call();
     final call = _Call({
@@ -370,11 +375,15 @@ void main() {
         .items(c.batches.single['id'])
         .map((r) => r['id'] as String)
         .toList();
-    await until(() => provider.calls.length == 2);
+    await until(() => provider.calls.length == 3);
+    expect(
+      c.generationQueue.where((r) => r.status == 'queued').single.id,
+      aIds.last,
+    );
     provider.calls[0].done.completeError(
       const GenerationFailure('upstreamAuth'),
     );
-    await until(() => provider.calls.length == 3);
+    await until(() => db.get('items', aIds.first)!['status'] == 'failed');
     final first = db.get('items', aIds.first)!;
     expect(first['status'], 'failed');
     await c.retry(aIds.first);
@@ -386,8 +395,8 @@ void main() {
     expect(c.history.length, 1);
     expect(c.batches.map((b) => b['prompt']), ['A batch', 'B follow-up']);
     expect(db.get('items', aIds.last)!['startedAt'], isNull);
-    provider.calls[1].done.complete();
     await until(() => provider.calls.length == 4);
+    provider.calls[1].done.complete();
     expect(provider.calls[3].metadata['providerId'], 'b');
     provider.calls[2].done.complete();
     provider.calls[3].done.complete();
@@ -398,7 +407,7 @@ void main() {
     now += 59999;
     await db.put('providers', 'a', {...a, 'name': 'Edited'});
     expect(provider.calls.length, 4);
-    // The next expiry wakes the pump even with both workers idle. Move the
+    // The next expiry wakes the pump even with all workers idle. Move the
     // injected clock to the exact rolling-window boundary before it fires.
     now++;
     await until(() => provider.calls.length == 6);
@@ -464,7 +473,67 @@ void main() {
     },
   );
 
-  test('two sessions share two worker slots; samples stay in their own reply; no duplicate sends', () async {
+  test('each provider dispatches four images while the other is still running', () async {
+    final a = db.get('providers', 'a')!;
+    await db.put('providers', 'a', {...a, 'rpm': 4});
+    await db.put('providers', 'b', {...db.get('providers', 'b')!, 'rpm': 4});
+    await submit('A batch', 4);
+    await until(() => provider.calls.length == 4);
+    await submit('A waiting', 1);
+    await c.setSettings({'providerId': 'b', 'model': 'same'});
+    await submit('B batch', 4);
+    await until(() => provider.calls.length == 8);
+    expect(provider.peak, 8);
+    expect(provider.calls.map((r) => r.metadata['providerId']), [
+      'a',
+      'a',
+      'a',
+      'a',
+      'b',
+      'b',
+      'b',
+      'b',
+    ]);
+    expect(
+      c.generationQueue.where((r) => r.status == 'queued').single.prompt,
+      'A waiting',
+    );
+    for (final id in ['a', 'b']) {
+      expect(db.get(providerDispatchBucket, id)!['times'], hasLength(4));
+    }
+    // Raising A's limit wakes only its own queue, before any response arrives.
+    await db.put('providers', 'a', {...a, 'rpm': 5});
+    await until(() => provider.calls.length == 9);
+    expect(provider.calls.last.metadata['prompt'], 'A waiting');
+    for (final call in provider.calls) {
+      call.done.complete();
+    }
+    await until(() => !c.busy(c.activeId));
+    expect(db.all('images'), hasLength(9));
+  });
+  test('a stalled preflight cannot block a different provider or bypass a lower RPM', () async {
+    final gate = provider.gatedPreflight['a'] = Completer<void>();
+    await submit('A', 2);
+    await c.setSettings({'providerId': 'b', 'model': 'same'});
+    await submit('B', 1);
+    await until(() => provider.calls.length == 1);
+    expect(provider.calls.single.metadata['providerId'], 'b');
+    expect(db.get(providerDispatchBucket, 'a'), isNull);
+    await db.put('providers', 'a', {...db.get('providers', 'a')!, 'rpm': 1});
+    gate.complete();
+    await until(() => provider.calls.length == 2);
+    expect(
+      c.generationQueue.where((r) => r.status == 'queued').single.prompt,
+      'A',
+    );
+    await c.deleteSession(c.activeId);
+    for (final call in provider.calls) {
+      call.done.complete();
+    }
+    await until(() => db.all('items').isEmpty);
+    expect(provider.calls, hasLength(2));
+  });
+  test('sessions share their provider RPM; replies stay distinct with no duplicate sends', () async {
     final first = c.activeId;
     await submit('one', 1);
     await until(() => provider.calls.length == 1);
@@ -473,24 +542,23 @@ void main() {
     await c.openSession(null);
     final second = c.activeId;
     await submit('many', 4);
-    await until(() => provider.calls.length == 2);
+    await until(() => provider.calls.length == 5);
     expect(c.batches.length, 1);
-    final items = c.items(c.batches.single['id']);
-    expect(items.where((r) => r['status'] == 'queued').length, 3);
-    expect(items.last['startedAt'], null);
+    expect(
+      c.items(c.batches.single['id']).every((r) => r['startedAt'] != null),
+      isTrue,
+    );
     await c.openSession(first);
     expect(c.items(c.batches.single['id']).single['startedAt'], start);
     provider.calls[0].done.complete();
     provider.calls[1].done.completeError(
       const GenerationFailure('upstreamAuth'),
     );
-    await until(() => provider.calls.length == 4);
-    provider.calls[2].done.complete();
-    provider.calls[3].done.complete();
-    await until(() => provider.calls.length == 5);
-    provider.calls[4].done.complete();
+    for (final call in provider.calls.skip(2)) {
+      call.done.complete();
+    }
     await until(() => !c.busy(second) && !c.busy(first));
-    expect(provider.peak, 2);
+    expect(provider.peak, 5);
     expect(db.all('images').length, 4);
     await c.openSession(second);
     expect(c.items(c.batches.single['id']).map(c.status), [
@@ -504,6 +572,7 @@ void main() {
     'delete stops queued items but a late response reaches only the library',
     () async {
       final id = c.activeId;
+      await db.put('providers', 'a', {...db.get('providers', 'a')!, 'rpm': 2});
       await submit('late', 4);
       await until(() => provider.calls.length == 2);
       await c.deleteSession(id);
@@ -538,6 +607,37 @@ void main() {
     expect(provider.calls, isEmpty);
     await expectLater(c.retry(unknown), code('billing'));
   });
+  test(
+    'generation sends reordered files without changing gallery picks or prompt',
+    () async {
+      for (final kind in [MaterialKind.person, MaterialKind.pose]) {
+        final photo = await File('${root.path}/${kind.name}.png')
+            .writeAsBytes(png(width: 12 + kind.index));
+        final token = await c.beginGalleryPicker(kind, kind.name, '');
+        await c.finishPicker(token, [photo]);
+        final item = c.gallery.uploads.singleWhere((v) => v.kind == kind);
+        await c.gallery.remember(kind, item);
+      }
+      final picks = c.gallery.selection(null);
+      await c.startGallery(picks, r'$person.image $pose.image', null);
+      final order = c.references.reversed
+          .map((r) => media.resolve(r['path']).path)
+          .toList();
+      await c.moveRef(0, 1);
+      await c.submit();
+      await until(() => provider.calls.isNotEmpty);
+      final call = provider.calls.single;
+      call.done.complete();
+      await until(() => !c.busy(c.activeId));
+      expect(call.metadata['references'], order);
+      expect(call.metadata['prompt'], '图1 图2');
+      expect(c.references, isEmpty);
+      expect(
+        c.gallery.selection(null).map((k, v) => MapEntry(k, v.id)),
+        picks.map((k, v) => MapEntry(k, v.id)),
+      );
+    },
+  );
   test('retry pins model/provider/endpoint and references, confirms ambiguous billing and deduplicates', () async {
     final ref = media.resolve('references/r.png');
     await ref.parent.create();

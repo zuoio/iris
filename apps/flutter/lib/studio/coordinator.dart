@@ -30,6 +30,7 @@ extension StudioGeneration on StudioController {
     final target = activeId;
     return _atomic(() async {
       _editable(target);
+      if (hasPendingGallery) throw const StudioError('preparing');
       final text = prompt;
       if (text.trim().isEmpty || text.length > 32000) {
         throw const StudioError('prompt');
@@ -80,7 +81,7 @@ extension StudioGeneration on StudioController {
           StoreChange.remove('drafts', slot),
           StoreChange.put('studio', 'settings', options),
         ]);
-      }, () => _queue.addAll(ids));
+      }, () => _enqueue(provider.id, ids));
       editorVersion++;
       _changed();
       _pump();
@@ -93,7 +94,7 @@ extension StudioGeneration on StudioController {
       if (row == null ||
           _workers.contains(id) ||
           _localLocks.contains(id) ||
-          _queue.contains(id)) {
+          _queues.values.any((queue) => queue.contains(id))) {
         throw const StudioError('busy');
       }
       final state = status(row);
@@ -120,7 +121,7 @@ extension StudioGeneration on StudioController {
           'error': null,
           'endedAt': null,
         });
-      }, () => _queue.add(id));
+      }, () => _enqueue(batch['providerId'], [id]));
       _writeFailures.remove(id);
       _diagnostics.remove(id);
       _pump();
@@ -156,7 +157,11 @@ extension StudioGeneration on StudioController {
   void _releaseBackgroundIfIdle() {
     if (_backgroundStart == null ||
         _backgroundPreparations != 0 ||
-        (!_disposed && (_queue.isNotEmpty || _workers.isNotEmpty))) {
+        (!_disposed &&
+            (_queues.isNotEmpty ||
+                _workers.isNotEmpty ||
+                _localPermits.isNotEmpty ||
+                _localWorkers > 0))) {
       return;
     }
     _backgroundStart = null;
@@ -194,67 +199,67 @@ extension StudioGeneration on StudioController {
     }
   }
 
-  // Database rows alone never authorize replay. Scan this process's FIFO for
-  // the first runnable item; a rate-limited provider doesn't reserve a slot.
+  void _enqueue(String providerId, Iterable<String> ids) {
+    (_queues[providerId] ??= Queue<String>()).addAll(ids);
+  }
+
+  void _dequeue(String providerId, String id) {
+    final queue = _queues[providerId];
+    if (queue == null) return;
+    queue.remove(id);
+    if (queue.isEmpty) _queues.remove(providerId);
+  }
+
+  // One preflight per provider preserves FIFO, not one per app. Release the
+  // claim at durable dispatch, not when the upstream finally returns a result.
+  // The timer only wakes the scheduler; each queue has its own rolling window.
   void _pump() {
+    if (_disposed) return;
     _rateTimer?.cancel();
     _rateTimer = null;
-    while (!_disposed &&
-        !_claiming &&
-        _workers.length < 2 &&
-        _queue.isNotEmpty) {
-      final now = dispatchNow();
-      String? candidate;
-      int? earliest;
-      for (final id in _queue) {
-        if (_workers.contains(id)) continue;
-        final wait = _localPermits.containsKey(id)
-            ? null
-            : _blockedUntil(id, now);
-        if (wait == null) {
-          candidate = id;
-          break;
-        }
+    while (_localWorkers < 2 && _localPermits.isNotEmpty) {
+      final id = _localPermits.keys.first;
+      _localWorkers++;
+      _localPermits.remove(id)!.complete();
+    }
+    final now = dispatchNow();
+    int? earliest;
+    for (final entry in _queues.entries) {
+      final providerId = entry.key, id = entry.value.first;
+      if (_claiming.contains(providerId) || _workers.contains(id)) continue;
+      final wait = _blockedUntil(id, now);
+      if (wait != null) {
         if (earliest == null || wait < earliest) earliest = wait;
-      }
-      if (candidate == null) {
-        if (earliest != null) {
-          _rateTimer = Timer(
-            Duration(
-              milliseconds: (earliest - dispatchNow()).clamp(0, _rateWindow),
-            ),
-            _pump,
-          );
-        }
-        break;
-      }
-      final id = candidate;
-      _workers.add(id);
-      final permit = _localPermits.remove(id);
-      if (permit != null) {
-        _queue.remove(id);
-        permit.complete();
         continue;
       }
-      _claiming = true;
+      _claiming.add(providerId);
+      _workers.add(id);
       unawaited(
-        _work(id).whenComplete(() {
+        _work(providerId, id).whenComplete(() {
           _workers.remove(id);
           _changed();
           _pump();
         }),
       );
     }
+    if (earliest != null) {
+      _rateTimer = Timer(
+        Duration(
+          milliseconds: (earliest - dispatchNow()).clamp(0, _rateWindow),
+        ),
+        _pump,
+      );
+    }
     _releaseBackgroundIfIdle();
   }
 
-  Future<void> _work(String id) async {
+  Future<void> _work(String providerId, String id) async {
     var fallback = 'notSent', dequeue = true, releasedClaim = false;
     void releaseClaim() {
       if (releasedClaim) return;
       releasedClaim = true;
-      if (dequeue) _queue.remove(id);
-      _claiming = false;
+      if (dequeue) _dequeue(providerId, id);
+      _claiming.remove(providerId);
       _pump();
     }
 
@@ -262,7 +267,7 @@ extension StudioGeneration on StudioController {
       final job = await _atomic(() async {
         final row = store.get('items', id);
         if (_disposed ||
-            !_queue.contains(id) ||
+            _queues[providerId]?.first != id ||
             row == null ||
             row['status'] != 'queued') {
           return null;
@@ -302,7 +307,7 @@ extension StudioGeneration on StudioController {
           await _atomic(() async {
             final row = store.get('items', id);
             if (_disposed ||
-                !_queue.contains(id) ||
+                _queues[providerId]?.first != id ||
                 row == null ||
                 row['status'] != 'queued') {
               throw const _NoDispatch();
@@ -444,13 +449,12 @@ extension StudioGeneration on StudioController {
     await _endSafely(id, 'success');
   }
 
-  // Saving/decoding and download-only retries consume the same bounded budget
-  // as generation, but are never routed through generate().
+  // Download-only and local save retries have their own bounded budget and
+  // never consume generation RPM or delay another provider's dispatch.
   Future<void> _reserveLocal(String id) async {
     final ticket = Completer<void>();
     await _withBackgroundWork(() async {}, () {
       _localPermits[id] = ticket;
-      _queue.add(id);
     });
     _pump();
     _changed();
@@ -497,7 +501,7 @@ extension StudioGeneration on StudioController {
       );
     } finally {
       if (reserved) {
-        _workers.remove(id);
+        _localWorkers--;
         _pump();
       }
       _localLocks.remove(id);
@@ -532,7 +536,7 @@ extension StudioGeneration on StudioController {
       throw const StudioError('storage');
     } finally {
       if (reserved) {
-        _workers.remove(id);
+        _localWorkers--;
         _pump();
       }
       _localLocks.remove(id);
@@ -587,7 +591,7 @@ extension StudioGeneration on StudioController {
       StoreChange.remove('sessions', id),
       StoreChange.remove('drafts', id),
     ];
-    final cancel = <String>[];
+    final cancel = <String>{};
     for (final batch
         in store.all('batches').where((b) => b['sessionId'] == id)) {
       var keep = false;
@@ -610,8 +614,11 @@ extension StudioGeneration on StudioController {
     }
     await store.batch(changes);
     await _collectReleased();
+    for (final queue in _queues.values) {
+      queue.removeWhere(cancel.contains);
+    }
+    _queues.removeWhere((_, queue) => queue.isEmpty);
     for (final key in cancel) {
-      _queue.remove(key);
       _writeFailures.remove(key);
       _diagnostics.remove(key);
     }

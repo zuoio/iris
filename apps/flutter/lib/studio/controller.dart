@@ -5,11 +5,15 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../core/store.dart';
+import '../gallery/catalog.dart';
+import '../gallery/creative.dart';
+import '../gallery/repository.dart';
 import '../library/library.dart';
 import '../providers/providers.dart';
 import 'dimensions.dart';
 
 part 'coordinator.dart';
+part 'gallery_draft.dart';
 part 'messages.dart';
 
 typedef StudioRow = Map<String, dynamic>;
@@ -51,15 +55,16 @@ class StudioController extends ChangeNotifier {
     this.store,
     this.providers,
     this.library, {
+    GalleryRepository? gallery,
     this.protectGeneration,
     this.dispatchNow = _now,
-  }) {
+  }) : gallery = gallery ?? GalleryRepository(library) {
     activeId = _newComposerId();
     store.addListener(_storeChanged);
   }
   final Future<void> Function(bool active)? protectGeneration;
   final int Function() dispatchNow;
-  bool _claiming = false;
+  final _claiming = <String>{};
   Timer? _rateTimer;
 
   void _storeChanged() {
@@ -72,7 +77,10 @@ class StudioController extends ChangeNotifier {
   final IrisStore store;
   final ProviderService providers;
   final MediaLibrary library;
-  final Queue<String> _queue = Queue();
+  final GalleryRepository gallery;
+  final _preparing = <String>{};
+  final _queues = <String, Queue<String>>{};
+  int _localWorkers = 0;
   final Set<String> _workers = {};
   final Set<String> _localLocks = {};
   final _localPermits = <String, Completer<void>>{};
@@ -140,6 +148,9 @@ class StudioController extends ChangeNotifier {
 
   List<StoreChange> _retirePicker(StudioRow? ticket) {
     if (ticket == null) return [];
+    if (ticket['category'] != null) {
+      return [const StoreChange.remove('studio', _pickerOwner)];
+    }
     final slot = ticket['slot'] as String, row = store.get('drafts', slot);
     return [
       StoreChange.remove('studio', _pickerOwner),
@@ -176,6 +187,17 @@ class StudioController extends ChangeNotifier {
           final mine = token != null && token == ticket?['token']
               ? ticket
               : null;
+          if (mine != null && mine['category'] != null && refs.length == 1) {
+            await store.batch([
+              ..._retirePicker(mine),
+              gallery.upload(
+                mine,
+                refs.single,
+                files.single.uri.pathSegments.last,
+              ),
+            ]);
+            return;
+          }
           final owner = mine?['owner'] as String?,
               slot = mine?['slot'] as String?;
           final row = slot == null ? null : store.get('drafts', slot);
@@ -225,7 +247,14 @@ class StudioController extends ChangeNotifier {
 
   String? notice;
   void _changed() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    if (notice == 'preparing' &&
+        !references.any(
+          (row) => row['galleryId'] != null && !_preparing.contains(row['id']),
+        )) {
+      notice = null;
+    }
+    notifyListeners();
   }
 
   void clearNotice() {
@@ -284,7 +313,10 @@ class StudioController extends ChangeNotifier {
   String visibleStatus(StudioRow item) =>
       _localPermits.containsKey(item['id']) ? 'queued' : status(item);
   List<GenerationQueueItem> get generationQueue {
-    final order = {for (final (i, id) in _queue.indexed) id: i};
+    final waiting = _queues.values
+        .expand((queue) => queue)
+        .followedBy(_localPermits.keys);
+    final order = {for (final (i, id) in waiting.indexed) id: i};
     final rows =
         store
             .all('items')
@@ -488,6 +520,7 @@ class StudioController extends ChangeNotifier {
             'height',
             'mime',
             'mediaId',
+            'galleryId',
           ])
             if (ref.containsKey(key)) key: ref[key],
         },
@@ -508,19 +541,51 @@ class StudioController extends ChangeNotifier {
           StoreChange.put('drafts', 'picker', {'references': remaining}),
     ]);
   });
+  Future<void> moveRef(int from, int to) {
+    final owner = activeId;
+    final before = references;
+    if (from == to ||
+        from < 0 ||
+        to < 0 ||
+        from >= before.length ||
+        to >= before.length) {
+      return Future.value();
+    }
+    return _atomic(() async {
+      _editable(owner);
+      final row = draft;
+      final current = studioRefs(row);
+      // A pending gallery slot may have finished downloading during the drag.
+      // Move the latest rows, never resurrect a removed or replaced reference.
+      if (current.length != before.length ||
+          current.indexed.any(
+            (entry) => !_sameRef(before[entry.$1], entry.$2),
+          )) {
+        throw const StudioError('draftChanged');
+      }
+      current.insert(to, current.removeAt(from));
+      await store.put('drafts', _slot(owner), {...row, 'references': current});
+    });
+  }
+
+  bool _sameRef(StudioRow ref, StudioRow row) =>
+      (ref['galleryId'] != null && row['gallerySlot'] == ref['id']) ||
+      (row['id'] == ref['id'] && row['path'] == ref['path']);
+
   Future<void> removeRef(int index) {
     final original = references;
     if (index < 0 || index >= original.length) return Future.value();
-    final path = original[index]['path'];
+    final ref = original[index];
+    bool same(StudioRow row) => _sameRef(ref, row);
     // A second tap can arrive before the first transaction updates the chips.
     return _updateDraft(
       activeId,
       {},
       resolvePatch: () {
         final current = references;
-        final at = index < current.length && current[index]['path'] == path
+        final at = index < current.length && same(current[index])
             ? index
-            : current.indexWhere((r) => r['path'] == path);
+            : current.indexWhere(same);
         if (at >= 0) current.removeAt(at);
         return {'references': current};
       },

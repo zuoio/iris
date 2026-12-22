@@ -89,6 +89,15 @@ class IrisSidebar extends StatelessWidget {
                               title: Text(d.$2),
                               onTap: () => onDestination(i),
                             ),
+                          ListTile(
+                            key: const ValueKey('nav-gallery'),
+                            leading: const Icon(
+                              Icons.collections_bookmark_outlined,
+                            ),
+                            title: Text(tr(ctx, '素材图库', 'Materials')),
+                            selected: index == 4,
+                            onTap: () => onDestination(4),
+                          ),
                           const Divider(),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(20, 21, 16, 8),

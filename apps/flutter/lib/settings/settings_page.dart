@@ -8,6 +8,7 @@ import '../core/runtime.dart';
 import '../core/identity.dart';
 import '../core/lang.dart';
 import '../l10n/strings.dart';
+import 'creative_editor.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.runtime, this.leading});
@@ -54,6 +55,39 @@ class _SettingsPageState extends State<SettingsPage> {
     } finally {
       if (mounted) setState(() => _working = false);
     }
+  }
+
+  Future<void> _toggleSensitive(bool enabled) async {
+    if (enabled) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          title: Text(tr(ctx, '显示敏感素材？', 'Show sensitive materials?')),
+          content: Text(
+            tr(
+              ctx,
+              '素材图库将显示仅限成人查看的姿势和服饰。请确认你已年满 18 岁。',
+              'The gallery will include poses and outfits intended for adults. Please confirm you are at least 18 years old.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(tr(ctx, '取消', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(tr(ctx, '我已满 18 岁', 'I am 18 or older')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    await _perform(
+      () => widget.runtime.preferences.setShowSensitiveMaterials(enabled),
+    );
   }
 
   void _message(String text) =>
@@ -117,6 +151,48 @@ class _SettingsPageState extends State<SettingsPage> {
                         subtitle: Text(t.providersHint),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => context.goNamed('providers'),
+                      ),
+                      for (final section in CreativeSection.values) ...[
+                        const Divider(indent: 52),
+                        ListTile(
+                          leading: Icon(section.icon),
+                          title: Text(section.title(context)),
+                          subtitle: Text(switch (section) {
+                            CreativeSection.templates => tr(
+                              context,
+                              '编辑并启用图库提示词模板',
+                              'Edit and activate gallery templates',
+                            ),
+                            CreativeSection.styles => tr(
+                              context,
+                              '管理画风名称和描述',
+                              'Manage style names and descriptions',
+                            ),
+                          }),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => context.goNamed(section.name),
+                        ),
+                      ],
+                      const Divider(indent: 52),
+                      SwitchListTile(
+                        key: const ValueKey('show-sensitive-materials'),
+                        secondary: Icon(
+                          prefs.showSensitiveMaterials
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                        title: Text(
+                          tr(context, '显示敏感素材', 'Show sensitive materials'),
+                        ),
+                        subtitle: Text(
+                          tr(
+                            context,
+                            '素材图库中的 18+ 姿势和服饰',
+                            '18+ gallery poses and outfits',
+                          ),
+                        ),
+                        value: prefs.showSensitiveMaterials,
+                        onChanged: _working ? null : _toggleSensitive,
                       ),
                     ],
                   ),

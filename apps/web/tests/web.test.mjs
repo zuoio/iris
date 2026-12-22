@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -185,6 +185,17 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   assert.equal(partial.builtinStatus, "unavailable", "partial overrides must not mix catalogs");
   assert.equal(partial.total, 0);
   assert.deepEqual((await api("/api/providers", 200)).providers, [a]);
+  await stop();
+  const gallery = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  assert.equal(gallery.prepare("PRAGMA user_version").get().user_version, 7);
+  const savedConfig = JSON.stringify({ activeTemplateId: "sample", styles: [],
+    templates: [{ id: "sample", name: "Sample", body: "Sample prompt" }] });
+  gallery.prepare("INSERT INTO creative_settings VALUES (1, 42, ?)").run(savedConfig);
+  gallery.prepare("INSERT INTO gallery_materials VALUES (?, 'pose', 'Pose', '')").run(legacyReference.id);
+  gallery.prepare("INSERT INTO gallery_reference_cache VALUES ('sample', ?)").run(legacyReference.id);
+  gallery.close();
+  await start();
+  assert.deepEqual((await api("/api/providers", 200)).providers, [a]);
   const { items: [imported] } = await api("/api/images?favorite=1&q=" + encodeURIComponent("雪中"), 200);
   assert.equal(imported.references[0].id, legacyReference.id);
   assert.equal((await fetch(`${base}${imported.url}`)).status, 200);
@@ -315,6 +326,29 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   await submit("use-default-timeout", timed.id, { prompt: "use-default-timeout" });
   await waitStatus("use-default-timeout", "done");
   assert.ok(!logs.includes(key));
+
+  await stop();
+  const reopened = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  assert.equal(reopened.prepare("PRAGMA user_version").get().user_version, 7);
+  assert.equal(reopened.prepare("SELECT name FROM gallery_materials WHERE id = ?").get(legacyReference.id).name, "Pose");
+  assert.equal(reopened.prepare("SELECT referenceId FROM gallery_reference_cache").get().referenceId, legacyReference.id);
+  assert.deepEqual({ ...reopened.prepare("SELECT revision, config FROM creative_settings").get() },
+    { revision: 42, config: savedConfig });
+  function assertStartupRejected(reason) {
+    const child = spawnSync(process.execPath, ["dist-server/index.js"], {
+      env: { ...process.env, HOST: host, PORT: String(port), DATA_DIR: dir, OPENAI_API_KEY: "" },
+      encoding: "utf8", timeout: 3000,
+    });
+    assert.equal(child.status, 1);
+    assert.match(child.stderr, reason);
+  }
+  reopened.exec("PRAGMA user_version = 8");
+  reopened.close();
+  assertStartupRejected(/Unsupported Iris database schema version: 8/);
+  const incomplete = new DatabaseSync(path.join(dir, "iris.sqlite"));
+  incomplete.exec("PRAGMA user_version = 7; DROP TABLE gallery_materials");
+  incomplete.close();
+  assertStartupRejected(/missing gallery tables/);
 });
 
 test("Material gallery persists local uploads and settings; preparation only stages editable references", { timeout: 30_000 }, async (t) => {

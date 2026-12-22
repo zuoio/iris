@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -8,6 +9,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:iris_mobile/core/preferences.dart';
 import 'package:iris_mobile/core/runtime.dart';
 import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/gallery/catalog.dart';
+import 'package:iris_mobile/gallery/repository.dart';
 import 'package:iris_mobile/library/library.dart';
 import 'package:iris_mobile/main.dart';
 import 'package:iris_mobile/providers/providers.dart';
@@ -41,6 +44,7 @@ void main() {
       final events = <Map<String, dynamic>>[];
       final failures = <Object>[];
       const fake = 'iris-integration-fixture-not-a-credential';
+      final allDispatched = Completer<void>();
       var active = 0, peak = 0;
       server.listen((req) async {
         active++;
@@ -54,8 +58,10 @@ void main() {
             'auth': auth,
             'body': body,
           });
-          await Future<void>.delayed(const Duration(milliseconds: 120));
           if (req.uri.path.endsWith('/images/generations')) {
+            // No request may depend on a prior response when all four have quota.
+            if (events.length == 4) allDispatched.complete();
+            await allDispatched.future.timeout(const Duration(seconds: 15));
             req.response.headers.contentType = ContentType('image', 'png');
             req.response.add(png);
           } else if (req.uri.path.endsWith('/images/edits')) {
@@ -95,6 +101,8 @@ void main() {
       try {
         await library.recover();
         await studio.initialize();
+        // Android packaging must preserve the catalog key and compressed bytes.
+        expect((await GalleryCatalog.load()).byId, isNotEmpty);
         final provider = await providers.save(
           name: 'Local integration fixture',
           baseUrl: base,
@@ -148,7 +156,7 @@ void main() {
         );
         final posts = events.where((e) => e['method'] == 'POST').toList();
         expect(posts, hasLength(4));
-        expect(peak, inInclusiveRange(1, 2));
+        expect(peak, 4);
         for (final e in posts) {
           final obj = jsonDecode(utf8.decode(e['body'] as List<int>));
           expect(obj['size'], '3840x2160');
@@ -210,7 +218,16 @@ void main() {
         store = await IrisStore.open(root);
         providers = ProviderService(store, allowLoopbackHttp: true);
         library = MediaLibrary(store, root);
-        studio = StudioController(store, providers, library);
+        // Only render synthetic images on device.
+        studio = StudioController(
+          store,
+          providers,
+          library,
+          gallery: GalleryRepository(
+            library,
+            loadCatalog: () async => GalleryCatalog([]),
+          ),
+        );
         await library.recover();
         await studio.initialize();
         expect(studio.history, hasLength(1));
@@ -257,6 +274,53 @@ void main() {
             'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAwAAAAIAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAMW1kYXQSAAoIGAQrRAQ0GhAyGxTHh4ZlAgggnlAAAABIWtlc1jHEfIpRJVZreA==',
           ),
         );
+        final picker = await studio.beginGalleryPicker(
+          MaterialKind.person,
+          'Fixture',
+          '',
+        );
+        await studio.finishPicker(picker, [library.resolve(other['path'])]);
+        await tester.tap(sidebar);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('nav-gallery')));
+        await tester.pumpAndSettle();
+        expect(find.text('Fixture'), findsNothing);
+        final cover = find.byKey(ValueKey(studio.gallery.uploads.single.id));
+        await tester.tap(cover);
+        await tester.pumpAndSettle();
+        expect(find.text('Fixture'), findsOneWidget);
+        expect(find.byTooltip('Delete material'), findsOneWidget);
+        await tester.tap(find.byTooltip('Edit material'));
+        await tester.pumpAndSettle();
+        expect(find.byType(BottomSheet), findsOneWidget);
+        await tester.enterText(
+          find.byType(TextFormField).first,
+          'Updated fixture',
+        );
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        await until(
+          () => studio.gallery.uploads.single.name == 'Updated fixture',
+        );
+        expect(studio.references, isEmpty);
+        await tester.tap(find.byTooltip('Add to favorites'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Select'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+        await until(() => studio.references.isNotEmpty);
+        expect(studio.prompt, contains('图1'));
+        expect(studio.activeId, isNot(sessionId));
+        await tester.tap(sidebar);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('nav-gallery')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Favorites'));
+        await tester.pumpAndSettle();
+        expect(find.text('Selected'), findsOneWidget);
+        expect(find.byTooltip('Remove from favorites'), findsOneWidget);
+        expect(store.all('batches'), hasLength(2));
         expect(events, hasLength(6));
         expect(failures, isEmpty);
         // Counts and sizes only: no URL, credentials, prompt or image content in output.

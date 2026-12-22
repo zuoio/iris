@@ -8,15 +8,20 @@ import 'package:material_ui/material_ui.dart';
 import 'core/runtime.dart';
 import 'core/sidebar.dart';
 import 'core/theme.dart';
+import 'gallery/gallery_page.dart';
 import 'l10n/strings.dart';
 import 'library/library.dart';
 import 'providers/providers.dart';
+import 'settings/creative_editor.dart';
 import 'settings/settings_page.dart';
 import 'studio/studio.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Iris Gallery',
+    ], await rootBundle.loadString('assets/gallery/notices.txt'));
     for (final name in ['instrument-serif', 'manrope', 'noto-serif-sc']) {
       yield LicenseEntryWithLineBreaks([
         name,
@@ -137,6 +142,7 @@ class _ReadyState extends State<_Ready> {
                 if (index == 1) ctx.goNamed('library');
                 if (index == 2) ctx.goNamed('settings');
                 if (index == 3) ctx.goNamed('generationQueue');
+                if (index == 4) ctx.goNamed('gallery');
               },
               onHistory: (id) {
                 _studioKey.currentState?.closeDrawer();
@@ -156,6 +162,15 @@ class _ReadyState extends State<_Ready> {
                   key: const ValueKey('back-to-studio'),
                   onPressed: () => ctx.pop(),
                 ),
+              ),
+            ),
+            GoRoute(
+              path: 'gallery',
+              name: 'gallery',
+              builder: (ctx, _) => GalleryPage(
+                studio: r.studio,
+                showSensitive: r.preferences.showSensitiveMaterials,
+                onStudio: () => ctx.go('/studio'),
               ),
             ),
             GoRoute(
@@ -187,6 +202,16 @@ class _ReadyState extends State<_Ready> {
                   name: 'providers',
                   builder: (_, _) => ProvidersPage(providers: r.providers),
                 ),
+                for (final section in CreativeSection.values)
+                  GoRoute(
+                    path: section.name,
+                    name: section.name,
+                    builder: (_, _) => CreativeEditor(
+                      key: ValueKey(section),
+                      store: r.store,
+                      section: section,
+                    ),
+                  ),
               ],
             ),
           ],

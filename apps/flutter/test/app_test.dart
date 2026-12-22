@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iris_mobile/core/preferences.dart';
 import 'package:iris_mobile/core/runtime.dart';
 import 'package:iris_mobile/core/store.dart';
+import 'package:iris_mobile/gallery/creative.dart';
 import 'package:iris_mobile/library/library.dart';
 import 'package:iris_mobile/main.dart';
 import 'package:iris_mobile/providers/providers.dart';
@@ -113,6 +114,77 @@ void main() {
       }
     },
   );
+  testWidgets(
+    'sensitive gallery switch defaults off and only persists after confirmation',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [runtimeProvider.overrideWith((_) async => runtime)],
+          child: const IrisApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tapKey(tester, 'sidebar-open');
+      await _tapKey(tester, 'nav-settings');
+      const key = 'show-sensitive-materials';
+      bool enabled() => tester.widget<SwitchListTile>(_key(key)).value;
+      expect(enabled(), isFalse);
+      await _tapKey(tester, key);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(enabled(), isFalse);
+      await _tapKey(tester, key);
+      await tester.tap(find.text('I am 18 or older'));
+      await tester.pumpAndSettle();
+      expect(enabled(), isTrue);
+      final saved = await AppPreferences.load();
+      expect(saved.showSensitiveMaterials, isTrue);
+      saved.dispose();
+      await _tapKey(tester, key);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(enabled(), isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('each creative route opens from and returns to settings', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [runtimeProvider.overrideWith((_) async => runtime)],
+        child: const IrisApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapKey(tester, 'sidebar-open');
+    await _tapKey(tester, 'nav-settings');
+    expect(find.text('Edit and activate gallery templates'), findsOneWidget);
+    expect(find.text('Manage style names and descriptions'), findsOneWidget);
+    for (final (title, other) in [
+      ('Prompt templates', 'Style presets'),
+      ('Style presets', 'Prompt templates'),
+    ]) {
+      await tester.tap(find.text(title));
+      await tester.pump();
+      await tester.runAsync(() => CreativeSettings.load(runtime.store));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.text(title)),
+        findsOneWidget,
+      );
+      expect(find.text(other), findsNothing);
+      expect(find.byType(TabBar), findsNothing);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(_key('creative-text'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text(other), findsOneWidget);
+    }
+  });
   testWidgets('drawer queue shows running, waiting and then the empty state', (
     tester,
   ) async {

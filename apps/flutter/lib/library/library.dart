@@ -440,7 +440,25 @@ class MediaLibrary {
     }
   }
 
+  // Pin the cached original until the caller has committed its own owner.
+  Future<MediaRecord?> cachedReference(String hash) => _exclusive(() async {
+    final row = store.get('galleryCache', hash);
+    if (row == null) return null;
+    final ref = row['reference'] as MediaRecord;
+    final path = ref['path'] as String;
+    if (!await resolve(path).exists()) return null;
+    _pins.update(path, (n) => n + 1, ifAbsent: () => 1);
+    return ref;
+  });
+
   Future<void> clearCache() => _exclusive(() async {
+    final cached = store.all('galleryCache');
+    if (cached.isNotEmpty) {
+      await store.batch([
+        for (final row in cached) StoreChange.remove('galleryCache', row['id']),
+      ]);
+      await _sweep();
+    }
     await for (final f in _files('cache')) {
       await f.delete();
     }

@@ -161,6 +161,7 @@ data/
 └── iris.sqlite        # 供应商/模型、参考图/作品元数据、对话、任务、RPM 记录
 ```
 
+- 新建数据库和旧版数据库均会迁移至 v7。遇到更高版本或缺少必要图库表时，服务会拒绝启动。请使用兼容版本或从完整备份恢复，不要手动降低数据库版本号。
 - 服务端使用结构化表保存数据，包括 `providers`、`provider_models`、`images`、`image_references`、`chat_sessions`、`chat_messages`、`generation_jobs` 和 `provider_dispatches`；原图、缩略图和参考图文件不存入 SQLite。
 - 已保存的 API Key 不会回显。供应商接口只返回 `hasApiKey` 和脱敏的 `keyHint`。SQLite 和旧的 `providers.json` 备份都可能包含明文 Key，请保护整个 `data/` 目录。
 - 删除作品会删除原图与缩略图；参考图会保留。清除浏览器站点数据不会清空已入库的对话，仅会清除本地界面偏好等数据。

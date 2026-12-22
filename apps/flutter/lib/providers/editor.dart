@@ -576,8 +576,8 @@ class _EditorState extends State<_Editor> {
                                 type: TextInputType.number,
                                 id: 'provider-rpm',
                                 help: t(
-                                  '仅限该供应商的生图请求，默认 3（1–600）。',
-                                  'Image requests for this provider only. Default: 3 (1–600).',
+                                  '每张图计 1 次，按该供应商最近 60 秒统计。默认 3（1–600）。',
+                                  'Each image counts once in this provider’s last 60 seconds. Default: 3 (1–600).',
                                 ),
                               ),
                               const SizedBox(height: 12),

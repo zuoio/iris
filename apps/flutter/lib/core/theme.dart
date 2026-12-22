@@ -82,12 +82,14 @@ ThemeData irisTheme(Brightness brightness) {
       selectedColor: ink,
       secondarySelectedColor: ink,
       checkmarkColor: paper,
-      labelStyle: WidgetStateTextStyle.resolveWith(
-        (s) => TextStyle(
-          color: s.contains(WidgetState.selected) ? paper : ink,
-          fontSize: 13,
+      // RawChip resolves the label color after merging its text styles.
+      labelStyle: TextStyle(
+        fontSize: 13,
+        color: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? paper : ink,
         ),
       ),
+      secondaryLabelStyle: TextStyle(color: paper, fontSize: 13),
       side: BorderSide(color: line),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),

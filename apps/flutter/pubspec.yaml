@@ -7,6 +7,7 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  crypto: ^3.0.8
   cupertino_icons: ^2.0.0
   dio: ^5.11.1
   drift: ^2.35.4
@@ -50,6 +51,7 @@ flutter:
       fonts:
         - asset: assets/type/IrisEditorialHan.ttf
   assets:
+    - assets/gallery/
     - assets/type/manrope-OFL.txt
     - assets/type/instrument-serif-OFL.txt
     - assets/type/noto-serif-sc-OFL.txt
