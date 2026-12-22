@@ -691,3 +691,30 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.equal(providerCalls[0].body.match(/name="image\[\]"/g)?.length, 3);
   assert.ok(!logs.includes(key));
 });
+
+test("Composer drafts isolate sessions and restore interrupted references without blob URLs", async (t) => {
+  const { tsImport } = await import("tsx/esm/api");
+  const { readDraft, writeDraft, draftSnapshot, NEW_DRAFT } = await tsImport("../src/lib/drafts.ts", import.meta.url);
+  const memory = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (key) => memory.get(key), setItem: (key, value) => memory.set(key, value), removeItem: (key) => memory.delete(key),
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const reference = { id: "r", url: "/files/references/r.png" };
+  writeDraft(NEW_DRAFT, { prompt: "雪", attachments: [
+    { localId: "a", name: "A", previewUrl: reference.url, reference },
+    { localId: "b", name: "B", previewUrl: "/thumb", materialId: "pose" },
+    { localId: "c", name: "C", previewUrl: "blob:temporary", file: {} },
+  ] });
+  writeDraft("history", { prompt: "雨", attachments: [] });
+  assert.doesNotMatch(draftSnapshot(NEW_DRAFT), /blob:|"file"/);
+  assert.deepEqual(readDraft(NEW_DRAFT).attachments.map((a) => [a.localId, a.status, a.materialId]),
+    [["a", "ready", undefined], ["b", "error", "pose"], ["c", "error", undefined]]);
+  writeDraft(NEW_DRAFT);
+  assert.equal(readDraft(NEW_DRAFT), undefined);
+  assert.equal(readDraft("history").prompt, "雨");
+});

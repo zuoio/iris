@@ -46,6 +46,8 @@ import type {
   ToastTone,
 } from "../types";
 import { prepareGalleryReference, uploadReferences } from "../api";
+import { readDraft, writeDraft } from "../lib/drafts";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { BrandMark } from "./BrandMark";
 import { Composer } from "./Composer";
 import { ImageLightbox } from "./ImageLightbox";
@@ -53,6 +55,8 @@ import { CompareDialog, type CompareImageSource } from "./CompareDialog";
 
 interface ChatViewProps {
   session: ChatSession;
+  owner: string;
+  restoreSettings: (value: GenerationSettings) => void;
   initialDraft?: GalleryDraftPlan;
   onInitialDraftApplied: () => void;
   config: AppConfig;
@@ -870,7 +874,7 @@ function AssistantMessage({
 
 export function ChatView({
   session,
-  initialDraft,
+  owner, restoreSettings, initialDraft,
   onInitialDraftApplied,
   config,
   settings,
@@ -881,7 +885,9 @@ export function ChatView({
   onOpenProviders,
   notify,
 }: ChatViewProps) {
-  const [value, setValue] = useState(() => initialDraft?.prompt ?? "");
+  const [saved] = useState(() => readDraft(owner));
+  const [replacement, setReplacement] = useState<ChatUserMessage | null>(null);
+  const [value, setValue] = useState(() => initialDraft?.prompt ?? saved?.prompt ?? "");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [galleryAttachments] = useState<DraftAttachment[]>(() => initialDraft?.materials.map((material) => ({
@@ -889,7 +895,19 @@ export function ChatView({
     size: 0, materialId: material.id,
     previewUrl: material.thumbnailUrl, status: "uploading",
   })) ?? []);
-  const [attachments, setAttachments] = useState(galleryAttachments);
+  const [attachments, setAttachments] = useState(() => initialDraft ? galleryAttachments : saved?.attachments ?? []);
+  const storageWarning = useRef(false);
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (!restored.current && saved?.settings) restoreSettings(saved.settings);
+    restored.current = true;
+  }, [saved, restoreSettings]);
+  useLayoutEffect(() => {
+    if (submittingRef.current) return;
+    const ok = writeDraft(owner, { prompt: value, attachments, settings });
+    if (!ok && !storageWarning.current) notify("草稿仅在当前页面保留，请检查浏览器存储权限或可用空间。", "error");
+    storageWarning.current = !ok;
+  }, [value, attachments, settings, owner, notify, submitting]);
   const galleryRequests = useRef(new Map<string, AbortController>());
   const loadGalleryAttachment = useCallback(({ localId, materialId }: DraftAttachment) => {
     const requests = galleryRequests.current;
@@ -1085,6 +1103,8 @@ export function ChatView({
 
   const handleReuseUserMessage = (message: ChatUserMessage) => {
     if (submittingRef.current) return;
+    for (const request of galleryRequests.current.values()) request.abort();
+    galleryRequests.current.clear();
     // Replace the current draft with the historical prompt and its already
     // uploaded references, so the composer can resend the exact same request.
     for (const attachment of attachments) {
@@ -1154,7 +1174,9 @@ export function ChatView({
   };
 
   const usePreset = (preset: PromptPreset) => {
-    setValue(preset.prompt);
+    const next = value.trim() ? value.trimEnd() + "\n" + preset.prompt : preset.prompt;
+    if (next.length > config.maxPromptChars) { notify("追加后将超出提示词长度限制，请先精简内容。", "error"); return; }
+    setValue(next);
     window.setTimeout(() => inputRef.current?.focus(), 20);
   };
 
@@ -1202,7 +1224,7 @@ export function ChatView({
                   key={preset.label}
                   type="button"
                   className="preset-card"
-                  onClick={() => usePreset(preset)}
+                  disabled={submitting} title="追加到提示词" onClick={() => usePreset(preset)}
                 >
                   <span className="preset-card-top">
                     <span className="preset-label">{preset.label}</span>
@@ -1230,7 +1252,7 @@ export function ChatView({
                   key={message.id}
                   message={message}
                   notify={notify}
-                  onReuse={() => handleReuseUserMessage(message)}
+                  onReuse={() => value || attachments.length ? setReplacement(message) : handleReuseUserMessage(message)}
                 />
               ) : (
                 <AssistantMessage
@@ -1275,6 +1297,8 @@ export function ChatView({
         </div>
       </div>
 
+      <ConfirmDialog open={Boolean(replacement)} title="替换当前草稿？" description="将用这条历史消息替换当前提示词和参考图，生成设置保持不变。"
+        tone="default" confirmLabel="替换草稿" onClose={() => setReplacement(null)} onConfirm={() => { if (replacement) handleReuseUserMessage(replacement); }} />
       {viewerImage && (
         <ImageLightbox
           image={viewerImage}
