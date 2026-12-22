@@ -57,6 +57,39 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _toggleSensitive(bool enabled) async {
+    if (enabled) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          title: Text(tr(ctx, '显示敏感素材？', 'Show sensitive materials?')),
+          content: Text(
+            tr(
+              ctx,
+              '素材图库将显示仅限成人查看的姿势和服饰。请确认你已年满 18 岁。',
+              'The gallery will include poses and outfits intended for adults. Please confirm you are at least 18 years old.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(tr(ctx, '取消', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(tr(ctx, '我已满 18 岁', 'I am 18 or older')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    await _perform(
+      () => widget.runtime.preferences.setShowSensitiveMaterials(enabled),
+    );
+  }
+
   void _message(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   Future<void> _choose<T>(
@@ -140,6 +173,27 @@ class _SettingsPageState extends State<SettingsPage> {
                           onTap: () => context.goNamed(section.name),
                         ),
                       ],
+                      const Divider(indent: 52),
+                      SwitchListTile(
+                        key: const ValueKey('show-sensitive-materials'),
+                        secondary: Icon(
+                          prefs.showSensitiveMaterials
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                        title: Text(
+                          tr(context, '显示敏感素材', 'Show sensitive materials'),
+                        ),
+                        subtitle: Text(
+                          tr(
+                            context,
+                            '素材图库中的 18+ 姿势和服饰',
+                            '18+ gallery poses and outfits',
+                          ),
+                        ),
+                        value: prefs.showSensitiveMaterials,
+                        onChanged: _working ? null : _toggleSensitive,
+                      ),
                     ],
                   ),
                 ),

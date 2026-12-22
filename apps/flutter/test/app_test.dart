@@ -114,6 +114,41 @@ void main() {
       }
     },
   );
+  testWidgets(
+    'sensitive gallery switch defaults off and only persists after confirmation',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [runtimeProvider.overrideWith((_) async => runtime)],
+          child: const IrisApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tapKey(tester, 'sidebar-open');
+      await _tapKey(tester, 'nav-settings');
+      const key = 'show-sensitive-materials';
+      bool enabled() => tester.widget<SwitchListTile>(_key(key)).value;
+      expect(enabled(), isFalse);
+      await _tapKey(tester, key);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(enabled(), isFalse);
+      await _tapKey(tester, key);
+      await tester.tap(find.text('I am 18 or older'));
+      await tester.pumpAndSettle();
+      expect(enabled(), isTrue);
+      final saved = await AppPreferences.load();
+      expect(saved.showSensitiveMaterials, isTrue);
+      saved.dispose();
+      await _tapKey(tester, key);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(enabled(), isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('each creative route opens from and returns to settings', (
     tester,
   ) async {

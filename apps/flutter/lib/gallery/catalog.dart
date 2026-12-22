@@ -35,6 +35,20 @@ class GalleryItem {
   String get view => data['view'] ?? '';
   bool get depth => data['poseImage'] == 'depth';
   bool get local => data['source'] == 'local';
+  // Match ai-pose's system/category rules, not free-form search keywords.
+  bool get sensitive =>
+      !local &&
+      (data['sensitive'] == true ||
+          data['敏感'] == true ||
+          switch (kind) {
+            MaterialKind.pose => values(
+              'system',
+            ).any(const {'全身单人・性感系', '双人缠绵'}.contains),
+            MaterialKind.costume => values(
+              'classification',
+            ).any(const {'内衣・睡衣', '性感穿搭'}.contains),
+            MaterialKind.person => false,
+          });
   late final search =
       '$name $description ${data['searchText'] ?? ''} ${data['code'] ?? ''}'
           .toLowerCase();
@@ -72,6 +86,20 @@ class GalleryCatalog {
   final groups = {
     for (final kind in MaterialKind.values) kind: <String, List<GalleryItem>>{},
   };
+  // Filter before resolving selections, facets, pages or preview variants.
+  // Never mutate the source index: pending drafts still need their original IDs.
+  late final sensitiveGroups = {
+    for (final item in byId.values)
+      if (item.sensitive) item.favoriteKey,
+  };
+  late final withoutSensitive = sensitiveGroups.isEmpty
+      ? this
+      : GalleryCatalog(
+          byId.values.where(
+            (item) => !sensitiveGroups.contains(item.favoriteKey),
+          ),
+        );
+
   static Future<GalleryCatalog> load() async {
     final bytes = await rootBundle.load('assets/gallery/catalog.bin');
     return compute(_decode, Uint8List.sublistView(bytes));

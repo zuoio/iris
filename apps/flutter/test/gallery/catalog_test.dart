@@ -36,6 +36,61 @@ void main() {
     expect(poses.first.variants.any((v) => !v.depth), isTrue);
     expect(catalog.browse(MaterialKind.pose, mine: true), isEmpty);
   });
+  test(
+    'bundled ai-pose flags exclude entire groups from every browsing path',
+    () {
+      final safe = catalog.withoutSensitive;
+      expect(catalog.sensitiveGroups, hasLength(474));
+      expect(safe.byId, hasLength(4324));
+      expect(safe.byId.values.any((v) => v.sensitive), isFalse);
+      expect(
+        safe.groups[MaterialKind.person]!.length,
+        catalog.groups[MaterialKind.person]!.length,
+      );
+      for (final depth in [false, true]) {
+        final systems = safe.options(MaterialKind.pose, 'system', depth);
+        expect(systems, unorderedEquals(['全身单人・标准系', '上半身单人']));
+        expect(
+          safe.browse(MaterialKind.pose, query: '双人缠绵', depth: depth),
+          isEmpty,
+        );
+      }
+      final categories = safe.options(
+        MaterialKind.costume,
+        'classification',
+        false,
+      );
+      expect(categories, isNot(contains('内衣・睡衣')));
+      expect(categories, isNot(contains('性感穿搭')));
+      expect(
+        safe.browse(MaterialKind.costume, filters: {'classification': '性感穿搭'}),
+        isEmpty,
+      );
+      expect(catalog.byId, hasLength(6011));
+      expect(
+        catalog.browse(MaterialKind.pose, filters: {'system': '双人缠绵'}),
+        isNotEmpty,
+      );
+    },
+  );
+  test('a flagged alternate view cannot surface through a different cover', () {
+    final index = GalleryCatalog([
+      GalleryItem({'id': 'regular', 'groupId': 'pair', 'category': 'costume'}),
+      GalleryItem({
+        'id': 'flag',
+        'groupId': 'pair',
+        'category': 'costume',
+        '敏感': true,
+      }),
+      GalleryItem({
+        'id': 'local',
+        'category': 'costume',
+        'source': 'local',
+        'name': '内衣・睡衣',
+      }),
+    ]);
+    expect(index.withoutSensitive.byId.keys, ['local']);
+  });
   test('number selected categories only, preserve literal text and append style once', () {
     final pose = catalog.browse(MaterialKind.pose, depth: true).first.cover;
     final items = {

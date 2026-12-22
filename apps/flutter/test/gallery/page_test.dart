@@ -56,6 +56,45 @@ void main() {
     await store.close();
     await temp.delete(recursive: true);
   });
+  testWidgets(
+    'sensitive favorites and picks stay saved but hidden unless opted in',
+    (tester) async {
+      final full = await studio.gallery.catalog();
+      final item = full.byId.values.first;
+      item.data['sensitive'] = true;
+      await tester.runAsync(() async {
+        await studio.gallery.favorite(item, true);
+        await studio.gallery.remember(item.kind, item);
+      });
+      for (final enabled in [false, true, false]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GalleryPage(
+              key: ValueKey(enabled),
+              studio: studio,
+              onStudio: () {},
+              showSensitive: enabled,
+            ),
+          ),
+        );
+        await tester.runAsync(() => CreativeSettings.load(store));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pose'));
+        await tester.pumpAndSettle();
+        expect(find.byType(InputChip), enabled ? findsOneWidget : findsNothing);
+        expect(find.text('全身单人'), enabled ? findsOneWidget : findsNothing);
+        await tester.tap(find.text('Favorites'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byTooltip('Remove from favorites'),
+          enabled ? findsOneWidget : findsNothing,
+        );
+        expect(find.byType(Image), enabled ? findsWidgets : findsNothing);
+        expect(studio.gallery.selection(full)[item.kind]?.id, item.id);
+        expect(studio.gallery.favorites, contains(item.favoriteKey));
+      }
+    },
+  );
   testWidgets('favorites and exact depth selection survive leaving the route', (
     tester,
   ) async {

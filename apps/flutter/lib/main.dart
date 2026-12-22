@@ -169,6 +169,7 @@ class _ReadyState extends State<_Ready> {
               name: 'gallery',
               builder: (ctx, _) => GalleryPage(
                 studio: r.studio,
+                showSensitive: r.preferences.showSensitiveMaterials,
                 onStudio: () => ctx.go('/studio'),
               ),
             ),

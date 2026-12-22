@@ -24,7 +24,13 @@ String _kindName(BuildContext context, MaterialKind kind) => switch (kind) {
 };
 
 class GalleryPage extends StatefulWidget {
-  const GalleryPage({super.key, required this.studio, required this.onStudio});
+  const GalleryPage({
+    super.key,
+    required this.studio,
+    required this.onStudio,
+    this.showSensitive = false,
+  });
+  final bool showSensitive;
   final StudioController studio;
   final VoidCallback onStudio;
   @override
@@ -38,6 +44,7 @@ class _GalleryPageState extends State<GalleryPage> {
   MaterialKind kind = MaterialKind.person;
   final selected = <MaterialKind, GalleryItem>{};
   final favorites = <String>{};
+  Set<String> hiddenGroups = const {};
   bool favoritesOnly = false;
   final filters = <String, String>{};
   GalleryCatalog? catalog;
@@ -63,11 +70,16 @@ class _GalleryPageState extends State<GalleryPage> {
       if (!mounted) return;
       favorites.addAll(repo.favorites);
       selected.addAll(repo.selection(null));
-      final index = await repo.catalog();
+      final full = await repo.catalog();
+      final index = widget.showSensitive ? full : full.withoutSensitive;
       await repo.saved;
       if (mounted) {
         setState(() {
           catalog = index;
+          if (!widget.showSensitive) {
+            hiddenGroups = full.sensitiveGroups;
+            favorites.removeAll(hiddenGroups);
+          }
           selected.addAll(repo.selection(index));
           if (filters.isEmpty &&
               search.text.isEmpty &&
@@ -108,7 +120,8 @@ class _GalleryPageState extends State<GalleryPage> {
       setState(() {
         favorites
           ..clear()
-          ..addAll(repo.favorites);
+          ..addAll(repo.favorites)
+          ..removeAll(hiddenGroups);
         selected
           ..clear()
           ..addAll(repo.selection(catalog));

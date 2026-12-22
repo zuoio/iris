@@ -20,6 +20,8 @@
 
 模板正文用橙色标出占位符。点「插入占位符」可在抽屉中查看示例，选择字段后插入到光标位置或替换选中的文字。`person`、`pose`、`costume` 支持 `image`、`name`、`description`、`instruction`；`style` 支持后三项。可用 `${pose.image}` 或 `$pose.image`。例如选择人物和姿势后，`姿势：按照${pose.image}摆姿势（${pose.instruction}）。` 可展开为「姿势：按照图2摆姿势（前倾・手扶膝 · 正面）。」模板未引用画风时，已选画风会追加到末尾。`${recipe.faceless}` 仅在选择姿势和服饰但未选人物时提供无脸展示说明。
 
+**设置 → 显示敏感素材** 默认关闭。按 ai-pose 的分类隐藏预置的「全身单人・性感系」「双人缠绵」「内衣・睡衣」「性感穿搭」及单独标记为敏感的素材；仅限年满 18 岁的用户确认后开启。关闭后，搜索、筛选、收藏和已选栏都不会展示这些素材。不会清除收藏或改动已创建的草稿、历史和本机上传。这是目录分类筛选，不是对图片内容逐张识别。
+
 图库索引和内置中文创作内容随包提供，不依赖 Web 服务或其数据库。浏览预置缩略图、首次预览或选用预置原图会直接访问 Cloudflare R2。原图经大小、SHA-256 和图片解码校验后在本机复用；清理缓存不会移除已有引用或本机素材。两端不共享素材、模板、画风或草稿。来源和授权范围见[第三方说明](assets/gallery/notices.txt)。
 
 维护者：在 `apps/flutter` 用 `../web/node_modules/.bin/tsx tool/export_gallery.mjs <Web 工程目录>` 从含图库的 Web 工程刷新快照（初始来源 `web/material-gallery` 的 `9716e45`）。仅更新索引、文案或授权时才需此步骤，普通 Flutter 构建不依赖 Node。`catalog.bin` 是 gzip 压缩的 JSON，勿改用 `.gz` 后缀，Android 打包时会改变资源名。
