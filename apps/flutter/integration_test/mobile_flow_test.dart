@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -43,6 +44,7 @@ void main() {
       final events = <Map<String, dynamic>>[];
       final failures = <Object>[];
       const fake = 'iris-integration-fixture-not-a-credential';
+      final allDispatched = Completer<void>();
       var active = 0, peak = 0;
       server.listen((req) async {
         active++;
@@ -56,8 +58,10 @@ void main() {
             'auth': auth,
             'body': body,
           });
-          await Future<void>.delayed(const Duration(milliseconds: 120));
           if (req.uri.path.endsWith('/images/generations')) {
+            // No request may depend on a prior response when all four have quota.
+            if (events.length == 4) allDispatched.complete();
+            await allDispatched.future.timeout(const Duration(seconds: 15));
             req.response.headers.contentType = ContentType('image', 'png');
             req.response.add(png);
           } else if (req.uri.path.endsWith('/images/edits')) {
@@ -152,7 +156,7 @@ void main() {
         );
         final posts = events.where((e) => e['method'] == 'POST').toList();
         expect(posts, hasLength(4));
-        expect(peak, inInclusiveRange(1, 2));
+        expect(peak, 4);
         for (final e in posts) {
           final obj = jsonDecode(utf8.decode(e['body'] as List<int>));
           expect(obj['size'], '3840x2160');

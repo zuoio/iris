@@ -64,7 +64,7 @@ class StudioController extends ChangeNotifier {
   }
   final Future<void> Function(bool active)? protectGeneration;
   final int Function() dispatchNow;
-  bool _claiming = false;
+  final _claiming = <String>{};
   Timer? _rateTimer;
 
   void _storeChanged() {
@@ -79,7 +79,8 @@ class StudioController extends ChangeNotifier {
   final MediaLibrary library;
   final GalleryRepository gallery;
   final _preparing = <String>{};
-  final Queue<String> _queue = Queue();
+  final _queues = <String, Queue<String>>{};
+  int _localWorkers = 0;
   final Set<String> _workers = {};
   final Set<String> _localLocks = {};
   final _localPermits = <String, Completer<void>>{};
@@ -312,7 +313,10 @@ class StudioController extends ChangeNotifier {
   String visibleStatus(StudioRow item) =>
       _localPermits.containsKey(item['id']) ? 'queued' : status(item);
   List<GenerationQueueItem> get generationQueue {
-    final order = {for (final (i, id) in _queue.indexed) id: i};
+    final waiting = _queues.values
+        .expand((queue) => queue)
+        .followedBy(_localPermits.keys);
+    final order = {for (final (i, id) in waiting.indexed) id: i};
     final rows =
         store
             .all('items')
