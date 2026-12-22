@@ -17,6 +17,7 @@ interface IndexedFile {
 
 export interface CatalogMaterial {
   material: GalleryMaterial;
+  sensitive?: boolean;
   groupId: string;
   groupName: string;
   code?: string;
@@ -100,7 +101,7 @@ export function openBuiltinCatalog(indexFile?: string, metadataDir?: string): Bu
       const thumbnail = asset(thumbnailPath, collection, "thumbnail");
       const id = `builtin:${category}:${original.relative_path}`;
       const name = [groupName, view].filter(Boolean).join(" · ").slice(0, 100);
-      entries.set(id, { original, groupId, groupName: groupName.slice(0, 100), code, facets, searchText, material: {
+      entries.set(id, { sensitive: input.sensitive, original, groupId, groupName: groupName.slice(0, 100), code, facets, searchText, material: {
         id, category, source: "builtin", name, description: description.slice(0, MATERIAL_DESCRIPTION_LIMIT), view, poseImage,
         hairDescription, originalUrl, thumbnailUrl: thumbnail ? urlOf(thumbnail) : originalUrl,
       } });
@@ -108,7 +109,7 @@ export function openBuiltinCatalog(indexFile?: string, metadataDir?: string): Bu
     for (const row of metadata(metadataDir, "portrait-zh.json")) {
       const title = text(row.标题);
       const [section, hairLength, hairStyle] = [row.分区, row.发长, row.发型名称].map(text);
-      add({ category: "person", collection: "portrait", originalPath: row.原图, thumbnailPath: row.缩略图,
+      add({ sensitive: row.sensitive === true || row.敏感 === true, category: "person", collection: "portrait", originalPath: row.原图, thumbnailPath: row.缩略图,
         groupId: `person:${text(row.id) || text(row.原图)}`, groupName: title, code: text(row.id),
         description: [section, hairLength, hairStyle].filter(Boolean).join(" · ") || title,
         hairDescription: hairStyle && hairStyle !== "标准基础款" ? title : hairLength,
@@ -119,7 +120,8 @@ export function openBuiltinCatalog(indexFile?: string, metadataDir?: string): Bu
       const [groupName, system, classification, view, number] = [row.姿势名称, row.体系, row.分类, row.角度, row.姿势编号].map(text);
       const originalPath = row.原图;
       const thumbnailPath = row.缩略图;
-      const details = { category: "pose" as const, groupName, code: number,
+      const details = { sensitive: row.sensitive === true || row.敏感 === true || ["全身单人・性感系", "双人缠绵"].includes(system),
+        category: "pose" as const, groupName, code: number,
         groupId: `pose:${JSON.stringify([system, number || text(row.id) || text(originalPath)])}`,
         description: [system, classification, view].filter(Boolean).join(" · "), view: view || undefined,
         facets: { system: [system], classification: [classification], view: [view] }, searchText: text(row.检索),
@@ -141,12 +143,15 @@ export function openBuiltinCatalog(indexFile?: string, metadataDir?: string): Bu
         for (const item of views.length ? views : [row]) {
           const view = text(item.label) || text(item.角度) || undefined;
           const originalPath = asset(item.原图, collection, "image") ? item.原图 : item.预览图;
-          add({ category: "costume", collection, originalPath, thumbnailPath: item.缩略图, description, view, groupId, groupName, code: text(row.id),
+          add({ sensitive: [row, item].some((v) => v.sensitive === true || v.敏感 === true) || ["内衣・睡衣", "性感穿搭"].includes(classification),
+            category: "costume", collection, originalPath, thumbnailPath: item.缩略图, description, view, groupId, groupName, code: text(row.id),
             facets: { classification: [classification], collection: [collectionName], tag: tags, view: view ? [view] : [] }, searchText: text(row.检索),
           });
         }
       }
     }
+    const hidden = new Set([...entries.values()].filter((entry) => entry.sensitive).map((entry) => entry.groupId));
+    for (const entry of entries.values()) entry.sensitive = hidden.has(entry.groupId);
     if (!entries.size) throw new Error("Empty gallery catalog");
     return { status: "ready", imageOrigin: base.origin, entries };
   } catch {

@@ -550,7 +550,17 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.deepEqual(migrated.templates[1], fresh.templates[0]);
   assert.deepEqual(migrated.styles, fromV5.styles);
 
-  const listed = await api("/api/gallery/materials?category=pose");
+  const safe = await api("/api/gallery/materials?category=pose");
+  assert.equal(safe.total, 2);
+  assert.ok(!safe.options.system.includes("双人缠绵"));
+  const listed = await api("/api/gallery/materials?category=pose&adult=true");
+  const hidden = listed.groups[1];
+  const filtered = await api("/api/gallery/search?category=pose", 200, {
+    favorites: [hidden.id], restore: [hidden.defaultId, listed.groups[0].defaultId],
+  });
+  assert.equal(filtered.total, 0);
+  assert.equal(filtered.restored.length, 1);
+  assert.equal(filtered.restored[0].length, 4);
   assert.equal(listed.builtinStatus, "ready");
   assert.equal(listed.total, 3);
   assert.ok(listed.groups.some(({ name }) => name === "原图库曾隐藏"));
@@ -581,7 +591,11 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.equal(pose.view, "正面");
   const pageUrl = `/api/gallery/materials?category=person&q=${encodeURIComponent("分页合成人像")}`;
   const pageOne = await api(pageUrl);
+  assert.equal((await api(pageUrl + "&pageSize=12")).groups.length, 12);
+  await api(pageUrl + "&pageSize=13", 400);
   const pageTwo = await api(`${pageUrl}&offset=35`);
+  const favorites = await api("/api/gallery/search?category=person", 200, { favorites: [pageTwo.groups[0].id] });
+  assert.deepEqual(favorites.groups, pageTwo.groups);
   assert.equal(pageOne.total, 36);
   assert.equal(pageOne.groups.length, 35);
   assert.equal(pageTwo.groups.length, 1);

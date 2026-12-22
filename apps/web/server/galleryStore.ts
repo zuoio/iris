@@ -4,7 +4,7 @@ import {
 } from "../shared/gallery";
 import {
   MATERIAL_CATEGORIES, type CreativeSettings, type GalleryDraft, type GalleryDraftPlan, type GalleryMaterial,
-  type GalleryFilterOptions, type GalleryFilters, type GalleryMaterialGroup, type GalleryMaterialsResponse,
+  type GallerySearch, type GalleryFilterOptions, type GalleryFilters, type GalleryMaterialGroup, type GalleryMaterialsResponse,
   type ImageReference, type MaterialCategory, type PoseImageKind,
 } from "../shared/types";
 import type { IrisDatabase } from "./database";
@@ -32,7 +32,24 @@ export class GalleryStore {
     return reference && { ...row, source: "local", thumbnailUrl: reference.url, originalUrl: reference.url };
   }
 
-  list({ category, q, localOnly, offset, filters, poseImage }: {
+  private restore(ids: string[], adult: boolean): GalleryMaterial[][] {
+    const variants: GalleryMaterial[][] = [];
+    for (const id of ids) {
+      const entry = this.catalog.entries.get(id);
+      if (entry) {
+        if (adult || !entry.sensitive) variants.push([...this.catalog.entries.values()]
+          .filter((other) => other.groupId === entry.groupId).map((other) => other.material));
+      } else {
+        const row = this.db.get<LocalMaterial>("SELECT * FROM gallery_materials WHERE id = ?", id);
+        const local = row && this.localMaterial(row);
+        if (local) variants.push([local]);
+      }
+    }
+    return variants;
+  }
+
+  list({ category, q, localOnly, offset, filters, poseImage, pageSize = GALLERY_PAGE_SIZE, adult = false, favorites, restore }: GallerySearch & {
+    pageSize?: number; adult?: boolean;
     category: MaterialCategory; q: string; localOnly: boolean; offset: number; filters: GalleryFilters; poseImage: PoseImageKind;
   }): GalleryMaterialsResponse {
     const rows = this.db.all<LocalMaterial>(`SELECT m.* FROM gallery_materials m JOIN image_references r ON r.id = m.id
@@ -42,7 +59,7 @@ export class GalleryStore {
       return material ? [{ material, groupId: material.id, groupName: material.name, facets: {}, searchText: "" }] : [];
     });
     // Keep category pills available so users can switch directly from their uploads to a preset filter.
-    const builtin = [...this.catalog.entries.values()].filter((entry) => entry.material.category === category);
+    const builtin = [...this.catalog.entries.values()].filter((entry) => entry.material.category === category && (adult || !entry.sensitive));
     if (!localOnly) entries.push(...builtin);
 
     const byGroup = new Map<string, CatalogMaterial[]>();
@@ -71,7 +88,9 @@ export class GalleryStore {
       options[key] = values;
     }
     const choices: GalleryMaterialGroup[] = [];
+    const wanted = favorites && new Set(favorites);
     for (const [id, group] of byGroup) {
+      if (wanted && !wanted.has(id)) continue;
       if (category === "pose") group.sort((a, b) => viewRank(a.material.view) - viewRank(b.material.view));
       const first = group.find(matches);
       if (first) {
@@ -85,7 +104,7 @@ export class GalleryStore {
           details, variants: group.map(({ material }) => material) });
       }
     }
-    return { groups: choices.slice(offset, offset + GALLERY_PAGE_SIZE), total: choices.length, options, builtinStatus: this.catalog.status };
+    return { restored: restore && this.restore(restore, adult), groups: choices.slice(offset, offset + pageSize), total: choices.length, options, builtinStatus: this.catalog.status };
   }
 
   async upload(input: unknown, file: Express.Multer.File): Promise<GalleryMaterial> {

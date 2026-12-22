@@ -13,7 +13,7 @@ import type {
   ProviderSummary,
   ProvidersResponse,
   UploadReferencesResponse,
-  CreativeSettings, GalleryDraftPlan, GalleryFilters, GalleryMaterial, GalleryMaterialsResponse, ImageReference, MaterialCategory, MaterialDetailsInput, PoseImageKind, PrepareGalleryDraft,
+  CreativeSettings, GalleryDraftPlan, GalleryFilters, GallerySearch, GalleryMaterial, GalleryMaterialsResponse, ImageReference, MaterialCategory, MaterialDetailsInput, PoseImageKind, PrepareGalleryDraft,
 } from "../shared/types";
 
 export class ClientApiError extends Error {
@@ -196,14 +196,16 @@ export function deleteImages(ids: string[]): Promise<{ deletedIds: string[] }> {
   });
 }
 
-export function fetchGalleryMaterials(options: {
+export function fetchGalleryMaterials(options: GallerySearch & {
+  adult: boolean; pageSize: number;
   category: MaterialCategory; q: string; offset: number; localOnly: boolean;
   filters: GalleryFilters; poseImage: PoseImageKind;
 }, signal?: AbortSignal): Promise<GalleryMaterialsResponse> {
   const { category, q, offset, localOnly, filters, poseImage } = options;
-  const query = new URLSearchParams({ category, q, offset: String(offset), localOnly: String(localOnly), poseImage });
+  const query = new URLSearchParams({ category, q, offset: String(offset), localOnly: String(localOnly), poseImage, adult: String(options.adult), pageSize: String(options.pageSize) });
   for (const [field, value] of Object.entries(filters)) if (value) query.set(field, value);
-  return requestJson<GalleryMaterialsResponse>(`/api/gallery/materials?${query}`, { signal, cache: "no-store" });
+  return requestJson<GalleryMaterialsResponse>(`/api/gallery/search?${query}`, { signal, cache: "no-store",
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ favorites: options.favorites, restore: options.restore }) });
 }
 
 export function uploadGalleryMaterial(file: File, category: MaterialCategory, name: string, description: string) {

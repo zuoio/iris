@@ -6897,3 +6897,23 @@ button.queue-job:hover, button.queue-job:focus-visible { background: var(--paper
 .lightbox-retry { padding: 4px 8px; color: var(--surface-raised); border: 1px solid currentColor; border-radius: var(--radius-sm); }
 
 .creative-template-example { padding: 9px 11px; border-radius: var(--radius-sm); background: var(--paper-tint); color: var(--ink-soft); font: inherit; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.material-heart {
+  position: absolute; inset: 8px 8px auto auto; display: grid; place-items: center;
+  width: 32px; height: 32px; color: var(--ink); border-radius: 50%;
+  background: var(--surface-raised); box-shadow: 0 1px 6px #281b1424;
+}
+.material-heart:hover, .material-heart[aria-pressed="true"] { color: var(--accent-deep); }
+.material-card:has(.material-card-select[aria-pressed="true"]) { border-color: var(--accent); }
+.material-pills [aria-checked="true"], .material-pages [aria-current] { color: var(--accent-deep); background: var(--accent-wash); }
+.material-pages .material-segments button { min-width: 30px; min-height: 30px; display: grid; place-items: center; }
+.material-pages form { display: flex; align-items: center; gap: 6px; }
+.material-pages input, .material-pages select, .material-pages form button {
+  color: var(--ink); border: 1px solid var(--line); background: var(--surface); padding: 6px; border-radius: var(--radius-sm);
+}
+.material-pages input { width: 60px; }
+.material-pages form button:hover { background: var(--accent-wash); }
+@media (max-width: 600px) {
+  .material-pills { flex-wrap: nowrap; overflow-x: auto; padding-block: 3px; }
+  .material-count { flex: none; }
+}

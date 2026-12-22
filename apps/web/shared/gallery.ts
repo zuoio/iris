@@ -2,6 +2,7 @@ import { MATERIAL_CATEGORIES, type GalleryFilterField, type GalleryMaterial, typ
 export { DEFAULT_CREATIVE_SETTINGS, DEFAULT_GALLERY_STYLE_ID } from "./galleryDefaults";
 
 export const GALLERY_PAGE_SIZE = 35;
+export const GALLERY_PAGE_SIZES = [12, 24, GALLERY_PAGE_SIZE, 60, 96];
 export const MAX_CREATIVE_ITEMS = 24;
 export const TEMPLATE_LIMIT = 6000;
 export const STYLE_LIMIT = 1200;
