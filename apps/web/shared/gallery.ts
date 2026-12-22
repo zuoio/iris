@@ -28,7 +28,7 @@ export const TEMPLATE_FIELDS = {
   recipe: ["faceless"],
 } as const;
 
-function placeholders(): RegExp {
+export function placeholders(): RegExp {
   return /\$\{([^{}]*)\}|\$((?:person|pose|costume|style|recipe)(?:\.[A-Za-z_][A-Za-z_0-9]*)+)/g;
 }
 

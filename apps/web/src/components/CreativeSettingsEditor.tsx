@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, ChevronDown, CodeXml, Loader2, Plus, Trash2 } from "lucide-react";
-import { DEFAULT_CREATIVE_SETTINGS, MAX_CREATIVE_ITEMS, STYLE_LIMIT, TEMPLATE_LIMIT } from "../../shared/gallery";
+import { TemplateInput } from "./TemplateInput";
+import { invalidPlaceholder, DEFAULT_CREATIVE_SETTINGS, MAX_CREATIVE_ITEMS, STYLE_LIMIT, TEMPLATE_LIMIT } from "../../shared/gallery";
 import type { CreativeSettings } from "../../shared/types";
 import { fetchCreativeSettings, saveCreativeSettings } from "../api";
 import { errorMessage, isAbortError } from "../lib/format";
@@ -28,6 +29,7 @@ export function CreativeSettingsEditor({ section, onStatus, onSaved }: {
   const selected = items.find(({ id }) => id === selectedId);
   const content = selected ? ("body" in selected ? selected.body : selected.description) : "";
   const limit = templates ? TEMPLATE_LIMIT : STYLE_LIMIT;
+  const invalid = templates && draft?.templates.find((item) => !item.body.trim() || invalidPlaceholder(item.body));
   const dirty = Boolean(draft && saved && JSON.stringify(draft) !== JSON.stringify(saved));
 
   useEffect(() => {
@@ -78,7 +80,7 @@ export function CreativeSettingsEditor({ section, onStatus, onSaved }: {
   };
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!draft || saveLock.current || !dirty) return;
+    if (!draft || saveLock.current || invalid || !dirty) return;
     saveLock.current = true;
     setBusy(true);
     setError("");
@@ -121,17 +123,18 @@ export function CreativeSettingsEditor({ section, onStatus, onSaved }: {
             <span className="provider-field-label">{templates ? "模板名称" : "画风名称"}</span>
             <input className="provider-input" ref={nameRef} value={selected.name} onChange={(event) => updateName(event.target.value)} required maxLength={60} disabled={busy} />
           </label>
-          <label className="provider-field">
-            <span className="provider-field-label">{templates ? "模板内容" : "画风描述"}
+          {templates ? <TemplateInput key={selected.id} disabled={busy} value={content} onChange={updateContent} /> : <label className="provider-field">
+            <span className="provider-field-label">画风描述
               <small aria-hidden="true">{content.length} / {limit}</small>
             </span>
             <textarea className="provider-input" key={selected.id} value={content} onChange={(event) => updateContent(event.target.value)}
-              placeholder={templates ? "输入提示词，可使用下方的占位符" : "描述光线、色调、质感等，例如：自然柔光，低饱和暖色，细腻胶片颗粒。"}
-              required maxLength={limit} rows={templates ? 9 : 6} disabled={busy} />
-          </label>
+              placeholder="描述光线、色调、质感等，例如：自然柔光，低饱和暖色，细腻胶片颗粒。"
+              required maxLength={limit} rows={6} disabled={busy} />
+          </label>}
           {templates ? <TemplateHelp /> : <p>在素材图库底部选用画风，点击「下一步」后，画风描述会填入创作草稿。</p>}
         </div>}
       </div>
+      {invalid && (invalid.id !== selectedId || !content.trim()) && <p role="alert" className="material-error creative-save-error">请检查「{invalid.name}」的模板内容和占位符。</p>}
       {error && <p className="material-error creative-save-error" role="alert">{error}</p>}
       <div className="provider-form-footer">
         {selected && <button type="button" className="provider-delete-button" disabled={busy || (templates && items.length <= 1)} onClick={remove}>
@@ -145,7 +148,7 @@ export function CreativeSettingsEditor({ section, onStatus, onSaved }: {
               <Check size={14} />设为当前模板
             </button>
           )}
-          <button type="submit" className="button button-primary" disabled={!dirty || busy}>{busy ? "正在保存…" : "保存更改"}</button>
+          <button type="submit" className="button button-primary" disabled={!dirty || busy || Boolean(invalid)}>{busy ? "正在保存…" : "保存更改"}</button>
         </div>
       </div>
     </form>
