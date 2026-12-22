@@ -921,7 +921,7 @@ export function ChatView({
     update({ status: "uploading", error: undefined });
     void prepareGalleryReference(materialId, controller.signal).then((reference) => {
       if (controller.signal.aborted) return;
-      update({ status: "ready", reference, name: reference.originalName, previewUrl: reference.url });
+      update({ status: "ready", reference, name: reference.originalName ?? "参考图", previewUrl: reference.url });
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) update({ status: "error", error: errorMessage(reason) });
     }).finally(() => { if (requests.get(localId) === controller) requests.delete(localId); });

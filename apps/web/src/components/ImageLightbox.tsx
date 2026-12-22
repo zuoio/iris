@@ -4,6 +4,7 @@ import { getRatio } from "../../shared/constants";
 import type { AppConfig, ImageReference, ImageRecord } from "../../shared/types";
 import { copyText, downloadName, errorMessage, extensionForMime, formatBytes, formatDimensions, formatFullDate, getModelLabel, getProviderName, getQualityLabel } from "../lib/format";
 import { uploadReferences } from "../api";
+import { ReferencePreview } from "./ReferencePreview";
 import { ImageViewer } from "./ImageViewer";
 
 interface ImageLightboxProps {
@@ -37,6 +38,7 @@ export function ImageLightbox({
   onReference, referenceFull, onDelete,
   notify,
 }: ImageLightboxProps) {
+  const [preview, setPreview] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -93,6 +95,9 @@ export function ImageLightbox({
       setFavoriteBusy(false);
     }
   };
+
+  if (preview !== null) return <ReferencePreview items={image.references.map((ref) => ({ ...ref, name: ref.originalName ?? "参考图" }))}
+    index={preview} onChange={setPreview} onClose={() => setPreview(null)} backLabel="返回作品" />;
 
   return (
     <ImageViewer image={{ id: image.id, url: image.url, alt: `生成结果：${image.prompt}`, width: image.width, height: image.height }}
@@ -151,16 +156,14 @@ export function ImageLightbox({
         <div className="lightbox-references">
           <div className="lightbox-block-label">参考图 · {image.references.length}</div>
           <div className="lightbox-reference-grid">
-            {image.references.map((reference) => (
-              <a
+            {image.references.map((reference, position) => (
+              <button type="button"
                 key={reference.id}
-                href={reference.url}
-                target="_blank"
-                rel="noreferrer"
+                onClick={() => setPreview(position)}
                 title={reference.originalName ?? "参考图"}
               >
                 <img src={reference.url} alt={reference.originalName ?? "参考图"} loading="lazy" />
-              </a>
+              </button>
             ))}
           </div>
         </div>

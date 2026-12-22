@@ -12,7 +12,6 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 import { MaterialUploadDialog } from "./MaterialUploadDialog";
 import { MaterialAngles, MaterialPreview, MaterialThumbnail, materialChoiceLabel } from "./MaterialPreview";
-
 import { GalleryPages } from "./GalleryPages";
 
 const PREFS = "iris.gallery.v1";
@@ -103,7 +102,9 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
   const [confirmAdult, setConfirmAdult] = useState(false);
   const [pageSize, setPageSize] = useState(prefs?.pageSize ?? GALLERY_PAGE_SIZE);
   const [views, setViews] = useState(prefs?.views ?? { pose: "", costume: "" });
-  const [restore, setRestore] = useState<string[] | undefined>(prefs?.ids.length ? prefs.ids : undefined);
+  // Resolve saved IDs in the first successful list response, not on every filter change.
+  const pendingIds = useRef(prefs?.ids ?? []);
+  const [restoring, setRestoring] = useState(Boolean(prefs?.ids.length));
   const [saveError, setSaveError] = useState(!prefs);
   const variants = useRef<Partial<Record<MaterialCategory, GalleryMaterial[]>>>({});
   const [category, setCategory] = useState<MaterialCategory>("person");
@@ -138,17 +139,18 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
 
   useEffect(() => {
     try {
-      const ids = restore ?? Object.values(selected).flatMap((item) => item ? [item.id] : []);
+      const ids = restoring ? pendingIds.current : Object.values(selected).flatMap((item) => item ? [item.id] : []);
       localStorage.setItem(PREFS, JSON.stringify({ favorites, adult, pageSize, views, poseImage, ids }));
       setSaveError(false);
     } catch { setSaveError(true); }
-  }, [selected, favorites, adult, pageSize, views, poseImage, restore]);
+  }, [selected, favorites, adult, pageSize, views, poseImage, restoring]);
 
   const wanted = favoritesOnly ? favorites : undefined;
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setLoadError("");
+    const restore = pendingIds.current.length ? pendingIds.current : undefined;
     void fetchGalleryMaterials({ category, q: query, offset, localOnly, filters, poseImage, pageSize, adult, favorites: wanted, restore }, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
@@ -159,7 +161,8 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
             if (item) { next[item.category] = item; variants.current[item.category] = group; }
           }
           setSelected(next);
-          setRestore(undefined);
+          pendingIds.current = [];
+          setRestoring(false);
         }
         if (offset && offset >= result.total) setOffset(Math.max(0, Math.ceil(result.total / pageSize) - 1) * pageSize);
         setData(result);
@@ -167,7 +170,7 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
         if (!isAbortError(error)) setLoadError(errorMessage(error));
       }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [category, query, offset, localOnly, filters, poseImage, reload, pageSize, adult, wanted, restore]);
+  }, [category, query, offset, localOnly, filters, poseImage, reload, pageSize, adult, wanted]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -188,19 +191,26 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
     setOffset(pageOffset);
     scrollRef.current?.scrollTo(0, 0);
   };
-  const changeView = (view: string, mode = poseImage) => {
+  const rememberView = (view: string, mode = poseImage) => {
     if (category === "person") return;
     setViews((current) => ({ ...current, [category]: view }));
     setFilters((current) => ({ ...current, view }));
     if (category === "pose") setPoseImage(mode);
+    changePage(0);
+  };
+  const changeView = (view: string, mode = poseImage) => {
+    rememberView(view, mode);
     const current = selected[category];
     const next = variants.current[category]?.find((v) => (!view || v.view === view) && (category !== "pose" || v.poseImage === mode));
     if (next && current?.source === "builtin") setSelected({ ...selected, [category]: next });
-    changePage(0);
   };
   const select = (material: GalleryMaterial, group: GalleryMaterialGroup) => {
     variants.current[category] = group.variants;
-    if (material.view && material.id !== selected[category]?.id) changeView(material.view, material.poseImage);
+    const activeView = category === "pose" ? filters.view || DEFAULT_POSE_VIEW : filters.view;
+    if (material.view && material.id !== selected[category]?.id &&
+      (material.view !== activeView || (material.poseImage && material.poseImage !== poseImage))) {
+      rememberView(material.view, material.poseImage);
+    }
     setPrepareError("");
     setSelected((current) => ({ ...current, [material.category]: current[material.category]?.id === material.id ? undefined : material }));
   };
@@ -266,9 +276,9 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
             <WorkspaceTabs id="material-tabs" label="素材类别" choices={TABS} active={category} onSelect={(next) => {
               if (next === category) return;
               setCategory(next); setData(null); setQuery(""); setLocalOnly(selected[next]?.source === "local"); setFavoritesOnly(false);
-              setFilters(next === "person" ? {} : { view: views[next] }); changePage(0); setUploadOpen(false);
+              setFilters(next === "person" || selected[next]?.source === "local" ? {} : { view: views[next] }); changePage(0); setUploadOpen(false);
             }} />
-            <button type="button" className="button button-secondary material-upload-toggle" disabled={preparing || Boolean(restore)}
+            <button type="button" className="button button-secondary material-upload-toggle" disabled={preparing || restoring}
               aria-haspopup="dialog" title={`上传${MATERIAL_LABELS[category]}素材`} onClick={() => setUploadOpen(true)}>
               <ImagePlus size={16} />上传素材
             </button>
@@ -305,16 +315,21 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
             <button type="button" aria-pressed={!localOnly && !favoritesOnly && !hasFacets} onClick={() => setSource(false)}>{copy.all}</button>
             <button type="button" aria-pressed={localOnly} onClick={() => setSource(true)}>我的素材</button>
             <button type="button" aria-pressed={favoritesOnly} onClick={() => { setLocalOnly(false); setFavoritesOnly(!favoritesOnly); changePage(0); }}>我的收藏</button>
-            <button type="button" role="switch" aria-checked={adult} disabled={preparing || Boolean(restore)} onClick={() => {
+            <button type="button" role="switch" aria-checked={adult} disabled={preparing || restoring} onClick={() => {
               if (!adult) { setConfirmAdult(true); return; }
-              setAdult(false); setData(null); setRestore(chosen.map((item) => item.id)); setSelected({}); setQuery(""); setFilters({}); changePage(0);
+              pendingIds.current = chosen.map((item) => item.id);
+              setRestoring(chosen.length > 0);
+              setAdult(false); setData(null); setSelected({}); setQuery("");
+              setFilters(category === "person" || localOnly ? {} : { view: views[category] }); changePage(0);
             }}>18+ 敏感素材</button>
-            {copy.primary.flatMap((field) => orderedOptions(field, data?.options[field]).map((option) => {
-              const active = !localOnly && filters[field] === option;
-              return <button type="button" key={`${field}:${option}`} aria-pressed={active} onClick={() => setFacet(field, active ? "" : option)}>
-                {field === "section" && option === "造型氛围" ? "氛围素材" : option}
-              </button>;
-            }))}
+            <div className="material-categories">
+              {copy.primary.flatMap((field) => orderedOptions(field, data?.options[field]).map((option) => {
+                const active = !localOnly && filters[field] === option;
+                return <button type="button" key={`${field}:${option}`} aria-pressed={active} onClick={() => setFacet(field, active ? "" : option)}>
+                  {field === "section" && option === "造型氛围" ? "氛围素材" : option}
+                </button>;
+              }))}
+            </div>
             <span className="material-count" role="status">{loading ? "正在加载…" : data && !loadError ? `${data.total.toLocaleString("zh-CN")} 项素材` : ""}</span>
           </div>
           {saveError && <p role="alert">无法保存图库偏好，请检查浏览器存储权限。</p>}
@@ -325,7 +340,7 @@ export function MaterialGallery({ creativeRevision, onUseDraft }: {
           )}
           {loading ? <p className="material-empty" role="status"><Loader2 size={18} className="spin" />正在加载素材…</p>
             : loadError ? <div className="material-empty"><p role="alert">{loadError}</p><button type="button" className="button button-secondary" onClick={() => setReload((value) => value + 1)}>重试</button></div>
-            : !data?.groups.length ? <p className="material-empty">{localOnly && !query ? "这个分类还没有你的素材，可上传图片。" : hasFilters ? "没有符合筛选条件的素材。" : poseImage === "depth" ? "没有可用的姿势深度图。" : "这里还没有素材，可上传自己的图片。"}</p>
+            : !data?.groups.length ? <p className="material-empty">{favoritesOnly && !favorites.length ? "还没有收藏，点击卡片右上角的爱心即可收藏。" : localOnly && !query ? "这个分类还没有你的素材，可上传图片。" : hasFilters ? "没有符合筛选条件的素材。" : category === "pose" && poseImage === "depth" ? "没有可用的姿势深度图。" : "这里还没有素材，可上传自己的图片。"}</p>
             : <>
               <div className="material-grid">
                 {data.groups.map((group) => <GalleryCard key={`${group.id}:${group.defaultId}`} group={group} view={category === "pose" ? poseView : filters.view}
