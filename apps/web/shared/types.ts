@@ -230,3 +230,80 @@ export interface StudioSnapshot {
   sessions: ChatSession[];
   active: ActiveGeneration[];
 }
+
+export const MATERIAL_CATEGORIES = ["person", "pose", "costume"] as const;
+export type MaterialCategory = (typeof MATERIAL_CATEGORIES)[number];
+
+export type GalleryFilterField = "section" | "hairLength" | "hairStyle" | "system"
+  | "classification" | "view" | "collection" | "tag";
+export type GalleryFilters = Partial<Record<GalleryFilterField, string>>;
+export type GalleryFilterOptions = Partial<Record<GalleryFilterField, string[]>>;
+export type PoseImageKind = "model" | "depth";
+
+export interface GalleryMaterial {
+  id: string;
+  category: MaterialCategory;
+  source: "builtin" | "local";
+  name: string;
+  description: string;
+  thumbnailUrl: string;
+  originalUrl: string;
+  view?: string;
+  poseImage?: PoseImageKind;
+  hairDescription?: string;
+}
+
+export interface GalleryMaterialGroup {
+  id: string;
+  name: string;
+  defaultId: string;
+  code?: string;
+  details?: GalleryFilterOptions;
+  variants: GalleryMaterial[];
+}
+
+export interface GalleryMaterialsResponse {
+  groups: GalleryMaterialGroup[];
+  options: GalleryFilterOptions;
+  total: number;
+  builtinStatus: "ready" | "unconfigured" | "unavailable";
+}
+
+export interface PromptTemplate {
+  id: string;
+  name: string;
+  body: string;
+}
+
+export interface StylePreset {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface CreativeSettings {
+  revision: number;
+  activeTemplateId: string;
+  templates: PromptTemplate[];
+  styles: StylePreset[];
+}
+
+export interface PrepareGalleryDraft {
+  materialIds: string[];
+  styleId: string | null;
+}
+
+export interface GalleryDraft {
+  prompt: string;
+  references: ImageReference[];
+}
+
+export interface GalleryDraftPlan {
+  prompt: string;
+  materials: GalleryMaterial[];
+}
+
+export interface MaterialDetailsInput {
+  name: string;
+  description: string;
+}

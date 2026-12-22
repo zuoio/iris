@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   AlertCircle,
+  RefreshCw,
   ArrowUp,
   Check,
   ChevronDown,
@@ -43,6 +44,7 @@ interface ComposerProps {
   onSettingsChange: (settings: GenerationSettings) => void;
   onAddFiles: (files: File[]) => void;
   onRemoveAttachment: (localId: string) => void;
+  onRetryAttachment: (attachment: DraftAttachment) => void;
   onSubmit: () => void;
   onOpenProviders: () => void;
 }
@@ -67,6 +69,7 @@ export function Composer({
   onSettingsChange,
   onAddFiles,
   onRemoveAttachment,
+  onRetryAttachment,
   onSubmit,
   onOpenProviders,
 }: ComposerProps) {
@@ -212,17 +215,19 @@ export function Composer({
                 className={`attachment ${attachment.status === "error" ? "has-error" : ""}`}
                 title={attachment.status === "error" ? attachment.error : attachment.name}
               >
-                <img src={attachment.previewUrl} alt={attachment.name} />
+                <img src={attachment.previewUrl} alt={attachment.name} referrerPolicy="no-referrer" />
                 {attachment.status === "uploading" && (
-                  <span className="attachment-overlay">
+                  <span className="attachment-overlay" role="status" aria-label={`正在准备参考图 ${attachment.name}`}>
                     <Loader2 size={15} className="spin" />
                   </span>
                 )}
-                {attachment.status === "error" && (
-                  <span className="attachment-overlay is-error">
-                    <AlertCircle size={15} />
-                  </span>
-                )}
+                {attachment.status === "error" && (attachment.materialId ? (
+                  <button type="button" className="attachment-overlay is-error" title={attachment.error}
+                    aria-label={`重试参考图 ${attachment.name}：${attachment.error ?? "准备失败"}`}
+                    onClick={() => onRetryAttachment(attachment)}><RefreshCw size={15} /></button>
+                ) : (
+                  <span className="attachment-overlay is-error"><AlertCircle size={15} /></span>
+                ))}
                 <button
                   type="button"
                   className="attachment-remove"
@@ -625,9 +630,9 @@ export function Composer({
                 : !activeModel
                   ? "请选择可用模型"
                   : uploading
-                    ? "参考图上传中…"
+                    ? "参考图准备中…"
                     : failedAttachment
-                      ? "请移除上传失败的参考图"
+                      ? "请重试或移除准备失败的参考图"
                       : submitting
                         ? "正在提交任务…"
                         : settings.batchSize > 1

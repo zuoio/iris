@@ -5,6 +5,7 @@ import type {
   AppConfig,
   SubmitGeneration,
   ImageRecord,
+  GalleryDraftPlan,
   ImageReference,
 } from "../shared/types";
 import {
@@ -18,7 +19,8 @@ import {
   ClientApiError,
 } from "./api";
 import { BrandMark } from "./components/BrandMark";
-import { ProviderSettingsDialog } from "./components/ProviderSettingsDialog";
+import { SettingsDialog } from "./components/SettingsDialog";
+import { MaterialGallery } from "./components/MaterialGallery";
 import { ChatView } from "./components/ChatView";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { LibraryView } from "./components/LibraryView";
@@ -84,7 +86,9 @@ export default function App() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [configLoading, setConfigLoading] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [providerDialogOpen, setProviderDialogOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [creativeRevision, setCreativeRevision] = useState(0);
+  const [draftSeed, setDraftSeed] = useState<{ sessionId: string; content: GalleryDraftPlan } | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [imageCount, setImageCount] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -164,7 +168,7 @@ export default function App() {
   }, [draft.id, snapshot]);
 
   useEffect(() => {
-    const base = view === "library" ? "作品库" : activeSession?.title || "创作台";
+    const base = view === "library" ? "作品库" : view === "gallery" ? "素材图库" : activeSession?.title || "创作台";
     document.title = `${base} · Iris`;
   }, [view, activeSession?.title]);
 
@@ -216,6 +220,15 @@ export default function App() {
     setView("create");
     setMobileSidebarOpen(false);
   }, []);
+
+  const handleGalleryDraft = (content: GalleryDraftPlan) => {
+    const fresh = createSession();
+    setDraftSeed({ sessionId: fresh.id, content });
+    setDraft(fresh);
+    setActiveSessionId(fresh.id);
+    setView("create");
+  };
+  const clearDraftSeed = useCallback(() => setDraftSeed(null), []);
 
   const handleRenameSession = useCallback(async (id: string, title: string) => {
     const nextTitle = Array.from(title.trim()).slice(0, 60).join("");
@@ -308,7 +321,7 @@ export default function App() {
           if (session) setSessionToDelete(session);
         }}
         onNavigate={setView}
-        onOpenProviders={() => setProviderDialogOpen(true)}
+        onOpenProviders={() => setSettingsOpen(true)}
       />
 
       <div className="workspace">
@@ -321,7 +334,7 @@ export default function App() {
           onOpenSidebar={() => setMobileSidebarOpen(true)}
           onOpenLibrary={() => setView("library")}
           onNewSession={handleNewSession}
-          onOpenProviders={() => setProviderDialogOpen(true)}
+          onOpenProviders={() => setSettingsOpen(true)}
         />
 
         <div className="workspace-view">
@@ -329,15 +342,19 @@ export default function App() {
             <ChatView
               key={activeSession.id}
               session={activeSession}
+              initialDraft={draftSeed?.sessionId === activeSession.id ? draftSeed.content : undefined}
+              onInitialDraftApplied={clearDraftSeed}
               config={config}
               settings={settings}
               onSettingsChange={setSettings}
               onGenerate={handleGenerate}
               onRetry={handleRetry}
               onToggleFavorite={handleFavoriteImage}
-              onOpenProviders={() => setProviderDialogOpen(true)}
+              onOpenProviders={() => setSettingsOpen(true)}
               notify={notify}
             />
+          ) : view === "gallery" ? (
+            <MaterialGallery creativeRevision={creativeRevision} onUseDraft={handleGalleryDraft} />
           ) : view === "library" ? (
             <LibraryView
               config={config}
@@ -358,9 +375,10 @@ export default function App() {
         </div>
       </div>
 
-      <ProviderSettingsDialog
-        open={providerDialogOpen}
-        onClose={() => setProviderDialogOpen(false)}
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onCreativeSaved={() => { setCreativeRevision((value) => value + 1); notify("创作设置已保存"); }}
         onChanged={() => loadConfig("refresh")}
         notify={notify}
       />

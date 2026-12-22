@@ -21,12 +21,20 @@ import { GenerationWorker } from "./generationWorker";
 import { StudioStore } from "./studioStore";
 import { parseLegacySession, parseLocalId } from "./legacyHistory";
 
+import { GALLERY_FACETS, isMaterialCategory } from "../shared/gallery";
+import type { GalleryFilters } from "../shared/types";
+import { openBuiltinCatalog } from "./galleryCatalog";
+import { GalleryStore } from "./galleryStore";
+
 const app = express();
 const db = new IrisDatabase(serverConfig.dataDir);
 const store = new LibraryStore(serverConfig.dataDir, db);
 const providerStore = new ProviderStore(serverConfig.dataDir, db);
 const studio = new StudioStore(db, store);
 const worker = new GenerationWorker(studio, providerStore, store);
+const gallery = new GalleryStore(db, store,
+  openBuiltinCatalog(process.env.GALLERY_INDEX_PATH?.trim(), process.env.GALLERY_METADATA_DIR?.trim()),
+  serverConfig.maxUploadMb * 1024 * 1024, serverConfig.maxPromptChars);
 
 function buildPublicConfig(): AppConfig {
   const models = providerStore.listAvailableModels();
@@ -88,7 +96,7 @@ app.use((_req, res, next) => {
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:${gallery.catalog.imageOrigin ? ` ${gallery.catalog.imageOrigin}` : ""}; font-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
   );
   next();
 });
@@ -159,6 +167,52 @@ app.delete(
     res.json({ deletedId: req.params.id });
   }),
 );
+
+app.get("/api/gallery/materials", (req, res) => {
+  const { category, q = "", offset = "0", localOnly, poseImage = "model" } = req.query;
+  const invalidQuery = () => new AppError(400, "INVALID_GALLERY_QUERY", "素材筛选参数不正确，请重新选择分类。");
+  if (!isMaterialCategory(category) || typeof q !== "string" || q.length > 100
+    || typeof offset !== "string" || !/^\d{1,6}$/.test(offset) || (poseImage !== "model" && poseImage !== "depth")) throw invalidQuery();
+  const filters: GalleryFilters = {};
+  for (const field of GALLERY_FACETS[category]) {
+    const value = req.query[field];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.length > 160) throw invalidQuery();
+    if (value.trim()) filters[field] = value.trim();
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.json(gallery.list({ category, q: q.trim(), localOnly: localOnly === "true", offset: Number(offset), filters, poseImage }));
+});
+
+app.post("/api/gallery/materials", upload.single("file"), asyncRoute(async (req, res) => {
+  if (!req.file) throw new AppError(400, "NO_FILES", "请选择一张要添加的图片。");
+  const material = await gallery.upload(req.body, req.file);
+  res.status(201).json(material);
+}));
+
+app.patch("/api/gallery/materials/:id", (req, res) => res.json(gallery.updateLocal(req.params.id, req.body)));
+app.delete("/api/gallery/materials/:id", (req, res) => {
+  gallery.deleteLocal(req.params.id);
+  res.status(204).end();
+});
+
+app.get("/api/creative-settings", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(gallery.settings());
+});
+app.put("/api/creative-settings", (req, res) => res.json(gallery.saveSettings(req.body)));
+app.post("/api/gallery/plan", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(gallery.plan(req.body));
+});
+app.post("/api/gallery/materials/:id/reference", asyncRoute(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await gallery.prepareReference(req.params.id));
+}));
+app.post("/api/gallery/prepare", asyncRoute(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await gallery.prepare(req.body));
+}));
 
 app.post("/api/references", (req, res, next) => {
   upload.array("files", serverConfig.maxReferences)(req, res, (error) => {

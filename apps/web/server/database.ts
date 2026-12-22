@@ -2,7 +2,9 @@ import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { MAX_PROVIDER_TIMEOUT_SECONDS } from "../shared/types";
+import { MAX_PROVIDER_TIMEOUT_SECONDS, type CreativeSettings } from "../shared/types";
+import { MAX_CREATIVE_ITEMS } from "../shared/gallery";
+import { migrateGalleryTemplate, upgradeGalleryDefaults } from "../shared/galleryDefaults";
 
 export class IrisDatabase {
   readonly sql: DatabaseSync;
@@ -14,15 +16,8 @@ export class IrisDatabase {
     this.sql.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.transaction(() => {
       const version = this.get<{ user_version: number }>("PRAGMA user_version")?.user_version;
-      // Gallery versions 3–7 keep the v2 core tables intact. Leave their extra
-      // tables and version untouched; only gallery builds may migrate them.
       if (version === undefined || version < 0 || version > 7) {
         throw new Error(`Unsupported Iris database schema version: ${version}. Use a compatible Iris build.`);
-      }
-      if (version > 2 && !this.get(`SELECT 1 FROM sqlite_schema WHERE type = 'table'
-        AND name IN ('gallery_materials', 'gallery_reference_cache', 'creative_settings')
-        GROUP BY type HAVING count(*) = 3`)) {
-        throw new Error("Unsupported Iris database schema version: missing gallery tables");
       }
       if (version === 0) this.sql.exec(schema);
       if (version < 2) {
@@ -32,6 +27,61 @@ export class IrisDatabase {
             CHECK (timeoutSeconds BETWEEN 1 AND ${MAX_PROVIDER_TIMEOUT_SECONDS});
           PRAGMA user_version = 2;
         `);
+      }
+      if (version < 3) {
+        this.sql.exec(`
+          CREATE TABLE gallery_materials (
+            id TEXT PRIMARY KEY REFERENCES image_references(id),
+            category TEXT NOT NULL CHECK (category IN ('person','pose','costume')),
+            name TEXT NOT NULL, description TEXT NOT NULL
+          );
+          CREATE TABLE gallery_reference_cache (
+            cacheKey TEXT PRIMARY KEY, referenceId TEXT NOT NULL REFERENCES image_references(id)
+          );
+          CREATE TABLE creative_settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, config TEXT NOT NULL
+          );
+          PRAGMA user_version = 3;
+        `);
+      }
+      if (version < 4) {
+        // Schema 3 shipped with two cache-key layouts. Only the derived cache is disposable;
+        // image_references and historical links must stay intact in either layout.
+        const columns = this.all<{ name: string }>("PRAGMA table_info(gallery_reference_cache)");
+        if (!columns.some(({ name }) => name === "cacheKey")) {
+          this.sql.exec(`
+            DROP TABLE IF EXISTS gallery_reference_cache;
+            CREATE TABLE gallery_reference_cache (
+              cacheKey TEXT PRIMARY KEY, referenceId TEXT NOT NULL REFERENCES image_references(id)
+            );
+          `);
+        }
+        const settings = this.get<{ config: string }>("SELECT config FROM creative_settings WHERE id = 1");
+        if (settings) {
+          const previous = JSON.parse(settings.config) as Omit<CreativeSettings, "revision">;
+          const upgraded = upgradeGalleryDefaults(previous, MAX_CREATIVE_ITEMS);
+          if (JSON.stringify(upgraded) !== JSON.stringify(previous)) {
+            this.run("UPDATE creative_settings SET revision = revision + 1, config = ? WHERE id = 1", JSON.stringify(upgraded));
+          }
+        }
+        this.sql.exec("PRAGMA user_version = 4");
+      }
+      // Check after the v3 migration, which can rebuild a missing derived cache.
+      if (!this.get(`SELECT 1 FROM sqlite_schema WHERE type = 'table'
+        AND name IN ('gallery_materials', 'gallery_reference_cache', 'creative_settings')
+        GROUP BY type HAVING count(*) = 3`)) {
+        throw new Error("Unsupported Iris database schema version: missing gallery tables");
+      }
+      if (version < 7) {
+        const record = this.get<{ config: string }>("SELECT config FROM creative_settings WHERE id = 1");
+        if (record) {
+          const previous = JSON.parse(record.config) as Omit<CreativeSettings, "revision">;
+          const templates = previous.templates.map((template) => migrateGalleryTemplate(template, version < 5));
+          if (templates.some((template, index) => template.body !== previous.templates[index].body)) {
+            this.run("UPDATE creative_settings SET revision = revision + 1, config = ? WHERE id = 1", JSON.stringify({ ...previous, templates }));
+          }
+        }
+        this.sql.exec("PRAGMA user_version = 7");
       }
     });
   }

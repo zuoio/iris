@@ -38,8 +38,8 @@ export function Topbar({
           <Menu size={19} />
         </button>
         <div className="topbar-heading">
-          <span className="topbar-eyebrow">{view === "create" ? "创作台" : "作品库"}</span>
-          <span className="topbar-title">{view === "create" ? title : "全部作品"}</span>
+          <span className="topbar-eyebrow">{view === "create" ? "创作台" : view === "gallery" ? "素材图库" : "作品库"}</span>
+          <span className="topbar-title">{view === "create" ? title : view === "gallery" ? "选择参考素材" : "全部作品"}</span>
         </div>
       </div>
 
@@ -71,8 +71,8 @@ export function Topbar({
           type="button"
           className="icon-button topbar-help"
           onClick={onOpenProviders}
-          aria-label="模型供应商设置"
-          title="模型供应商设置"
+          aria-label="设置"
+          title="设置"
         >
           <Settings2 size={18} strokeWidth={1.8} />
         </button>
