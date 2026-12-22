@@ -33,7 +33,10 @@ import type { AppConfig, ModelInfo } from "../../shared/types";
 import { BATCH_SIZE_OPTIONS } from "../lib/batch";
 import type { BatchSize, DraftAttachment, GenerationSettings } from "../types";
 
+import { ReferencePreview } from "./ReferencePreview";
+
 interface ComposerProps {
+  onMoveAttachment: (from: number, to: number) => void;
   config: AppConfig;
   settings: GenerationSettings;
   value: string;
@@ -68,11 +71,14 @@ export function Composer({
   onValueChange,
   onSettingsChange,
   onAddFiles,
-  onRemoveAttachment,
+  onMoveAttachment, onRemoveAttachment,
   onRetryAttachment,
   onSubmit,
   onOpenProviders,
 }: ComposerProps) {
+  const [preview, setPreview] = useState<number | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const pointer = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuId>(null);
   const [dragging, setDragging] = useState(false);
   const [composing, setComposing] = useState(false);
@@ -192,6 +198,9 @@ export function Composer({
 
   return (
     <div className="composer-wrap" ref={rootRef}>
+      {preview !== null && <ReferencePreview items={attachments.filter((item) => item.previewUrl).map((item) => ({
+        id: item.localId, name: item.name, url: item.previewUrl,
+      }))} index={preview} onChange={setPreview} onClose={() => setPreview(null)} />}
       <form
         className={`composer ${dragging ? "is-dragging" : ""}`}
         onSubmit={handleSubmit}
@@ -209,13 +218,45 @@ export function Composer({
 
         {attachments.length > 0 && (
           <div className="attachment-strip" aria-label="参考图">
-            {attachments.map((attachment) => (
+            {attachments.map((attachment, index) => (
               <div
-                key={attachment.localId}
+                key={attachment.localId} data-slot={index} data-target={dropIndex === index}
                 className={`attachment ${attachment.status === "error" ? "has-error" : ""}`}
                 title={attachment.status === "error" ? attachment.error : attachment.name}
               >
-                <img src={attachment.previewUrl} alt={attachment.name} referrerPolicy="no-referrer" />
+                <button className="attachment-preview" type="button" disabled={submitting}
+                  aria-label={`预览参考图 ${index + 1}：${attachment.name}，左右方向键排序`}
+                  title="点击预览，拖动或用左右方向键排序"
+                  onPointerDown={(event) => {
+                    if (!event.isPrimary || event.button !== 0) return;
+                    pointer.current = { x: event.clientX, y: event.clientY, moved: false };
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                  }}
+                  onPointerMove={(event) => {
+                    const start = pointer.current;
+                    if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5 && !start.moved) return;
+                    start.moved = true;
+                    const slot = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>(".attachment");
+                    setDropIndex(slot ? Number(slot.dataset.slot) : null);
+                  }}
+                  onPointerUp={() => {
+                    if (pointer.current?.moved && dropIndex !== null) onMoveAttachment(index, dropIndex);
+                    setDropIndex(null);
+                  }}
+                  onPointerCancel={() => { pointer.current = null; setDropIndex(null); }}
+                  onClick={(event) => {
+                    if (attachment.previewUrl && (!event.detail || !pointer.current?.moved)) setPreview(attachments.slice(0, index).filter((item) => item.previewUrl).length);
+                    pointer.current = null;
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                    event.preventDefault();
+                    onMoveAttachment(index, index + (event.key === "ArrowLeft" ? -1 : 1));
+                  }}>
+                  {attachment.previewUrl && <img draggable={false} src={attachment.previewUrl} alt={attachment.name} referrerPolicy="no-referrer" />}
+                  <span>{index + 1}</span>
+                </button>
                 {attachment.status === "uploading" && (
                   <span className="attachment-overlay" role="status" aria-label={`正在准备参考图 ${attachment.name}`}>
                     <Loader2 size={15} className="spin" />

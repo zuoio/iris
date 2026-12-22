@@ -49,6 +49,7 @@ import { prepareGalleryReference, uploadReferences } from "../api";
 import { readDraft, writeDraft } from "../lib/drafts";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { BrandMark } from "./BrandMark";
+import { ReferencePreview } from "./ReferencePreview";
 import { Composer } from "./Composer";
 import { ImageLightbox } from "./ImageLightbox";
 import { CompareDialog, type CompareImageSource } from "./CompareDialog";
@@ -192,6 +193,7 @@ function UserMessage({
   notify: (message: string, tone?: ToastTone) => void;
   onReuse: () => void;
 }) {
+  const [preview, setPreview] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -225,18 +227,18 @@ function UserMessage({
     <div className="message message-user">
       {message.references.length > 0 && (
         <div className="user-references" aria-label="本次参考图">
-          {message.references.map((reference) => (
-            <a
+          {message.references.map((reference, index) => (
+            <button type="button"
               key={reference.id}
               className="user-reference"
-              href={reference.url}
-              target="_blank"
-              rel="noreferrer"
+              onClick={() => setPreview(index)}
               title={reference.originalName ?? "参考图"}
             >
               <img src={reference.url} alt={reference.originalName ?? "参考图"} loading="lazy" />
-            </a>
+            </button>
           ))}
+          {preview !== null && <ReferencePreview items={message.references.map((ref) => ({ ...ref, name: ref.originalName ?? "参考图" }))}
+            index={preview} onChange={setPreview} onClose={() => setPreview(null)} />}
         </div>
       )}
       <div
@@ -1289,6 +1291,12 @@ export function ChatView({
             onValueChange={setValue}
             onSettingsChange={onSettingsChange}
             onAddFiles={(files) => void addFiles(files)}
+            onMoveAttachment={(from, to) => setAttachments((current) => {
+              if (!current[from] || !current[to] || from === to) return current;
+              const next = [...current];
+              next.splice(to, 0, ...next.splice(from, 1));
+              return next;
+            })}
             onRemoveAttachment={removeAttachment}
             onRetryAttachment={loadGalleryAttachment}
             onSubmit={handleSubmit}
