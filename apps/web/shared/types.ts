@@ -262,7 +262,13 @@ export interface GalleryMaterialGroup {
   variants: GalleryMaterial[];
 }
 
+export interface GallerySearch {
+  favorites?: string[];
+  restore?: string[];
+}
+
 export interface GalleryMaterialsResponse {
+  restored?: GalleryMaterial[][];
   groups: GalleryMaterialGroup[];
   options: GalleryFilterOptions;
   total: number;

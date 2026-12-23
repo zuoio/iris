@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { AppConfig, ImageRecord } from "../../shared/types";
+import type { AppConfig, ImageRecord, ImageReference } from "../../shared/types";
 import { fetchImages, deleteImages } from "../api";
 import {
   errorMessage,
@@ -26,6 +26,8 @@ import { ImageLightbox } from "./ImageLightbox";
 interface LibraryViewProps {
   config: AppConfig;
   refreshToken: number;
+  onReference: (reference: ImageReference) => void;
+  referenceFull: boolean;
   onOpenCreate: () => void;
   onFavoriteImage: (image: ImageRecord, favorite: boolean) => Promise<void>;
   onDeleted: (ids: string[]) => void;
@@ -103,7 +105,7 @@ function CardSkeletons({ columns }: { columns: number }) {
 export function LibraryView({
   config,
   refreshToken,
-  onOpenCreate,
+  onOpenCreate, onReference, referenceFull,
   onFavoriteImage,
   onDeleted,
   notify,
@@ -555,6 +557,7 @@ export function LibraryView({
           onNext={() => setViewerId(items[viewerIndex + 1]?.id ?? viewerId)}
           onClose={() => setViewerId(null)}
           onFavorite={changeFavorite}
+          onReference={onReference} referenceFull={referenceFull}
           onDelete={(image) => requestDelete([image.id])}
           notify={notify}
         />

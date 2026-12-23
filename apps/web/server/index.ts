@@ -21,8 +21,8 @@ import { GenerationWorker } from "./generationWorker";
 import { StudioStore } from "./studioStore";
 import { parseLegacySession, parseLocalId } from "./legacyHistory";
 
-import { GALLERY_FACETS, isMaterialCategory } from "../shared/gallery";
-import type { GalleryFilters } from "../shared/types";
+import { GALLERY_FACETS, GALLERY_PAGE_SIZES, isMaterialCategory } from "../shared/gallery";
+import type { GalleryFilters, GallerySearch } from "../shared/types";
 import { openBuiltinCatalog } from "./galleryCatalog";
 import { GalleryStore } from "./galleryStore";
 
@@ -168,11 +168,24 @@ app.delete(
   }),
 );
 
-app.get("/api/gallery/materials", (req, res) => {
+function listGallery(req: express.Request, res: express.Response) {
   const { category, q = "", offset = "0", localOnly, poseImage = "model" } = req.query;
   const invalidQuery = () => new AppError(400, "INVALID_GALLERY_QUERY", "素材筛选参数不正确，请重新选择分类。");
   if (!isMaterialCategory(category) || typeof q !== "string" || q.length > 100
     || typeof offset !== "string" || !/^\d{1,6}$/.test(offset) || (poseImage !== "model" && poseImage !== "depth")) throw invalidQuery();
+  const { pageSize, adult } = req.query;
+  if ((pageSize !== undefined && (typeof pageSize !== "string" || !GALLERY_PAGE_SIZES.includes(Number(pageSize))))
+    || (adult !== undefined && adult !== "true" && adult !== "false")) throw invalidQuery();
+  const search: GallerySearch = {};
+  if (req.method === "POST") {
+    for (const key of ["favorites", "restore"] as const) {
+      const ids: unknown = req.body?.[key];
+      if (ids === undefined) continue;
+      if (!Array.isArray(ids) || ids.length > (key === "restore" ? 3 : 20000)
+        || !ids.every((id) => typeof id === "string" && id.length <= 2048)) throw invalidQuery();
+      search[key] = ids;
+    }
+  }
   const filters: GalleryFilters = {};
   for (const field of GALLERY_FACETS[category]) {
     const value = req.query[field];
@@ -181,8 +194,11 @@ app.get("/api/gallery/materials", (req, res) => {
     if (value.trim()) filters[field] = value.trim();
   }
   res.setHeader("Cache-Control", "no-store");
-  res.json(gallery.list({ category, q: q.trim(), localOnly: localOnly === "true", offset: Number(offset), filters, poseImage }));
-});
+  res.json(gallery.list({ category, q: q.trim(), localOnly: localOnly === "true", offset: Number(offset), filters, poseImage,
+    pageSize: pageSize ? Number(pageSize) : undefined, adult: adult === "true", ...search }));
+}
+app.get("/api/gallery/materials", listGallery);
+app.post("/api/gallery/search", listGallery);
 
 app.post("/api/gallery/materials", upload.single("file"), asyncRoute(async (req, res) => {
   if (!req.file) throw new AppError(400, "NO_FILES", "请选择一张要添加的图片。");

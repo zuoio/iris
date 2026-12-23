@@ -27,6 +27,7 @@ import { LibraryView } from "./components/LibraryView";
 import { Sidebar } from "./components/Sidebar";
 import { ToastViewport } from "./components/ToastViewport";
 import { Topbar } from "./components/Topbar";
+import { NEW_DRAFT, draftSnapshot, readDraft, writeDraft } from "./lib/drafts";
 import { normalizeBatchSize } from "./lib/batch";
 import { useStudio } from "./lib/useStudio";
 import { errorMessage } from "./lib/format";
@@ -49,7 +50,7 @@ function normalizeSettings(settings: GenerationSettings, config: AppConfig): Gen
     config.models.find(
       (item) => item.providerId === settings.providerId && item.id === settings.model,
     ) ??
-    config.models.find((item) => item.id === settings.model) ??
+    (!settings.providerId ? config.models.find((item) => item.id === settings.model) : undefined) ??
     config.models.find(
       (item) =>
         item.providerId === config.defaults.providerId && item.id === config.defaults.model,
@@ -80,6 +81,7 @@ function normalizeSettings(settings: GenerationSettings, config: AppConfig): Gen
 
 export default function App() {
   const [draft, setDraft] = useState(createSession);
+  const [acceptedId, setAcceptedId] = useState("");
   const [activeSessionId, setActiveSessionId] = useState(draft.id);
   const [settings, setSettings] = useState<GenerationSettings>(loadSettings);
   const [view, setView] = useState<View>("create");
@@ -88,6 +90,7 @@ export default function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creativeRevision, setCreativeRevision] = useState(0);
+  const [replacement, setReplacement] = useState<GalleryDraftPlan | null>(null);
   const [draftSeed, setDraftSeed] = useState<{ sessionId: string; content: GalleryDraftPlan } | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [imageCount, setImageCount] = useState(0);
@@ -112,6 +115,7 @@ export default function App() {
   }, [snapshot, draft]);
   const activeSession = sessions.find((session) => session.id === activeSessionId) ?? sessions[0];
 
+  const owner = activeSession.messages.length || acceptedId === activeSession.id ? activeSession.id : NEW_DRAFT;
   const dismissToast = useCallback((id: string) => {
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
@@ -174,6 +178,7 @@ export default function App() {
 
   const handleGenerate = async (prompt: string, references: ImageReference[], currentSettings: GenerationSettings) => {
     const sessionId = activeSession.id;
+    const submitted = draftSnapshot(owner);
     const { providerId, model, ratio, resolution, quality } = currentSettings;
     const input = { prompt, providerId, model, ratio, resolution, quality, sessionId,
       batchSize: normalizeBatchSize(currentSettings.batchSize), referenceIds: references.map((reference) => reference.id) };
@@ -183,6 +188,8 @@ export default function App() {
     const request: SubmitGeneration = { ...input, submissionId };
     try {
       await submitGeneration(request);
+      if (owner === NEW_DRAFT) setAcceptedId(sessionId);
+      if (submitted === draftSnapshot(owner) && !writeDraft(owner)) notify("已提交，但无法清除浏览器草稿，请检查存储权限。", "error");
       ambiguousSubmissionsRef.current.delete(sessionId);
       refreshStudio();
       return true;
@@ -214,12 +221,10 @@ export default function App() {
   };
 
   const handleNewSession = useCallback(() => {
-    const fresh = createSession();
-    setDraft(fresh);
-    setActiveSessionId(fresh.id);
+    setActiveSessionId(draft.id);
     setView("create");
     setMobileSidebarOpen(false);
-  }, []);
+  }, [draft.id]);
 
   const handleGalleryDraft = (content: GalleryDraftPlan) => {
     const fresh = createSession();
@@ -257,6 +262,7 @@ export default function App() {
   const handleConfirmDeleteSession = async () => {
     if (!sessionToDelete) return;
     await deleteSession(sessionToDelete.id);
+    if (!writeDraft(sessionToDelete.id)) notify("无法清除本地草稿，请检查浏览器存储权限。", "error");
     if (activeSessionId === sessionToDelete.id) handleNewSession();
     refreshStudio();
   };
@@ -342,6 +348,8 @@ export default function App() {
             <ChatView
               key={activeSession.id}
               session={activeSession}
+              owner={owner}
+              restoreSettings={(saved) => setSettings(normalizeSettings(saved, config))}
               initialDraft={draftSeed?.sessionId === activeSession.id ? draftSeed.content : undefined}
               onInitialDraftApplied={clearDraftSeed}
               config={config}
@@ -354,7 +362,10 @@ export default function App() {
               notify={notify}
             />
           ) : view === "gallery" ? (
-            <MaterialGallery creativeRevision={creativeRevision} onUseDraft={handleGalleryDraft} />
+            <MaterialGallery creativeRevision={creativeRevision} onUseDraft={(content) => {
+              if (draftSnapshot(NEW_DRAFT)) setReplacement(content);
+              else handleGalleryDraft(content);
+            }} />
           ) : view === "library" ? (
             <LibraryView
               config={config}
@@ -362,6 +373,16 @@ export default function App() {
               onOpenCreate={() => {
                 handleNewSession();
               }}
+              onReference={(reference) => {
+                const current = readDraft(owner) ?? { prompt: "", attachments: [] };
+                if (current.attachments.length >= config.maxReferences) throw new Error("参考图已满，请先移除一张。");
+                current.attachments.push({ localId: createLocalId(), reference, previewUrl: reference.url,
+                  size: 0, status: "ready", name: reference.originalName ?? "作品" });
+                writeDraft(owner, current);
+                setView("create");
+                notify("已加入当前草稿的参考图。");
+              }}
+              referenceFull={(readDraft(owner)?.attachments.length ?? 0) >= config.maxReferences}
               onFavoriteImage={handleFavoriteImage}
               onDeleted={refreshStudio}
               notify={notify}
@@ -375,6 +396,8 @@ export default function App() {
         </div>
       </div>
 
+      <ConfirmDialog open={Boolean(replacement)} title="替换新创作草稿？" description="将替换新创作中未发送的提示词和参考图。历史会话的草稿不会改变。"
+        confirmLabel="替换草稿" tone="default" onClose={() => setReplacement(null)} onConfirm={() => { if (replacement) handleGalleryDraft(replacement); }} />
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

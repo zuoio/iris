@@ -550,7 +550,17 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.deepEqual(migrated.templates[1], fresh.templates[0]);
   assert.deepEqual(migrated.styles, fromV5.styles);
 
-  const listed = await api("/api/gallery/materials?category=pose");
+  const safe = await api("/api/gallery/materials?category=pose");
+  assert.equal(safe.total, 2);
+  assert.ok(!safe.options.system.includes("双人缠绵"));
+  const listed = await api("/api/gallery/materials?category=pose&adult=true");
+  const hidden = listed.groups[1];
+  const filtered = await api("/api/gallery/search?category=pose", 200, {
+    favorites: [hidden.id], restore: [hidden.defaultId, listed.groups[0].defaultId],
+  });
+  assert.equal(filtered.total, 0);
+  assert.equal(filtered.restored.length, 1);
+  assert.equal(filtered.restored[0].length, 4);
   assert.equal(listed.builtinStatus, "ready");
   assert.equal(listed.total, 3);
   assert.ok(listed.groups.some(({ name }) => name === "原图库曾隐藏"));
@@ -581,7 +591,11 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.equal(pose.view, "正面");
   const pageUrl = `/api/gallery/materials?category=person&q=${encodeURIComponent("分页合成人像")}`;
   const pageOne = await api(pageUrl);
+  assert.equal((await api(pageUrl + "&pageSize=12")).groups.length, 12);
+  await api(pageUrl + "&pageSize=13", 400);
   const pageTwo = await api(`${pageUrl}&offset=35`);
+  const favorites = await api("/api/gallery/search?category=person", 200, { favorites: [pageTwo.groups[0].id] });
+  assert.deepEqual(favorites.groups, pageTwo.groups);
   assert.equal(pageOne.total, 36);
   assert.equal(pageOne.groups.length, 35);
   assert.equal(pageTwo.groups.length, 1);
@@ -676,4 +690,31 @@ test("Material gallery persists local uploads and settings; preparation only sta
   assert.match(providerCalls[0].body, /手动修改/);
   assert.equal(providerCalls[0].body.match(/name="image\[\]"/g)?.length, 3);
   assert.ok(!logs.includes(key));
+});
+
+test("Composer drafts isolate sessions and restore interrupted references without blob URLs", async (t) => {
+  const { tsImport } = await import("tsx/esm/api");
+  const { readDraft, writeDraft, draftSnapshot, NEW_DRAFT } = await tsImport("../src/lib/drafts.ts", import.meta.url);
+  const memory = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (key) => memory.get(key), setItem: (key, value) => memory.set(key, value), removeItem: (key) => memory.delete(key),
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const reference = { id: "r", url: "/files/references/r.png" };
+  writeDraft(NEW_DRAFT, { prompt: "雪", attachments: [
+    { localId: "a", name: "A", previewUrl: reference.url, reference },
+    { localId: "b", name: "B", previewUrl: "/thumb", materialId: "pose" },
+    { localId: "c", name: "C", previewUrl: "blob:temporary", file: {} },
+  ] });
+  writeDraft("history", { prompt: "雨", attachments: [] });
+  assert.doesNotMatch(draftSnapshot(NEW_DRAFT), /blob:|"file"/);
+  assert.deepEqual(readDraft(NEW_DRAFT).attachments.map((a) => [a.localId, a.status, a.materialId]),
+    [["a", "ready", undefined], ["b", "error", "pose"], ["c", "error", undefined]]);
+  writeDraft(NEW_DRAFT);
+  assert.equal(readDraft(NEW_DRAFT), undefined);
+  assert.equal(readDraft("history").prompt, "雨");
 });

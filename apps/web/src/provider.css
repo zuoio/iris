@@ -1191,3 +1191,20 @@
   .creative-item-picker button { font-size: 12px; padding-inline: 9px; }
   .creative-settings-panel .provider-save-area { flex-wrap: wrap; justify-content: flex-end; }
 }
+
+.creative-fields select {
+  width: 116px; border-radius: var(--radius-sm); border: 1px solid var(--line); color: var(--accent-deep);
+  background: var(--surface); font-size: 12px; padding: 5px 8px;
+}
+.template-input { position: relative; background: var(--surface); border-radius: 9px; }
+.template-input .provider-input {
+  display: block; font: inherit; font-size: 14px; line-height: 1.75; letter-spacing: normal;
+  white-space: pre-wrap; overflow-wrap: break-word; padding: 10px 11px; scrollbar-gutter: stable;
+}
+.template-input .template-mirror { position: absolute; inset: 0; height: 100%; overflow: hidden; border-color: transparent; pointer-events: none; }
+.template-input textarea.provider-input { position: relative; color: transparent; caret-color: var(--ink); background: transparent; }
+.template-input textarea::selection { background: rgba(224, 128, 61, .25); }
+.template-input mark { background: var(--accent-wash); color: var(--accent-deep); border-radius: 3px; }
+.template-input mark.invalid { color: var(--danger); text-decoration: underline wavy; }
+.template-input textarea[aria-invalid="true"] { border-color: var(--danger); }
+@media (forced-colors: active) { .template-mirror { visibility: hidden; } }
