@@ -233,8 +233,9 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   await until(() => held.has("hold-one"), "first upstream request");
   await submit("one", a.id, { prompt: "hold-one", batchSize: 2 });
   await submit("two", a.id, { prompt: "second" });
-  await submit("three", b.id, { prompt: "hold-three" });
+  await submit("three", b.id, { prompt: "hold-three", resolution: "4k" });
   await until(() => held.has("hold-three"), "B starts while A is saturated");
+  assert.equal(JSON.parse(calls.find((call) => call.text === "hold-three").body).size, "4096x4096");
   let state = await studio();
   assert.deepEqual(state.active.map(({ providerName, status }) => [providerName, status]), [
     [a.name, "generating"], [b.name, "generating"], [a.name, "queued"], [a.name, "queued"],
@@ -255,9 +256,10 @@ test("Web migration, independent RPM windows, durable jobs and gallery with a lo
   const data = new FormData();
   data.append("files", new Blob([png], { type: "image/png" }), "reference.png");
   const { references: [ref] } = await api("/api/references", 201, { method: "POST", form: data });
-  await submit("edited", b.id, { referenceIds: [ref.id] });
+  await submit("edited", b.id, { ratio: "9:16", resolution: "4k", referenceIds: [ref.id] });
   await waitStatus("edited", "done");
   const edit = calls.find((call) => call.text === "edit");
+  assert.match(edit.body, /name="size"\r\n\r\n2304x4096\r\n/);
   assert.match(edit.url, /\/b\/images\/edits$/);
   assert.match(edit.body, /name="image\[\]"/);
   assert.equal(edit.authorization, `Bearer ${key}`);

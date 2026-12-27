@@ -23,7 +23,7 @@ Iris 是一个本地优先的图像创作单仓库。**本地优先是指数据�
 - **模型身份是 `providerId` + 原始 `model` ID**，不要按展示名或只按模型 ID 匹配。菜单按供应商分组，停用项不可选。会话和作品保留生成时的供应商/模型信息；改名、停用或删除后，不能靠现有供应商列表来还原历史。
 - **一批 1–4 张，每张独立请求，上屏时聚合成一条回复**。纯文本走 `{Base URL}/images/generations`（JSON），有参考图走 `/images/edits`（multipart，默认 `image[]`；Web 由 `OPENAI_IMAGE_EDIT_FIELD` 控制，Flutter 使用批次里的字段快照）；不发送 `n`，`quality=auto` 时省略 `quality`。`/models` 只能验证目录可读，不保证具备生图权限；保留手输模型 ID 的路径。参考图最多 4 张，每张 ≤ 20 MiB。
 - **不自动重发可能已到达上游的生图 POST**。重试必须针对单项，不得重跑整批；排队不显示生成耗时，计时用实际派发写入的 `startedAt`，不能用组件挂载时间。下载、落盘与重新生成是不同操作，不应把本地故障变成另一次付费请求。
-- **尺寸只从现有换算入口取值**：Web [`shared/constants.ts`](apps/web/shared/constants.ts) 的 `computeSize`；Flutter [`studio/dimensions.dart`](apps/flutter/lib/studio/dimensions.dart) 的 `studioSize`。固定比例对齐 16 像素，4K 在 `3840 × 2160` 边界内（竖版交换长短边）。改固定尺寸规则时核对两端及 Flutter 的 [`web_sizes.json`](apps/flutter/test/studio/web_sizes.json) 快照。Web 的 `size=auto` 是独立选项，不假定 Flutter 也支持；有结果后以实际像素为准，批量预览不得拉伸或等宽裁切原图。
+- **尺寸只从现有换算入口取值**：Web [`shared/constants.ts`](apps/web/shared/constants.ts) 的 `computeSize`；Flutter [`studio/dimensions.dart`](apps/flutter/lib/studio/dimensions.dart) 的 `studioSize`。固定比例下，1K、2K、4K 的长边分别固定为 1024、2048、4096 像素，短边按比例取最接近的 16 的倍数。改固定尺寸规则时核对两端及 Flutter 的 [`web_sizes.json`](apps/flutter/test/studio/web_sizes.json) 快照。Web 的 `size=auto` 是独立选项，不假定 Flutter 也支持；有结果后以实际像素为准，批量预览不得拉伸或等宽裁切原图。
 - 沿用暖纸色、墨色与橙色强调，不为局部 UI 引入新设计系统。重命名不刷新对话排序时间；提示词展开属于展示状态。「重置」应复用已有参考图，不能悄悄上传或发起生成。用户可见错误应说明下一步；技术详情须脱敏，禁止输出 Key、鉴权头、带签名的下载链接或私有媒体路径。测试只用合成图片和假 Key。
 - **两端都允许在同一会话继续编辑和提交**。生图按供应商独立排队，同一供应商的模型共享滚动 60 秒 RPM。额度不足时按提交顺序等待，不阻塞其他供应商；响应结束不提前返还额度。单项重试要防重，实际派发才计次。
 - **图库只创建可编辑草稿**。人物、姿势、服饰每类最多选一张，按此顺序给已选图片连续编号，保留视角和图型。参考图未就绪时禁止提交，失败可单张重试或移除；只有用户手动发送才请求生图。删除本机素材不能破坏已有引用。预置目录随端分发，图片从 R2 读取；保留来源、许可和原图校验，不把上传凭据写入目录或快照。
