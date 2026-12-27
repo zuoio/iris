@@ -159,7 +159,7 @@ void main() {
         expect(peak, 4);
         for (final e in posts) {
           final obj = jsonDecode(utf8.decode(e['body'] as List<int>));
-          expect(obj['size'], '3840x2160');
+          expect(obj['size'], '4096x2304');
           expect(obj.containsKey('quality'), false);
           expect(obj.containsKey('n'), false);
           expect(e['auth'], 'Bearer $fake');

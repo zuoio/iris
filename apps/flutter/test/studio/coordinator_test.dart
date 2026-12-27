@@ -655,6 +655,7 @@ void main() {
     });
     await submit(' raw prompt ', 2);
     await until(() => provider.calls.length == 2);
+    expect(provider.calls.first.metadata['size'], '4096x2736');
     final snaps = provider.calls.map((e) => e.metadata).toList();
     for (final call in provider.calls) {
       call.done.completeError(

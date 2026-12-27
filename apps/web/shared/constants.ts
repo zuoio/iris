@@ -16,8 +16,7 @@ export interface ResolutionOption {
   id: ResolutionId;
   label: string;
   hint: string;
-  maxLongEdge: number;
-  maxShortEdge: number;
+  longEdge: number;
 }
 
 export interface QualityOption {
@@ -42,22 +41,19 @@ export const RESOLUTION_OPTIONS: ResolutionOption[] = [
     id: "1k",
     label: "1K",
     hint: "快速探索",
-    maxLongEdge: 1024,
-    maxShortEdge: 1024,
+    longEdge: 1024,
   },
   {
     id: "2k",
     label: "2K",
     hint: "高清细节",
-    maxLongEdge: 2048,
-    maxShortEdge: 2048,
+    longEdge: 2048,
   },
   {
     id: "4k",
     label: "4K",
     hint: "超清输出",
-    maxLongEdge: 3840,
-    maxShortEdge: 2160,
+    longEdge: 4096,
   },
 ];
 
@@ -90,9 +86,7 @@ export function snapTo16(value: number): number {
 
 /**
  * Resolve a ratio + resolution into a concrete WIDTHxHEIGHT request.
- * The long edge follows the resolution tier; 4K is bounded to a 3840×2160
- * envelope so arbitrary gpt-image-2 sizes stay within the supported range.
- * Both dimensions are then snapped to multiples of 16, as the API requires.
+ * Scale by the long edge and round the proportional short edge to 16px.
  */
 export function computeSize(ratioId: RatioId, resolutionId: ResolutionId): {
   width: number;
@@ -106,33 +100,8 @@ export function computeSize(ratioId: RatioId, resolutionId: ResolutionId): {
   }
 
   const ratio = getRatio(ratioId);
-  const resolution = getResolution(resolutionId);
-  const aspect = ratio.width / ratio.height;
-
-  let width: number;
-  let height: number;
-
-  if (aspect >= 1) {
-    width = resolution.maxLongEdge;
-    height = width / aspect;
-    if (height > resolution.maxShortEdge) {
-      height = resolution.maxShortEdge;
-      width = height * aspect;
-    }
-  } else {
-    height = resolution.maxLongEdge;
-    width = height * aspect;
-    if (width > resolution.maxShortEdge) {
-      width = resolution.maxShortEdge;
-      height = width / aspect;
-    }
-  }
-
-  const finalWidth = snapTo16(width);
-  const finalHeight = snapTo16(height);
-  return {
-    width: finalWidth,
-    height: finalHeight,
-    size: `${finalWidth}x${finalHeight}`,
-  };
+  const scale = getResolution(resolutionId).longEdge / Math.max(ratio.width, ratio.height);
+  const width = snapTo16(ratio.width * scale);
+  const height = snapTo16(ratio.height * scale);
+  return { width, height, size: `${width}x${height}` };
 }
